@@ -17,8 +17,9 @@ AST 核对备注（实施时实测）：
     一个构造器；anchor_path/turn_cut 的 _world(screen) 经显式 screen 参数吸收。
   - argv：×2 组（anchor_path/…）逐字；api_extract 的 _argv 仅多 *extra，经显式
     extra 参数吸收。
-  - notify_fields：成功通知的期望字段集按中间态旧白名单（少字段版）字面重述，不
-    import dispatch 常量——白名单漂移即红；切片③换两键契约时同步改写。
+  - notify_fields：通知投影的期望字段集按 ADR-0027 决定 4 字面重述（成功 ok+reply
+    两键，仅异常条件另带 complete/complete_reason），不 import dispatch 常量——
+    契约漂移即红。
 """
 from pathlib import Path
 
@@ -54,12 +55,16 @@ def argv(td, rid, extra=()):
 
 
 def notify_fields(res):
-    """成功通知的期望字段集（ADR-0027 切片②中间态：旧白名单少字段版；测试侧字面
-    重述、不 import dispatch 常量——白名单漂移即红）。
+    """通知投影的期望字段集（ADR-0027 决定 4；测试侧字面重述、不 import dispatch
+    常量——契约漂移即红）。
 
-    恒带 6：ok/release_id/target/elapsed_s/complete/reply；complete_reason 有内容才带
-    （缺席即空）。needs_user/questions/conclusion/blocked/rewritten/extract_backend
-    随抽取整线退役；切片③再收成「ok＋reply 两键＋异常条件」。"""
-    always = {"ok", "release_id", "target", "elapsed_s", "complete", "reply"}
-    content = {"complete_reason"} if res.get("complete_reason") else set()
-    return always | content
+    成功恒带只 `ok`＋`reply` 两键；仅异常条件（complete is False）另带
+    `complete:false`＋`complete_reason`（缺席＝完整且干净）。error 只
+    `ok:false`＋`error{kind,message,hints}`。target/release_id/elapsed_s 与全部
+    抽取/学习字段不再随通知交付。"""
+    if not res.get("ok"):
+        return {"ok", "error"}
+    fields = {"ok", "reply"}
+    if res.get("complete") is False:
+        fields |= {"complete", "complete_reason"}
+    return fields

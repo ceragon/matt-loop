@@ -3,7 +3,7 @@
  "rc": 1,
  "stdout": "{\"ok\": false, \"release_id\": \"snap-launch-err-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"启动命令发送失败：send refused（故障旋钮）\", \"hints\": [\"主任务未发送；台账已记录本次尝试\"]}, \"task_name\": \"loop-451060d9\", \"target_address\": \"t100\", \"launched\": true, \"space\": \"main\", \"webhook\": \"off\"}\n",
  "result_file": "{\"ok\": false, \"release_id\": \"snap-launch-err-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"启动命令发送失败：send refused（故障旋钮）\", \"hints\": [\"主任务未发送；台账已记录本次尝试\"]}, \"task_name\": \"loop-451060d9\", \"target_address\": \"t100\", \"launched\": true, \"space\": \"main\", \"webhook\": \"off\"}\n",
- "notify_file": "{\"ok\": false, \"release_id\": \"snap-launch-err-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"启动命令发送失败：send refused（故障旋钮）\", \"hints\": [\"主任务未发送；台账已记录本次尝试\"]}, \"task_name\": \"loop-451060d9\", \"target_address\": \"t100\", \"launched\": true, \"space\": \"main\"}",
+ "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"launch_failed\", \"message\": \"启动命令发送失败：send refused（故障旋钮）\", \"hints\": [\"主任务未发送；台账已记录本次尝试\"]}}",
  "ledger_final": {
   "release_id": "snap-launch-err-1",
   "task_name": "loop-451060d9",

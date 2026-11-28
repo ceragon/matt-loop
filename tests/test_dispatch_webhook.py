@@ -123,9 +123,11 @@ def main():
     assert req.get_header("Authorization") == "Bearer " + SECRET, req.headers
     assert req.get_header("X-loop-secret") is None, req.headers  # 旧头不再发送
     body = json.loads(req.data.decode("utf-8"))
-    assert body["ok"] is True and body["target"] == "t99", body
-    assert body["release_id"] == "wh-sent-1" and res["release_id"] == "wh-sent-1", body
-    # 成功通知是瘦身投影（ADR-0014，ADR-0027 切片②旧白名单少字段版）：task_name 等审计字段只在全量结果，不进 POST 正文
+    # 成功通知只 ok＋reply 两键（ADR-0027 决定 4）：寻址/审计字段只在全量结果。
+    assert body["ok"] is True and "reply" in body, body
+    assert "release_id" not in body and "target" not in body, body
+    assert res["release_id"] == "wh-sent-1" and res["target"] == "t99", res
+    # 成功通知是瘦身投影（ADR-0027 决定 4）：task_name 等审计字段只在全量结果，不进 POST 正文
     assert set(body) == notify_fields(res), body
     assert "run_record" not in body, body
     assert "task_name" not in body and res["task_name"] == dispatch.generate_short_task_name("wh-sent-1"), body
@@ -158,11 +160,14 @@ def main():
     assert "webhook_error" not in res, res
     assert len(posted) == 1
     body = json.loads(posted[0][0].data.decode("utf-8"))
-    assert body["ok"] is False, body
-    assert body["release_id"] == "wh-err-1" and body["target"] == "t99", body
-    assert body["task_name"] == dispatch.generate_short_task_name("wh-err-1"), body
-    assert "prompt_sha256" not in body and "expect_proc" not in body, body
-    print("4 error path also notifies webhook with release_id/target/task_name ok")
+    # error 通知只 ok:false＋error{kind,message,hints}（ADR-0027 决定 4）
+    assert set(body) == {"ok", "error"} and body["ok"] is False, body
+    assert set(body["error"]) == {"kind", "message", "hints"}, body
+    assert "release_id" not in body and "target" not in body, body
+    assert "task_name" not in body and "prompt_sha256" not in body, body
+    assert res["release_id"] == "wh-err-1" and res["target"] == "t99", res
+    assert res["task_name"] == dispatch.generate_short_task_name("wh-err-1"), res
+    print("4 error path notifies webhook with error three-key projection ok")
 
     # 5 只配一半：仍 off
     for tag, u, s in (("url", URL, None), ("secret", None, SECRET)):
@@ -212,11 +217,15 @@ def main():
     assert r.rc == 1 and not res["ok"] and res["error"]["kind"] == "bad_release_id", res
     assert len(posted) == 1, posted
     body = json.loads(posted[0][0].data.decode("utf-8"))
-    assert body["release_id"] == "_bad-id" and body["target"] == "t99", body
+    # 早期 error 的 POST 正文也走 error 三键投影（ADR-0027 决定 4）
+    assert set(body) == {"ok", "error"} and body["ok"] is False, body
+    assert set(body["error"]) == {"kind", "message", "hints"}, body
+    assert "release_id" not in body and "target" not in body, body
     assert "task_name" not in body and "expect_proc" not in body, body
+    # 早期 error 的全量结果（stdout，无安全落盘文件名）仍带 release_id/target
     assert res["release_id"] == "_bad-id" and res["target"] == "t99", res
     assert "task_name" not in res and "expect_proc" not in res, res
-    print("8 early error (bad_release_id): release_id/target present, no task_name/expect_proc ok")
+    print("8 early error (bad_release_id): error projection posted, full result keeps ids ok")
 
     # 9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功），退避 (0.5, 1.0)
     #   （T5c 上移 CLI 缝：完整轮＋flaky http_open＋clock= 记录退避）

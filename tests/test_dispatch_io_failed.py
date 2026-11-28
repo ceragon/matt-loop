@@ -96,7 +96,8 @@ def run_round(rid, w, *, setup=None, env=None):
 
 def assert_delivered(o, kind, *, opened=None):
     """每例共同断言：rc=1、stdout 一行 JSON 交付、webhook 照尝试、
-    通知记录＝发送前完整 error 对象（不套成功白名单）、io_failed 两态 hints。"""
+    通知记录＝error 三键投影（ok:false＋error{kind,message,hints}，ADR-0027）、
+    io_failed 两态 hints。"""
     assert o["rc"] == 1, o["rc"]
     res = o["res"]
     assert res is not None and res["ok"] is False, res
@@ -109,8 +110,9 @@ def assert_delivered(o, kind, *, opened=None):
     assert body["error"]["kind"] == kind, body
     if o["notify_bytes"] is not None:
         assert o["posted"][0] == o["notify_bytes"], "POST 字节须与通知记录相同"
-        expect = {k: v for k, v in res.items()
-                  if k not in ("webhook", "webhook_error", "webhook_error_detail")}
+        expect = {"ok": False,
+                  "error": {k: res["error"][k]
+                            for k in ("kind", "message", "hints")}}
         assert body == expect, (body, expect)
     if o["result_text"] is not None:
         assert o["result_text"].strip() == o["stdout"].strip(), "结果文件与 stdout 逐字一致"

@@ -3,7 +3,7 @@
  "rc": 0,
  "stdout": "{\"ok\": true, \"phase\": \"done\", \"release_id\": \"snap-existing-1\", \"task_name\": \"loop-fc43fb5f\", \"target\": \"t99\", \"reset\": \"none\", \"turn\": 6, \"status\": \"idle\", \"complete\": true, \"complete_reason\": [], \"elapsed_s\": 0.0, \"chars\": 23, \"run_record\": \"<TMP>/.loop/runs/snap-existing-1.turn.md\", \"raw_record\": \"<TMP>/.loop/runs/snap-existing-1.raw.md\", \"turn_record\": \"<TMP>/.loop/runs/snap-existing-1.turn.md\", \"reply\": \"已完成该功能。\", \"prompt_sha256\": \"9986955dd4e1357b17df184714fab7e93be2b544e45c349cdea1dd6383cde4bf\", \"target_address\": \"t99\", \"workspace\": \"adopted\", \"space\": \"main\", \"webhook\": \"off\"}\n",
  "result_file": "{\"ok\": true, \"phase\": \"done\", \"release_id\": \"snap-existing-1\", \"task_name\": \"loop-fc43fb5f\", \"target\": \"t99\", \"reset\": \"none\", \"turn\": 6, \"status\": \"idle\", \"complete\": true, \"complete_reason\": [], \"elapsed_s\": 0.0, \"chars\": 23, \"run_record\": \"<TMP>/.loop/runs/snap-existing-1.turn.md\", \"raw_record\": \"<TMP>/.loop/runs/snap-existing-1.raw.md\", \"turn_record\": \"<TMP>/.loop/runs/snap-existing-1.turn.md\", \"reply\": \"已完成该功能。\", \"prompt_sha256\": \"9986955dd4e1357b17df184714fab7e93be2b544e45c349cdea1dd6383cde4bf\", \"target_address\": \"t99\", \"workspace\": \"adopted\", \"space\": \"main\", \"webhook\": \"off\"}\n",
- "notify_file": "{\"ok\": true, \"release_id\": \"snap-existing-1\", \"target\": \"t99\", \"elapsed_s\": 0.0, \"complete\": true, \"reply\": \"已完成该功能。\"}",
+ "notify_file": "{\"ok\": true, \"reply\": \"已完成该功能。\"}",
  "ledger_final": {
   "release_id": "snap-existing-1",
   "task_name": "loop-fc43fb5f",

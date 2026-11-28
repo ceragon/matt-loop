@@ -95,10 +95,12 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
 
 交付（双产物，ADR-0014，#52 阶段一）：stdout 一行 JSON，同一字符串同时写
 $TMPDIR/loop/runs/<放行id>.result.json（全量结果，成功与 error 都写，审计与回看对象）；
-另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。切片②中间态
-成功通知走旧白名单少字段版（ok/release_id/target/elapsed_s/complete/reply＋有内容才带
-complete_reason）；error 通知保留发送前完整对象（切片③再收成两键/三键契约）。调用方
-（DS Bot/Grok Bot）统一先读 notify.json、需要完整诊断/审计/回看再读 result.json。
+另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。通知契约
+（ADR-0027 决定 4）：成功恒带只 ok＋reply 两键；仅异常条件带 complete:false＋
+complete_reason（列表、可多值并存，缺席＝完整且干净）；error 只 ok:false＋
+error{kind,message,hints} 三键。target 不再随通知交付（调用方用恒加载配置里写死的
+会话名字面量，ADR-0025）。调用方（DS Bot/Grok Bot）统一先读 notify.json、需要完整
+诊断/审计/回看再读 result.json。
 run_record 指本轮原料 .turn.md（reply 的回看对象），raw_record 指回读全文 .raw.md
 （审计，含旧轮），turn_record 指本轮原料 .turn.md；<id>.md 不再写。台账记过程，结果
 文件记最终交付，重发拒绝仍以台账为准。
@@ -217,21 +219,15 @@ from turn import (  # noqa: E402,F401
     verbatim_present,
 )
 
-# 成功通知投影白名单（ADR-0014；ADR-0027 切片②中间态：旧白名单少字段版）。
-# 恒带 ok/release_id/target/elapsed_s/complete/reply；complete_reason 有内容才带
-# （缺席即空）。needs_user/questions/conclusion/blocked/rewritten/extract_backend/
-# turn_text* 随抽取整线退役；切片③再收成「ok＋reply 两键＋异常条件」。error 通知
-# 不套白名单、保留发送前完整对象（切片③收成三键）。
-# webhook/webhook_error/webhook_error_detail 是 POST 后才产生的发送诊断，只归全量
-# 结果，绝不进投影。
-NOTIFY_ALWAYS_FIELDS = (
-    "ok", "release_id", "target", "elapsed_s", "complete", "reply",
-)
-NOTIFY_CONTENT_FIELDS = (
-    "complete_reason",
-)
-# 全部候选字段（恒带＋条件）；投影时条件字段空值缺席，见 notify_projection。
-NOTIFY_CANDIDATE_FIELDS = NOTIFY_ALWAYS_FIELDS + NOTIFY_CONTENT_FIELDS
+# 通知投影（ADR-0027 决定 4，supersede ADR-0026 决定 4 与 ADR-0014 决定 2/3）：
+# 成功恒带只 `ok`＋`reply` 两键；仅异常条件（complete is False）另带
+# `complete:false`＋`complete_reason`（列表、可多值并存，缺席＝完整且干净）；
+# error 通知只 `ok:false`＋`error{kind,message,hints}` 三键。
+# `target` 不再随通知交付——传话助手用自己恒加载配置里写死的会话名字面量新建放行
+# （ADR-0025）。webhook/webhook_error/webhook_error_detail 是 POST 后才产生的发送
+# 诊断，只归全量结果，绝不进投影。
+NOTIFY_SUCCESS_FIELDS = ("ok", "reply")
+NOTIFY_ERROR_FIELDS = ("kind", "message", "hints")
 
 # 可选 webhook 的 POST 超时：只是完成通知，短超时即可，发失败不连累整轮。
 WEBHOOK_TIMEOUT_S = 10.0
@@ -487,18 +483,21 @@ def _webhook_error_label(exc):
 
 
 def notify_projection(result):
-    """通知投影（ADR-0014；ADR-0027 切片②中间态＝旧白名单少字段版）。
-    成功（ok=True）恒带 NOTIFY_ALWAYS_FIELDS 6 字段（结果缺某字段则不带，不补造）；
-    NOTIFY_CONTENT_FIELDS 1 字段有内容才带（空 [] 缺席，缺席即空）。error 不套白名单，
-    原样返回发送前完整对象（含 kind/message/hints 与全部部分状态；切片③收成三键）。
-    投影在 POST 前构造，故不含 webhook/webhook_error/webhook_error_detail 等发送后
-    才产生的诊断——那些只归全量结果。"""
+    """通知投影（ADR-0027 决定 4，supersede ADR-0026/0014 的白名单段）。
+    成功（ok=True）恒带只 `ok`＋`reply` 两键（结果缺某字段则不带，不补造）；仅异常
+    条件（complete is False）另带 `complete:false`＋`complete_reason`——列表形态、
+    可多值并存（fold_markers/echo_degraded/whole_segment/truncated），缺席＝完整且
+    干净。error 通知只 `ok:false`＋`error{kind,message,hints}` 三键，部分状态与发送
+    诊断只归全量结果。`target` 不再随通知交付（ADR-0025）。投影在 POST 前构造，
+    故不含 webhook/webhook_error/webhook_error_detail 等发送后才产生的诊断。"""
     if not result.get("ok"):
-        return result
-    out = {k: result[k] for k in NOTIFY_ALWAYS_FIELDS if k in result}
-    for k in NOTIFY_CONTENT_FIELDS:
-        if k in result and result[k]:
-            out[k] = result[k]
+        err = result.get("error") or {}
+        return {"ok": False,
+                "error": {k: err[k] for k in NOTIFY_ERROR_FIELDS if k in err}}
+    out = {k: result[k] for k in NOTIFY_SUCCESS_FIELDS if k in result}
+    if result.get("complete") is False:
+        out["complete"] = False
+        out["complete_reason"] = result.get("complete_reason") or []
     return out
 
 
