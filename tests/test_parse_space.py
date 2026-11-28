@@ -7,8 +7,8 @@
     三态匹配判定与消息——路径（唯一/零/多）、名（唯一/重名/不存在）、id（命中/
     不存在）、命中缺 id、路径归一化；纯函数不查路径存在性（那是 main 预检的
     bad_args），路径样例用 /tmp/example 占位。
-  2 harness.run CLI 缝：两个调用方「零匹配」策略差异——领养执行 space.new、
-    学习不记录不建（learning_prepare 的 begin 回调只读投影 plan_space）。CLI 受理要求
+  2 harness.run CLI 缝：零匹配路径的领养策略——执行 space.new（学习侧只读投影
+    已随学习整线退役，ADR-0027 决定 1）。CLI 受理要求
     --space 路径是已存在目录，路径态用真实临时目录。
 """
 import json
@@ -18,7 +18,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, NAME
+from helpers import PROMPT, NAME
 
 
 def _spaces():
@@ -136,12 +136,12 @@ def _cli_argv(td, rid, target, space, extra=()):
 
 
 def test_caller_zero_match_policies():
-    # 同一个零匹配路径，两个调用方策略相反（#70 验收）：
-    # 领养 → 执行 space.new{name:目录名,folder:路径,focus:false}；
-    # 学习 → 不记录、不建（space_id_missing 告警，序列未记）。
+    # 零匹配路径的调用方策略（#70 验收）：领养 → 执行
+    # space.new{name:目录名,folder:路径,focus:false}。学习侧只读投影已随学习整线
+    # 退役（ADR-0027 决定 1），不再有第二个调用方。
     # CLI 受理要求路径是已存在目录；不匹配任何空间 folder；作用域退出即清理
     with tempfile.TemporaryDirectory() as path:
-        # 领养侧：既有 idle agent 无 pane → 补领养走路径零匹配 → 建空间
+        # 既有 idle agent 无 pane → 补领养走路径零匹配 → 建空间
         w = FakeHerdr()
         w.add_terminal(address="t50", name=NAME, turn=5,
                        labels={"loop": "1", "loop-agent": "claude"})
@@ -155,23 +155,6 @@ def test_caller_zero_match_policies():
                     if c[0] == "do" and c[1] == "space.new"]
             assert news == [{"name": Path(path).name, "folder": path,
                              "focus": False}], news
-        # 学习侧：pane 已在（领养提前返回），学习开启 → 只读投影零匹配 → 不建、不记
-        w = FakeHerdr()
-        w.add_terminal(address="t99", name="claude-test", labels={"loop": "1"})
-        sp = w.add_space(id="sp1", name="main", folder="/tmp/example-other")
-        w.add_tab(sp, terminals=["t99"])
-        w.screen("t99", SCREEN)
-        with tempfile.TemporaryDirectory() as td:
-            ldir = Path(td) / "learn"
-            r = harness.run(_cli_argv(td, "ps-learn-zero", "t99", path), world=w,
-                            env={"LOOP_LEARNING": "on", "LOOP_LEARNING_DIR": str(ldir)})
-            assert r.rc == 0 and r.result["ok"], r.result
-            assert r.result["learning_warning"]["reason"] == "space_id_missing", r.result
-            assert not any(c[0] == "do" and c[1] == "space.new" for c in w.app_calls), \
-                "学习侧零匹配绝不建空间"
-            seqs = (json.loads((ldir / "sequences.json").read_text(encoding="utf-8"))
-                    if (ldir / "sequences.json").exists() else {})
-            assert seqs == {}, "未解析出 space id，序列未记"
 
 
 def main():
@@ -190,7 +173,7 @@ def main():
     test_normalization_and_purity()
     print("7 normalization (~, trailing slash, dot segments) and purity ok")
     test_caller_zero_match_policies()
-    print("8 caller zero-match policies: adopt creates, learning neither ok")
+    print("8 caller zero-match policy: adopt creates ok")
     print("ALL PARSE_SPACE TESTS PASSED")
 
 

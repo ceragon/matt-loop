@@ -79,12 +79,12 @@ def main():
     # 5b 校验闸门回归（#127，零行为改动）：空选段成功、全失败 hints 形状不变。
     #    部分失败只标记不断轮见用例 5（本用例不重复断言）。语料＝本轮原料（SCREEN）。
     empty = {"needs_user": False, "questions": [], "conclusion": "",
-             "blocked": "", "next_skill": ""}
+             "blocked": ""}
     rewritten = dispatch.verify_extraction(empty, SCREEN, "/fake/turn.md",
                                            "/fake/raw.md", "api")
     assert rewritten == {}, rewritten
     all_bad = {"needs_user": False, "questions": ["瞎编的问题"],
-               "conclusion": "瞎编的结论", "blocked": "瞎编的弹框", "next_skill": ""}
+               "conclusion": "瞎编的结论", "blocked": "瞎编的弹框"}
     try:
         dispatch.verify_extraction(all_bad, SCREEN, "/fake/turn.md",
                                    "/fake/raw.md", "api")

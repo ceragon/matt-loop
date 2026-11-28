@@ -28,7 +28,7 @@ def run_round(screen, rid):
     w = world(screen)
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(argv(td, rid), world=w,
-                        extract=lambda deps, request, turn_path, injection: extraction({
+                        extract=lambda deps, request, turn_path: extraction({
                             "needs_user": False, "questions": [],
                             "conclusion": "", "blocked": "", "reply": screen}))
         return r.rc, r.result, r.ledger

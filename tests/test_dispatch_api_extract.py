@@ -22,8 +22,8 @@
     响应缺 content/非 JSON→extraction_invalid。密钥与 URL 不进 stdout/result/stderr。
   6 pi 备选回归：backend=pi 走 extract_via_pi（mock run_cmd），--pi-model 透传，
     result extract_backend=pi。
-  7 回声参照细节：参照块＝粘贴归一后提示词原文、位置在指令/注入之后与本轮原料之前、
-    few-shot 共存、两后端逐字一致（pi 原料仍只走 @文件附件）。
+  7 回声参照细节：参照块＝粘贴归一后提示词原文、位置在指令之后与本轮原料之前、
+    两后端逐字一致（pi 原料仍只走 @文件附件）。
   8 回声参照读取失败（文件缺失/非 UTF-8）→既有 prompt_unreadable，零发送、零执行。
 
 T4（ADR-0021）：本文件业务用例已迁 FakeHerdr＋harness.run（唯一 CLI 缝）；后端专项用例把
@@ -31,7 +31,7 @@ T4（ADR-0021）：本文件业务用例已迁 FakeHerdr＋harness.run（唯一 
 os.environ、注入 http_open/run_cmd 替换模块级）密闭跑真实抽取链。
 R（ADR-0021，#104）：残留兼容面（FakeHc/env/api_env/FakeResp/ENV_KEYS）已删，棘轮白名单
 条目随之删除；FakeResp（payload 版）迁 helpers 单一出处（活用例仍用）。共享常量与
-world/argv/api_env 构造器迁 helpers；EXT 五字段旧形状经 helpers.EXT5 单一出处。
+world/argv/api_env 构造器迁 helpers；EXT 五字段正典经 helpers 单一出处。
 """
 import json
 import subprocess
@@ -43,7 +43,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from helpers import PROMPT, SCREEN, KEY, BASE, MODEL, world, argv, api_env, FakeResp
-from helpers import EXT5 as EXT   # 五字段旧形状（helpers 单一出处）
+from helpers import EXT   # 五字段正典（helpers 单一出处）
 
 
 REF_LABEL = "【本轮发送的提示词原文】"
@@ -158,7 +158,7 @@ def main():
     print("2b admission backend matrix + same-id retry ok")
 
     # 2c caller 路径（ADR-0026）：跳过抽取与逐字校验，机械步照旧，选段空值＝尚未识别
-    def boom_extract(deps, request, turn_path, injection):
+    def boom_extract(deps, request, turn_path):
         raise AssertionError("caller 档不得调用抽取入口")
 
     w = world()
@@ -169,7 +169,7 @@ def main():
         res = r.result
         assert res["extract_backend"] == "caller"
         assert res["needs_user"] is False and res["questions"] == []
-        assert res["conclusion"] == "" and res["blocked"] == "" and res["next_skill"] == ""
+        assert res["conclusion"] == "" and res["blocked"] == "" and "next_skill" not in res
         assert res["rewritten"] == {}, res
         assert res["run_record"].endswith("caller-path-1.turn.md"), "run_record 指本轮原料"
         assert res["raw_record"].endswith(".raw.md") and res["turn_record"].endswith(".turn.md")
@@ -285,10 +285,9 @@ def main():
         assert "已完成该功能。" not in instruction
     print("6 pi fallback regression ok")
 
-    # 7 回声参照细节（#127）：few-shot 注入共存、两后端一致、粘贴归一后与发送物逐字一致
+    # 7 回声参照细节（#127）：两后端一致、粘贴归一后与发送物逐字一致
     prompt_raw = "第一行\r\n\t第二行"
     prompt_norm = "第一行\n    第二行"
-    injection = "【历史参考案例】\n历史一行"
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         pf = td / "prompt.md"
@@ -306,11 +305,10 @@ def main():
 
         dispatch.extract_via_api(
             dispatch.Deps(env=api_env(), http_open=fake_open2),
-            request, str(turn), injection)
+            request, str(turn))
         api = cap["content"]
         assert prompt_norm in api and "\r" not in api and "\t" not in api
-        assert api.index("本轮原料已内联在本消息末尾") < api.index(injection)
-        assert api.index(injection) < api.index(REF_LABEL) < api.index("已完成该功能。")
+        assert api.index("本轮原料已内联在本消息末尾") < api.index(REF_LABEL)
         assert api.endswith("已完成该功能。")
 
         def fake_pi(argv, timeout):
@@ -320,10 +318,9 @@ def main():
 
         dispatch.extract_via_pi(
             dispatch.Deps(env={"LOOP_EXTRACT_BACKEND": "pi"}, run_cmd=fake_pi),
-            request, str(turn), injection)
+            request, str(turn))
         pi = cap["pi"]
         assert prompt_norm in pi and "\r" not in pi and "\t" not in pi
-        assert pi.index(injection) < pi.index(REF_LABEL)
         assert "已完成该功能。" not in pi
         # 两后端参照块逐字一致（从标签到归一后提示词末尾）。
         def ref_block(text):
@@ -353,9 +350,9 @@ def main():
                     timing=types.SimpleNamespace(extract_timeout=1200.0))
                 try:
                     if backend == "api":
-                        dispatch.extract_via_api(deps, request, str(turn), "")
+                        dispatch.extract_via_api(deps, request, str(turn))
                     else:
-                        dispatch.extract_via_pi(deps, request, str(turn), "")
+                        dispatch.extract_via_pi(deps, request, str(turn))
                     raise AssertionError(f"{backend} 读取失败应 prompt_unreadable")
                 except dispatch.DispatchError as e:
                     assert e.kind == "prompt_unreadable", (backend, e.kind)

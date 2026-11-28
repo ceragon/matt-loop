@@ -15,7 +15,7 @@
  10 duplicate_release 优先于一切前置。
 
 T5a（ADR-0021，#99）：完整轮用例迁 FakeHerdr＋harness.run（唯一 CLI 缝）；
-拒发场景用假世界故障旋钮 w.fail("send", nth=…)。R（#104）：共享常量与 ext 构造器迁 helpers（EXT 经 EXT5 别名）；_world/_argv 变体留本地。
+拒发场景用假世界故障旋钮 w.fail("send", nth=…)。R（#104）：共享常量与 ext 构造器迁 helpers；_world/_argv 变体留本地。
 """
 import tempfile
 from pathlib import Path
@@ -23,7 +23,7 @@ from pathlib import Path
 import harness
 from fake_herdr import FakeHerdr
 from helpers import PROMPT, SCREEN, ext
-from helpers import EXT5 as EXT   # 五字段旧形状（helpers 单一出处）
+from helpers import EXT   # 五字段正典（helpers 单一出处）
 
 
 def _world(turn=5, refuse_nth=None):

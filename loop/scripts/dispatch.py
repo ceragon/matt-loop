@@ -44,8 +44,8 @@ caller 档跳过抽取、通知内联 turn_text）→ 合并成
     （已接受的代价）。
   - 空间定位（--space 必传，ADR-0011，#43 grill 定稿）：keep 无空间定位参数（place 只管
     相对焦点 pane 位置），无 pane 终端落进当前选中空间。--space 三态解析归一纯函数
-    parse_space（#70，唯一匹配实现，领养与学习共用；建不建空间是调用方策略——领养路径
-    零匹配建、学习只读不建）：/ 或 ~ 开头→路径（按 space.folder 匹配：唯一复用／零个
+    parse_space（#70，唯一匹配实现；建不建空间是调用方策略——领养路径
+    零匹配建）：/ 或 ~ 开头→路径（按 space.folder 匹配：唯一复用／零个
     领养执行 space.new{name:目录名,folder,focus:false}／多个 space_ambiguous；路径须
     已存在目录否则 bad_args）；sp 前缀→id 直配；其余→名（ls 唯一匹配，
     重名 bad_args，不存在 space_not_found）。与 --cwd 独立。只在需要 keep 时生效：目标≠当前
@@ -95,15 +95,7 @@ caller 档跳过抽取、通知内联 turn_text）→ 合并成
     重启（放行 id 每次唯一）。PATH 由 find_tool 兜底，不需手写包装脚本。
   - 抽取字段逐字校验：搜不到原文的字段标 rewritten 并附最接近片段；
     全部搜不到则 error(extraction_rewritten)。reply 干净全文先整体、再逐行校验，
-    未过逐字校验的行标 rewritten["reply"]。next_skill 是推测字段（ADR-0008 修订，#48）：
-    下一轮应使用的纯 skill 名（候选固定七项、不带斜杠不含参数），豁免逐字校验，
-    缺失/非字符串/带斜杠/带参数/集外值均宽容投影为 ""，不整轮报错。
-  - 本地学习（ADR-0012，#48 阶段二，learning.py）：LOOP_LEARNING=off 可整体关闭。开启时
-    主任务发送成功后机械结算上一轮同 target 预测（next_skill_feedback）＋记同 space＋target
-    近期 skill 序列；成功抽取后创建待观察（含空预测）；抽取前选 ≤4 条同 space 案例注入既有
-    调用（不新增模型请求）。存储默认 ${XDG_DATA_HOME:-~/.local/share}/matt-loop/learning/
-    （LOOP_LEARNING_DIR 可覆盖），90 天＋每 space 100 条，短临界区锁不跨抽取调用；任何
-    锁/I/O/权限/损坏降级 learning_warning，不新增 error kind、不改退出码、不阻断主轮。
+    未过逐字校验的行标 rewritten["reply"]。
   - 抽取后端（ADR-0005，ADR-0026 扩三档）：LOOP_EXTRACT_BACKEND=api|pi|caller，
     受理时按规则链判一次：显式 env 恒赢（空/纯空白视同未设）；未设但
     LOOP_API_BASE/KEY/MODEL 任一已设＝api 意图（只设 LOOP_API_MAX_TOKENS 不算，
@@ -114,14 +106,15 @@ caller 档跳过抽取、通知内联 turn_text）→ 合并成
     状态码/类名，不读响应体，密钥/URL 零回显。pi 备选路径照旧。轮中不级联降档。
     caller 档跳过抽取与逐字校验：机械步照旧，选段空值＝尚未识别，run_record 指
     本轮原料，通知内联 turn_text（执行者回复首行起的正文，回声剥离是确定性机械步；
-    异常带 turn_text_warning：whole_segment/echo_degraded），不产学习案例。
+    异常带 turn_text_warning：whole_segment/echo_degraded）。
 
 交付（双产物，ADR-0014，#52 阶段一）：stdout 一行 JSON，同一字符串同时写
 $TMPDIR/loop/runs/<放行id>.result.json（全量结果，成功与 error 都写，审计与回看对象）；
 另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。成功通知
 恒带 7 字段（ok/release_id/target/needs_user/elapsed_s/complete/extract_backend）＋
-有内容才带 6 字段（questions/blocked/conclusion/next_skill/rewritten/complete_reason，
-缺席即空）；caller 档另带 turn_text＋条件 turn_text_warning；run_record 不进通知
+有内容才带 5 字段（questions/blocked/conclusion/rewritten/complete_reason，
+缺席即空；next_skill 随学习/预测整线退役）；caller 档另带 turn_text＋条件
+turn_text_warning；run_record 不进通知
 （ADR-0026 瘦身）。error 通知保留发送前完整对象。调用方
 （DS Bot/Grok Bot）统一先读 notify.json、需要完整诊断/审计/回看再读 result.json。
 run_record 指抽取器裁剪后的干净全文 .md（回看对象；caller 档尚无干净全文，指本轮
@@ -225,12 +218,9 @@ def handle_old_python():
 if sys.version_info < (3, 10):
     handle_old_python()
 
-# learning.py 与本脚本同目录；无论 dispatch 被直跑还是经 importlib 加载（部分测试不加
-# sys.path），都先把脚本目录挂上，保证兄弟模块可导入。
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import learning  # noqa: E402
 # 兄弟模块（部署单元是 loop/scripts/ 整目录）。依赖方向 dispatch → pipeline →
-# {herdr, turn, learning, errors}，无环；pipeline 不 import 本脚本。
+# {herdr, turn, errors}，无环；pipeline 不 import 本脚本。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline  # noqa: E402
 from errors import DispatchError  # noqa: E402,F401
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402,F401  （供测试重导出）
@@ -248,16 +238,17 @@ from turn import (  # noqa: E402,F401
 )
 
 # 成功通知投影白名单（ADR-0014，ADR-0026 决定 4 瘦身）：恒带 7 字段＋有内容才带
-# 6 字段（缺席即空），顺序即下列顺序；caller 档另带 turn_text（恒有内容）＋条件
+# 5 字段（缺席即空），顺序即下列顺序；caller 档另带 turn_text（恒有内容）＋条件
 # turn_text_warning（仅异常时）。run_record 整个移出通知，要路径读 result.json。
 # error 通知不套白名单、保留发送前完整对象。webhook/webhook_error/
 # webhook_error_detail 是 POST 后才产生的发送诊断，只归全量结果，绝不进投影。
+# `next_skill` 随学习/预测整线退役（ADR-0027 决定 1）。
 NOTIFY_ALWAYS_FIELDS = (
     "ok", "release_id", "target", "needs_user", "elapsed_s", "complete",
     "extract_backend",
 )
 NOTIFY_CONTENT_FIELDS = (
-    "questions", "blocked", "conclusion", "next_skill", "rewritten",
+    "questions", "blocked", "conclusion", "rewritten",
     "complete_reason",
 )
 # 全部候选字段（恒带＋条件）；投影时条件字段空值缺席，见 notify_projection。
@@ -269,13 +260,10 @@ WEBHOOK_TIMEOUT_S = 10.0
 WEBHOOK_RETRY_DELAYS = (0.5, 1.0)
 # summary 已移除（原文才是重点）：抽取器若仍多给 summary，投影时直接丢弃，
 # 不算坏行、不进 rewritten。
-# next_skill（ADR-0008 修订，#48）是唯一推测字段：下一轮应使用的纯 skill 名（不带斜杠、
-# 不含参数），候选固定七项；缺失/非字符串/带斜杠/带参数/集外值均宽容投影为 ""，不整轮
-# 报错；不参与逐字校验。格式错误另记 invalid（learning.project_next_skill），供阶段二
-# 统计 invalid_prediction，不得把格式错误算作正确弃答。
 # 顺序即抽取指令里的字段列举顺序（#133 R6：指令由本常量派生，见 _EXTRACT_INSTRUCTION）；
-# 结果载荷的字段序不受影响——reply 被单独取出后，其余五字段的相对顺序不变。
-EXTRACT_FIELDS = ("needs_user", "reply", "questions", "conclusion", "blocked", "next_skill")
+# 结果载荷的字段序不受影响——reply 被单独取出后，其余四字段的相对顺序不变。
+# `next_skill` 预测字段随学习/预测整线退役（ADR-0027 决定 1）。
+EXTRACT_FIELDS = ("needs_user", "reply", "questions", "conclusion", "blocked")
 # 抽取后端（ADR-0005，ADR-0026 扩三档）：api 直连（OpenAI 兼容 chat completions）、
 # pi 显式备选、caller 调用方自抽兜底。API 参数全走 env、全必填、无内置默认；
 # 密钥与 URL 零回显。
@@ -706,12 +694,8 @@ def emit_result(deps, obj, result_path, notify_path):
     print(line)
 
 
-def parse_extraction(stdout, meta=None):
-    """解析抽取输出成固定六字段。next_skill 经闭集宽容投影（ADR-0008）。
-
-    meta 为可选 dict：给定时写入 meta["next_skill_invalid"]（格式错误标记，供阶段二
-    统计），不进入返回的 ext（ext 恒为 EXTRACT_FIELDS 六字段，形状门不检查 next_skill）。
-    """
+def parse_extraction(stdout):
+    """解析抽取输出成固定五字段（形状门；next_skill 已退役）。"""
     s = stdout.strip()
     candidates = []
     m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", s, re.S)
@@ -732,14 +716,7 @@ def parse_extraction(stdout, meta=None):
             and isinstance(obj.get("conclusion"), str)
             and isinstance(obj.get("reply"), str)
         ):
-            ext = {k: obj[k] for k in EXTRACT_FIELDS if k != "next_skill"}
-            # next_skill 是唯一推测字段（ADR-0008）：闭集宽容投影，建议性字段不连累整轮
-            # （与 webhook 失败不连累同哲学）。格式错误标 invalid，另供学习统计。
-            skill, invalid = learning.project_next_skill(obj.get("next_skill"))
-            ext["next_skill"] = skill
-            if meta is not None:
-                meta["next_skill_invalid"] = invalid
-            return ext
+            return {k: obj[k] for k in EXTRACT_FIELDS}
     raise DispatchError(
         "extraction_invalid",
         "抽取输出中找不到符合固定形状的 JSON",
@@ -747,16 +724,14 @@ def parse_extraction(stdout, meta=None):
     )
 
 
-def _extraction(fields, meta):
-    """parse_extraction 的六字段 → 管线 Extraction（ADR-0020 决定 13）。
+def _extraction(fields):
+    """parse_extraction 的五字段 → 管线 Extraction（ADR-0020 决定 13）。
 
-    reply 单列；其余五字段按原序进 fields；next_skill_invalid 来自 parse_extraction
-    的 meta（取代 args 暗渡）。
+    reply 单列；其余四字段按原序进 fields。
     """
     reply = fields["reply"]
     rest = {k: v for k, v in fields.items() if k != "reply"}
-    return pipeline.Extraction(fields=rest, reply=reply,
-                               next_skill_invalid=meta.get("next_skill_invalid", False))
+    return pipeline.Extraction(fields=rest, reply=reply)
 
 
 ECHO_REFERENCE_LABEL = "【本轮发送的提示词原文】"
@@ -778,10 +753,10 @@ def echo_reference(request):
     return ECHO_REFERENCE_LABEL + ECHO_REFERENCE_NOTE + "\n" + normalize_paste(text)
 
 
-# 字段列举由 EXTRACT_FIELDS 派生（#133 R6），改一处不会漏另一处；字面与旧版逐字一致。
+# 字段列举由 EXTRACT_FIELDS 派生（#133 R6），改一处不会漏另一处。
 _EXTRACT_INSTRUCTION = (
     "按系统提示词裁剪并抽取，只输出一个 JSON 对象，"
-    f"含 {'、'.join(EXTRACT_FIELDS)} 六个字段。"
+    f"含 {'、'.join(EXTRACT_FIELDS)} 五个字段。"
 )
 
 
@@ -793,31 +768,26 @@ def _extract_prompt_path():
     return extract_md
 
 
-def _extract_sections(request, injection, delivery_note):
-    """两后端共用的消息段：投递说法＋指令→few-shot 注入（如有）→回声参照（#127）。
+def _extract_sections(request, delivery_note):
+    """两后端共用的消息段：投递说法＋指令→回声参照（#127）。
 
     delivery_note 是本轮原料的投递说法：api 内联在末尾、pi 走 @文件附件（ADR-0013）；
     原料正文本身不进返回值。
     """
-    sections = [delivery_note + _EXTRACT_INSTRUCTION]
-    if injection:
-        sections.append(injection)
-    sections.append(echo_reference(request))
-    return sections
+    return [delivery_note + _EXTRACT_INSTRUCTION, echo_reference(request)]
 
 
 def _extraction_from_output(output):
-    """抽取器原始输出 → 六字段＋Extraction（两后端共用尾段）。"""
-    meta = {}
-    ext = parse_extraction(output, meta)
-    return _extraction(ext, meta)
+    """抽取器原始输出 → 五字段＋Extraction（两后端共用尾段）。"""
+    ext = parse_extraction(output)
+    return _extraction(ext)
 
 
-def extract_via_pi(deps, request, turn_path, injection):
+def extract_via_pi(deps, request, turn_path):
     extract_md = _extract_prompt_path()
-    # 在线 few-shot（ADR-0012）与回声参照（#127）同 api 侧共用；原料只走 @文件附件。
+    # 回声参照（#127）与 api 侧共用；原料只走 @文件附件。
     instruction = "\n\n".join(_extract_sections(
-        request, injection, "本轮原料已随消息附上（@文件）。"))
+        request, "本轮原料已随消息附上（@文件）。"))
     instruction += f'\n本轮原料落盘路径：{turn_path}'
     argv = [
         deps.pi_bin, "-p",
@@ -839,7 +809,7 @@ def extract_via_pi(deps, request, turn_path, injection):
     return _extraction_from_output(p.stdout)
 
 
-def extract_via_api(deps, request, turn_path, injection):
+def extract_via_api(deps, request, turn_path):
     """直连 API 裁剪＋抽取（ADR-0005）：OpenAI 兼容 chat completions，
     system=extract.md，user=指令＋内联本轮原料（ADR-0013）。temp 0、不流式、不重试、
     不发 response_format；超时复用 --extract-timeout。代理决议与出口和
@@ -854,10 +824,9 @@ def extract_via_api(deps, request, turn_path, injection):
         system_prompt = extract_md.read_text(encoding="utf-8")
     except OSError as e:
         raise DispatchError("missing_prompt", f"读不到抽取提示词：{extract_md}：{e}", [])
-    # 在线 few-shot（ADR-0012）与回声参照（#127）都插在指令与本轮原料之间，
-    # 本轮原料仍居消息末尾；无历史时为空、沿用原 prompt（冷启动行为不变）。
+    # 回声参照（#127）插在指令与本轮原料之间，本轮原料仍居消息末尾。
     sections = _extract_sections(
-        request, injection, "本轮原料已内联在本消息末尾。")
+        request, "本轮原料已内联在本消息末尾。")
     sections.append(turn_text)
     user_content = "\n\n".join(sections)
     body = json.dumps({
@@ -898,15 +867,15 @@ def extract_via_api(deps, request, turn_path, injection):
     return _extraction_from_output(content)
 
 
-def extract(deps, request, turn_path, injection):
+def extract(deps, request, turn_path):
     """抽取入口：按三档规则链分叉（ADR-0026；api 直连，pi 备选）。
     两种后端都读本轮原料（ADR-0013），不再读含旧轮的回读全文。
     caller 档在管线里跳过抽取（caller_inline），不会到这里；规则链是 env＋locate
     的确定性函数，此处分叉与受理定档同值，轮中不级联。
-    签名 `(deps, request, turn_path, injection)`：与 Deps.extract 的可注入面同形。"""
+    签名 `(deps, request, turn_path)`：与 Deps.extract 的可注入面同形。"""
     if resolve_extract_backend(deps.env, deps.locate) == "api":
-        return extract_via_api(deps, request, turn_path, injection)
-    return extract_via_pi(deps, request, turn_path, injection)
+        return extract_via_api(deps, request, turn_path)
+    return extract_via_pi(deps, request, turn_path)
 
 
 def positive_float(s):
@@ -951,11 +920,11 @@ def parse_args(argv=None):
                     "落地 tab.rename＋ls 复核，失败降级 display_name_warning 不丢放行")
     ap.add_argument("--space", required=True,
                     help="空间定位（#43 grill 定稿，ADR-0011，必传）：领养 keep 的落点空间。"
-                    "三态解析（归一纯函数 parse_space，#70，领养与学习共用匹配）：/ 或 ~ 开头→路径"
+                    "三态解析（归一纯函数 parse_space，#70）：/ 或 ~ 开头→路径"
                     "（按 space.folder 匹配：唯一复用／零个领养执行 "
                     "space.new{name:目录名,folder:路径,focus:false}／多个 space_ambiguous；"
                     "路径须已存在目录否则 bad_args）；sp 前缀→id 直配；其余→名（ls 唯一匹配，"
-                    "重名 bad_args，不存在 space_not_found）。学习侧是只读投影：零匹配不建空间。"
+                    "重名 bad_args，不存在 space_not_found）。"
                     "与 --cwd 独立（空间 folder 未必"
                     "等于终端 cwd）。只在需要 keep（pane 缺）时生效：目标≠当前 shown 才 "
                     "space.select→keep→复核→还原选中（用户接管即跳过）；pane 已在提前返回不抢")
@@ -1053,8 +1022,8 @@ class Deps:
     def api_config(self):
         return api_config(self.env)
 
-    def extract(self, request, turn_path, injection):
-        return (self._extract or extract)(self, request, turn_path, injection)
+    def extract(self, request, turn_path):
+        return (self._extract or extract)(self, request, turn_path)
 
 
 def request_from_args(args):

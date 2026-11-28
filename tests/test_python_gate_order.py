@@ -13,7 +13,7 @@ from pathlib import Path
 DISPATCH = Path(__file__).resolve().parent.parent / "loop" / "scripts" / "dispatch.py"
 GATE_MARK = "sys.version_info < (3, 10)"
 # 兄弟模块（部署单元内、dispatch 直接 import 的模块）的 import 首词组合。
-SIBLING_IMPORTS = ("import learning", "import pipeline", "from errors import",
+SIBLING_IMPORTS = ("import pipeline", "from errors import",
                    "from herdr import", "from pipeline import", "from turn import")
 
 

@@ -21,14 +21,14 @@ from helpers import PROMPT, SCREEN, EXT, world
 
 
 def make_deps(fake_world, *, extract=None, env=None):
-    env_map = {"LOOP_EXTRACT_BACKEND": "pi", "LOOP_LEARNING": "off"}
+    env_map = {"LOOP_EXTRACT_BACKEND": "pi"}
     env_map.update(env or {})
     clock = harness.VirtualClock()
     if extract is None:
         ext = dict(EXT)
         fields = {k: v for k, v in ext.items() if k != "reply"}
-        extract = lambda deps, request, turn_path, injection: pipeline.Extraction(
-            fields=fields, reply=ext["reply"], next_skill_invalid=False)
+        extract = lambda deps, request, turn_path: pipeline.Extraction(
+            fields=fields, reply=ext["reply"])
     return harness.dispatch.Deps(
         hc_json=fake_world.hc_json, app_json=fake_world.app_json,
         monotonic=clock.monotonic, sleep=clock.sleep,
@@ -59,18 +59,18 @@ def main():
         deps = harness.dispatch.Deps(
             hc_json=w.hc_json, app_json=w.app_json,
             monotonic=clock.monotonic, sleep=clock.sleep,
-            env={"LOOP_EXTRACT_BACKEND": "pi", "LOOP_LEARNING": "off"},
+            env={"LOOP_EXTRACT_BACKEND": "pi"},
             locate=lambda name, probe_dirs=None: "/fake/" + name,
             proxy_resolution=lambda url: ({}, "none"),
-            extract=lambda deps, request, turn_path, injection: pipeline.Extraction(
+            extract=lambda deps, request, turn_path: pipeline.Extraction(
                 fields={"needs_user": False, "questions": [], "conclusion": "",
-                        "blocked": "", "next_skill": ""},
-                reply=SCREEN, next_skill_invalid=False))
+                        "blocked": ""},
+                reply=SCREEN))
         out = pipeline.run(make_request(td, "pipe-ok-1"), deps)
         assert out.returncode == 0, out.payload
         assert out.payload["ok"] is True and out.payload["phase"] == "done", out.payload
         assert "reply" not in out.payload, out.payload      # reply 只落 .md，不进载荷
-        assert out.payload["next_skill"] == "", out.payload
+        assert "next_skill" not in out.payload, out.payload  # 预测字段已退役
         assert out.result_path == Path(td) / ".loop/runs/pipe-ok-1.result.json"
         assert out.notify_path == Path(td) / ".loop/runs/pipe-ok-1.notify.json"
         ledger = Path(td) / ".loop/runs/pipe-ok-1.json"
@@ -105,7 +105,7 @@ def main():
     print("3 DispatchError -> error Outcome, no exception OK")
 
     # 4 非预期异常照旧冒泡
-    def boom(deps, request, turn_path, injection):
+    def boom(deps, request, turn_path):
         raise RuntimeError("probe boom")
 
     w = world()

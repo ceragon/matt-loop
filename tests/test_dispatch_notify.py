@@ -8,7 +8,8 @@ result.json / notify.json 落盘产物与 POST 请求体字节。覆盖规格阶
 （白名单形状按 ADR-0026 修订：恒带 7＋有内容才带 6，缺席即空，run_record 移出）：
   1 webhook 关闭仍生成正确通知投影（恒带 7 字段），不 POST。
   2 纯成功与 needs_user=true 的成功通知字段集＝恒带 7＋有内容的条件字段（字面钉死）。
-  3 questions/blocked/conclusion/rewritten/elapsed_s/next_skill/extract_backend 逐字来自本轮结果。
+  3 questions/blocked/conclusion/rewritten/elapsed_s/extract_backend 逐字来自本轮结果
+    （next_skill 随学习/预测整线退役，ADR-0027 决定 1）。
   4 error 通知保留完整 kind/message/hints 与部分状态，不套成功白名单。
   5 全量结果保留既有字段；webhook/webhook_error/webhook_error_detail 只在全量结果。
   6 首次 POST 前通知记录已存在。
@@ -49,17 +50,17 @@ SECRET = "s3cret-token"
 SENTINELS = (URL, "example.invalid", SECRET, "Bearer", "Authorization",
              "reason-with-host-detail", "envproxy.corp", "hunter2", "3128")
 
-# 固定抽取结果：六字段齐全（含 next_skill），成功通知投影据此凑恒带 7＋非空条件字段。
+# 固定抽取结果：五字段齐全，成功通知投影据此凑恒带 7＋非空条件字段。
 # 选段字段须逐字来自屏幕（verify_extraction），故 conclusion 取 SCREEN 内原句。
 CONCLUSION = "已完成该功能。"
 QUESTION = "要不要批准接口改动？"
 SCREEN_Q = SCREEN + "\n" + QUESTION
 EXT = {"needs_user": False, "questions": [],
        "conclusion": CONCLUSION, "blocked": "",
-       "reply": SCREEN, "next_skill": "to-spec"}
+       "reply": SCREEN}
 EXT_NEEDS_USER = {"needs_user": True, "questions": [QUESTION],
                   "conclusion": CONCLUSION, "blocked": "",
-                  "reply": SCREEN_Q, "next_skill": "implement"}
+                  "reply": SCREEN_Q}
 
 
 class FakeResp:
@@ -130,7 +131,7 @@ def run_round(rid, ext=None, opener=None, env_on=True, extra_argv=(), w=None, ho
         r = harness.run(
             argv, world=w if w is not None else _world(),
             env=env,
-            extract=lambda deps, request, turn_path, injection: extraction(ext if ext is not None else EXT),
+            extract=lambda deps, request, turn_path: extraction(ext if ext is not None else EXT),
             http_open=opener,
             proxy_resolution=proxy_res if proxy_res is not None else (lambda url: ({}, "none")),
             clock=clock)
@@ -161,9 +162,9 @@ def main():
 
     # 2 纯成功与 needs_user=true：恒带 7＋有内容的条件字段（字面钉死，ADR-0026）
     for tag, ext, w, want in (
-            ("pure", EXT, None, ALWAYS | {"conclusion", "next_skill"}),
+            ("pure", EXT, None, ALWAYS | {"conclusion"}),
             ("needs", EXT_NEEDS_USER, _world(question=True),
-             ALWAYS | {"questions", "conclusion", "next_skill"})):
+             ALWAYS | {"questions", "conclusion"})):
         o = run_round("nf-11-" + tag, ext=ext, w=w)
         assert o["rc"] == 0 and o["res"]["ok"], o["res"]
         notify = json.loads(o["notify_bytes"].decode("utf-8"))
@@ -180,11 +181,11 @@ def main():
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
     res = o["res"]
     for k in ("ok", "release_id", "target", "needs_user", "questions", "conclusion",
-              "elapsed_s", "next_skill", "complete", "extract_backend"):
+              "elapsed_s", "complete", "extract_backend"):
         assert notify[k] == res[k], (k, notify[k], res[k])
     assert notify["questions"] == [QUESTION], notify
     assert notify["conclusion"] == CONCLUSION, notify
-    assert notify["next_skill"] == "implement", notify
+    assert "next_skill" not in notify, notify
     # 空值缺席（rewritten {}、blocked ""、complete_reason []）；run_record 移出通知
     for k in ("rewritten", "blocked", "complete_reason", "run_record"):
         assert k not in notify, (k, notify)
@@ -347,7 +348,7 @@ def main():
 
     # 12 空值缺席（ADR-0026）：全空选段的成功通知只剩恒带 7 字段
     ext_empty = {"needs_user": False, "questions": [], "conclusion": "",
-                 "blocked": "", "reply": SCREEN, "next_skill": ""}
+                 "blocked": "", "reply": SCREEN}
     o = run_round("nf-empty-1", ext=ext_empty)
     assert o["rc"] == 0 and o["res"]["ok"], o["res"]
     notify = json.loads(o["notify_bytes"].decode("utf-8"))

@@ -141,7 +141,7 @@ def main():
         pi_model=None, prompt_file=__file__,
         timing=types.SimpleNamespace(extract_timeout=1200.0))
     e = expect("extraction_failed",
-               lambda: deps.extract(request, "/fake/turn.md", ""))
+               lambda: deps.extract(request, "/fake/turn.md"))
     assert e.hints[-1] == long[:300], e.hints
     print("11 noise guards: other 300-char excerpts unchanged ok")
 

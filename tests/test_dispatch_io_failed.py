@@ -204,7 +204,7 @@ def main():
     def setup_reply(td):
         holder["runs"] = td / ".loop" / "runs"
 
-    def extract_break_reply(deps, request, turn_path, injection):
+    def extract_break_reply(deps, request, turn_path):
         (holder["runs"] / "io-reply-1.md").mkdir()
         return extraction(EXT)
 
@@ -241,11 +241,11 @@ def main():
     #   真实抽取入口——api 专项先例）→ io_failed 已开态（US11 同形盲区）。
     w = world()
 
-    def extract_break_turn(deps, request, turn_path, injection):
+    def extract_break_turn(deps, request, turn_path):
         tp = Path(turn_path)
         tp.unlink()
         tp.mkdir()
-        return dispatch.extract(deps, request, turn_path, injection)
+        return dispatch.extract(deps, request, turn_path)
 
     o = run_round("io-turn-1", w, env=api_env(), extract=extract_break_turn)
     assert_delivered(o, "io_failed", opened=True)

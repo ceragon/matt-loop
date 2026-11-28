@@ -22,7 +22,7 @@
 
 T5a（ADR-0021，#99）：纯函数计量（1、14 前半）保留原位；完整轮用例迁 FakeHerdr＋
 harness.run（唯一 CLI 缝），零 hc 调用断言用假世界日志 w.hc_calls；not_found 场景
-＝世界里没有该终端。R（#104）：SCREEN/ANCHOR_SRC/EXT 与 ext 构造器迁 helpers 单一出处（EXT 经 EXT5 别名）；
+＝世界里没有该终端。R（#104）：SCREEN/ANCHOR_SRC/EXT 与 ext 构造器迁 helpers 单一出处；
 _world(turn/not_found) 变体留本地。
 """
 import tempfile
@@ -32,7 +32,7 @@ import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
 from helpers import SCREEN, ext
-from helpers import ANCHOR as ANCHOR_SRC, EXT5 as EXT
+from helpers import ANCHOR as ANCHOR_SRC, EXT
 
 
 def _world(turn=5, not_found=False):

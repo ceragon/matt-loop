@@ -6,8 +6,8 @@
 整理成可断言的东西；全局副作用作用域内替换并恢复；时钟虚拟不真睡。
 不解释业务含义（不断言业务分支）。
 P2 收口后 harness 不再赋值任何 dispatch 模块全局：命令层、时钟、locate、
-http_open/run_cmd、proxy_resolution 全经 Deps 注入；P3/⑤ 起学习环境也走
-deps.env，harness 不再作用域改写 os.environ。
+http_open/run_cmd、proxy_resolution 全经 Deps 注入；环境映射也走 deps.env，
+harness 不再作用域改写 os.environ。
 """
 import json
 import os
@@ -30,7 +30,7 @@ def world_with_terminal():
     return w
 
 
-def stub_ext(deps, request, turn_path, injection):
+def stub_ext(deps, request, turn_path):
     return extraction(EXT)
 
 
@@ -102,20 +102,8 @@ def main():
     assert dict(os.environ) == before_env
     print("5 env mapping reaches dispatch via Deps.env, os.environ restored")
 
-    # 6 学习 env 经 Deps.env 到达 learning（⑤ 收口后不再作用域改写 os.environ）：
-    #   LOOP_LEARNING_DIR 指到临时目录，一轮开启学习后该目录出现学习落盘即证 env 到位。
-    before_env = dict(os.environ)
-    w = world_with_terminal()
-    with tempfile.TemporaryDirectory() as td:
-        ldir = Path(td) / "learn"
-        r = harness.run(base_argv(td, "harness-6"), world=w,
-                        env={"LOOP_LEARNING": "on", "LOOP_LEARNING_DIR": str(ldir)},
-                        extract=stub_ext)
-        assert r.rc == 0, r.result
-        assert ldir.is_dir() and (ldir / "pending.json").is_file(), \
-            "学习存储落盘在 env 指定的目录"
-    assert dict(os.environ) == before_env
-    print("6 learning env reaches learning_dir via Deps.env, os.environ untouched")
+    # 6 已随学习整线退役删除（ADR-0027 决定 1）：LOOP_LEARNING/LOOP_LEARNING_DIR
+    #   不再有任何读取点，原「学习 env 到达 learning_dir」用例失去被测对象。
 
     # 7 http_open/run_cmd 经 Deps 注入（不再替换模块全局）；探针在抽取里各调一次。
     saved_open, saved_cmd = dispatch.webhook_open, dispatch.run_cmd
@@ -123,7 +111,7 @@ def main():
     marker_open = lambda req, timeout, proxies: calls.append(("open", req, proxies))
     marker_cmd = lambda argv, timeout_s: calls.append(("cmd", list(argv), timeout_s))
 
-    def probe_extract2(deps, request, turn_path, injection):
+    def probe_extract2(deps, request, turn_path):
         deps.run_cmd(["probe-cmd"], 7)
         deps.http_open("probe-req", 5, {"https": "p"})
         return extraction(EXT)
@@ -144,7 +132,7 @@ def main():
     marker_proxy = lambda url: ({"https": "http://proxy.invalid:1"}, "env")
     proxy_seen = []
 
-    def probe_extract4(deps, request, turn_path, injection):
+    def probe_extract4(deps, request, turn_path):
         proxy_seen.append(deps.proxy_resolution("https://example.invalid/x"))
         return extraction(EXT)
 
@@ -164,7 +152,7 @@ def main():
                  dispatch.webhook_open, dispatch.run_cmd,
                  dispatch.webhook_proxy_resolution)
 
-    def boom_extract(deps, request, turn_path, injection):
+    def boom_extract(deps, request, turn_path):
         raise RuntimeError("probe boom")
 
     w = world_with_terminal()

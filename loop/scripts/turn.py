@@ -166,8 +166,7 @@ def fold_hits(turn_text, prompt_text):
 def verify_extraction(ext, turn_text, turn_path, raw_path, backend):
     """裁定 C：questions/conclusion/blocked 全部逐字摘原文（语料＝本轮原料，ADR-0013）。
     对每个非空字段值做子串校验；搜不到的标 rewritten 并附最接近片段；
-    全部搜不到则 error。needs_user 是布尔判断字段、next_skill 是推测字段
-    （ADR-0008），均不参与校验。
+    全部搜不到则 error。needs_user 是布尔判断字段，不参与校验。
 
     错误载荷（#50）：hints 每个未过校验字段一条「字段名＋最接近的原文整行」
     （closest_fragment 原样整行、零截断），另给本轮原料与回读全文路径；不再对

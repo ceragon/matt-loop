@@ -50,7 +50,7 @@ def run_round(screen, rid, ext, prompt=PROMPT, mock_extract=True,
         w = world(screen)
         captured = {}
 
-        def recording_extract(deps, request, path, injection):
+        def recording_extract(deps, request, path):
             captured["extract_path"] = str(path)
             captured["extract_input"] = Path(path).read_text(encoding="utf-8")
             return extraction(ext)
@@ -212,7 +212,7 @@ def slice9_backend_turn_input():
     screen = OLD + "\n" + ECHO + "\n" + NEW
     turn = ECHO + "\n" + NEW
     ext = {"needs_user": False, "questions": [], "conclusion": "本轮回复第一行",
-           "blocked": "", "reply": NEW, "next_skill": ""}
+           "blocked": "", "reply": NEW}
     payload = {"choices": [{"message": {"content": json.dumps(ext, ensure_ascii=False)}}]}
     # api：内联 user 内容含本轮段、不含旧轮（真实抽取链经 harness 残留洞吸收密闭跑）
     cap = {}
@@ -278,7 +278,7 @@ def slice11_fold_demotion_contract():
     # a 命中轮：result/台账/notify 三处齐带 complete:false，抽取照跑
     screen = ECHO + "\n" + NEW + "\n… +36 lines"
     ext = {"needs_user": False, "questions": [],
-           "conclusion": "本轮回复第一行", "blocked": "", "reply": NEW, "next_skill": ""}
+           "conclusion": "本轮回复第一行", "blocked": "", "reply": NEW}
     rc, res, led, files, cap, w = run_round(screen, "tc-fold-notify", ext)
     assert rc == 0 and res["ok"], res
     assert res["complete"] is False and res["complete_reason"] == ["fold_markers"], res

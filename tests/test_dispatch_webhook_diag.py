@@ -90,7 +90,7 @@ def run_case(rid, opener, proxy_res=None):
                 "--settle-seconds", "0.01", "--settle-checks", "2"]
         r = harness.run(argv, world=world(),
                         env={"LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET},
-                        extract=lambda deps, request, turn_path, injection: extraction(EXT),
+                        extract=lambda deps, request, turn_path: extraction(EXT),
                         http_open=opener, proxy_resolution=proxy_res)
         result_text = r.result_path.read_text(encoding="utf-8")
         notify_bytes = r.notify_path.read_bytes()

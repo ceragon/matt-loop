@@ -86,7 +86,7 @@ def run_round(rid, opener, *, env=(URL, SECRET), w=None, proxy_res=None,
         return harness.run(
             argv, world=w if w is not None else world(),
             env={"LOOP_WEBHOOK_URL": env[0], "LOOP_WEBHOOK_SECRET": env[1]},
-            extract=lambda deps, request, turn_path, injection: extraction(EXT),
+            extract=lambda deps, request, turn_path: extraction(EXT),
             http_open=opener,
             proxy_resolution=proxy_res if proxy_res is not None else (lambda url: ({}, "none")),
             clock=clock)

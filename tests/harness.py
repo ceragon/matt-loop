@@ -7,9 +7,7 @@ run(...) 只做一件事：装配依赖对象、调用分发脚本入口、把�
 全局副作用纪律（ADR-0016 决定 7）：时钟、环境变量、工具定位、命令层、webhook
 出口与代理决议全走 Deps 注入；P2 已把残留的模块全局替换（hc_json/app_json/time/
 find_tool/webhook_open/run_cmd/webhook_proxy_resolution）全部收口，harness 不再
-赋值任何 dispatch 全局。P3/⑤ 把学习的环境洞也收口：`learning.enabled`、
-`learning_dir` 与学习事件时间戳全部走 `deps.env` / `deps.now`，harness 因此不再
-作用域内改写 os.environ（ADR-0016 决定 7 的最后一段已删除）。
+赋值任何 dispatch 全局。harness 不作用域内改写 os.environ（ADR-0016 决定 7）。
 """
 import contextlib
 import io
@@ -24,13 +22,13 @@ if str(_SCRIPTS) not in sys.path:
 import dispatch  # noqa: E402,F401  （导出给测试文件）
 import pipeline  # noqa: E402,F401  （导出给测试文件）
 
-# 测试隔离默认：既有套件走 pi 后端 mock extract、学习关闭（不碰真实学习目录）。
+# 测试隔离默认：既有套件走 pi 后端 mock extract。
 # 调用方可用 env 覆盖/追加；这是装配默认，不是业务解释。
-DEFAULT_ENV = {"LOOP_EXTRACT_BACKEND": "pi", "LOOP_LEARNING": "off"}
+DEFAULT_ENV = {"LOOP_EXTRACT_BACKEND": "pi"}
 
-# 默认抽取桩：固定六字段形状（reply 空），按 Deps.extract 契约返回 Extraction。
+# 默认抽取桩：固定五字段形状（reply 空），按 Deps.extract 契约返回 Extraction。
 _DEFAULT_EXT = {"needs_user": False, "questions": [], "conclusion": "",
-                "blocked": "", "reply": "", "next_skill": ""}
+                "blocked": "", "reply": ""}
 _DEFAULT_FIELDS = {k: v for k, v in _DEFAULT_EXT.items() if k != "reply"}
 
 
@@ -78,9 +76,8 @@ def run(argv, *, world, env=None, extract=None, locate=None, http_open=None,
     env_map.update(env or {})
     locate = locate if locate is not None else default_locate
     extract = extract if extract is not None else (
-        lambda deps, request, turn_path, injection: pipeline.Extraction(
-            fields=dict(_DEFAULT_FIELDS), reply=_DEFAULT_EXT["reply"],
-            next_skill_invalid=False))
+        lambda deps, request, turn_path: pipeline.Extraction(
+            fields=dict(_DEFAULT_FIELDS), reply=_DEFAULT_EXT["reply"]))
     deps = dispatch.Deps(hc_json=world.hc_json, app_json=world.app_json,
                          monotonic=clock.monotonic, sleep=clock.sleep,
                          env=env_map, locate=locate, http_open=http_open,
