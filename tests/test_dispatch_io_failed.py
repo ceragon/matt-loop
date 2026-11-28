@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 
 import harness
-from helpers import PROMPT, world, argv
+from helpers import ERROR_FIELDS, PROMPT, world, argv
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -111,8 +111,7 @@ def assert_delivered(o, kind, *, opened=None):
     if o["notify_bytes"] is not None:
         assert o["posted"][0] == o["notify_bytes"], "POST 字节须与通知记录相同"
         expect = {"ok": False,
-                  "error": {k: res["error"][k]
-                            for k in ("kind", "message", "hints")}}
+                  "error": {k: res["error"][k] for k in ERROR_FIELDS}}
         assert body == expect, (body, expect)
     if o["result_text"] is not None:
         assert o["result_text"].strip() == o["stdout"].strip(), "结果文件与 stdout 逐字一致"

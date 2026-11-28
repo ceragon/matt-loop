@@ -2,8 +2,8 @@
 """turn.py — 回读、断轮与剥回声的纯文本函数（ADR-0020 决定 10，ADR-0027）。
 
 自 `dispatch.py` 迁入：断轮、折叠判据、回声剥离、会话起始触发、粘贴归一与计量、
-任务短名生成。纯函数、无 I/O、无子进程；失败用 `DispatchError`（errors.py）。
-`dispatch.py` 重导出本模块全部旧名，既有调用点与测试零改动。
+任务短名生成。纯函数、无 I/O、无子进程，不抛业务异常。
+`dispatch.py` 兼容重导出本模块公开函数，既有调用点与测试零改动。
 
 ADR-0027 切片②：抽取与逐字校验（`verify_extraction`/`verify_reply`/
 `closest_fragment`）随抽取整线退役；剥回声从 caller 专属转正为核心投递步。
@@ -96,7 +96,7 @@ def strip_echo(turn_text, prompt_text):
     返回 (body, warning)：干净剥离 warning=None。
     不猜（echo_degraded）：首行即不匹配、提示词未消耗完（TUI 折叠回声「首行＋…」
     等匹配发散）、或消耗完无剩余行（空回复）——退回含回声行的段全文，交调用方
-    自识别。锚点完全未命中（whole_segment）由 strip_reply 判 echo_found，不进本函数。
+    自识别。锚点完全未命中（whole_segment）由调用方按 echo_found 判定，不进本函数。
     """
     prompt_norm = _strip_ws(prompt_text)
     lines = turn_text.splitlines(keepends=True)
@@ -117,20 +117,6 @@ def strip_echo(turn_text, prompt_text):
     if i == 0 or consumed != prompt_norm or i >= len(lines):
         return turn_text, "echo_degraded"
     return "".join(lines[i:]), None
-
-
-def strip_reply(turn_text, prompt_text, echo_found):
-    """回复全文投递步（ADR-0027 决定 2/3）：断轮段剥掉回声行后、从本轮提示词之后到
-    断轮段末尾的逐字原文；杂物原样保留、不过滤、不截断。
-
-    回声未命中（锚点找不到）→ 退回整段回读，标 whole_segment（可能混旧轮）；
-    命中→strip_echo 归一前缀剥离，发散→退回段全文（含回声行），标 echo_degraded。
-    返回 (reply, reason)：干净剥离 reason=None；异常 reason 为 whole_segment /
-    echo_degraded，由调用方与 fold_markers/truncated 合并进 complete_reason。
-    """
-    if not echo_found:
-        return turn_text, "whole_segment"
-    return strip_echo(turn_text, prompt_text)
 
 
 # 折叠判据（ADR-0019，#79）：只认 claude 实证形态，两独立分支。
@@ -160,4 +146,3 @@ def fold_hits(turn_text, prompt_text):
         if FOLD_COUNT_RE.match(ln.lstrip()) or FOLD_HINT in ln:
             hits.append(ln)
     return hits
-

@@ -215,7 +215,7 @@ from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零�
 from turn import (  # noqa: E402,F401
     FOLD_COUNT_RE, FOLD_HINT, SESSION_START_RE,
     cut_turn, find_session_start_trigger, fold_hits,
-    generate_short_task_name, normalize_paste, strip_echo, strip_reply, utf16_units,
+    generate_short_task_name, normalize_paste, strip_echo, utf16_units,
     verbatim_present,
 )
 
@@ -227,7 +227,8 @@ from turn import (  # noqa: E402,F401
 # （ADR-0025）。webhook/webhook_error/webhook_error_detail 是 POST 后才产生的发送
 # 诊断，只归全量结果，绝不进投影。
 NOTIFY_SUCCESS_FIELDS = ("ok", "reply")
-NOTIFY_ERROR_FIELDS = ("kind", "message", "hints")
+# error 投影裁的是 error 子对象的键（外层恒 ok:false＋error），命名带上 OBJECT 防误读。
+NOTIFY_ERROR_OBJECT_FIELDS = ("kind", "message", "hints")
 
 # 可选 webhook 的 POST 超时：只是完成通知，短超时即可，发失败不连累整轮。
 WEBHOOK_TIMEOUT_S = 10.0
@@ -493,7 +494,7 @@ def notify_projection(result):
     if not result.get("ok"):
         err = result.get("error") or {}
         return {"ok": False,
-                "error": {k: err[k] for k in NOTIFY_ERROR_FIELDS if k in err}}
+                "error": {k: err[k] for k in NOTIFY_ERROR_OBJECT_FIELDS if k in err}}
     out = {k: result[k] for k in NOTIFY_SUCCESS_FIELDS if k in result}
     if result.get("complete") is False:
         out["complete"] = False

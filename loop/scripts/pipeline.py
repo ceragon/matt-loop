@@ -39,7 +39,7 @@ from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402
 from journal import Journal  # noqa: E402
 from turn import (  # noqa: E402
     cut_turn, find_session_start_trigger, fold_hits,
-    generate_short_task_name, normalize_paste, strip_reply, utf16_units,
+    generate_short_task_name, normalize_paste, strip_echo, utf16_units,
     verbatim_present,
 )
 
@@ -324,7 +324,7 @@ class RunState:
         run_record = self.journal.get("run_record")
         if run_record:
             out["error"]["run_record"] = run_record
-        # 完整性标记（ADR-0019）：回读后发生的错误（如抽取失败）不丢折叠标记。
+        # 完整性标记（ADR-0019）：回读后发生的错误（如投递阶段的本地 IO 失败）不丢折叠标记。
         # 判据是「键存在」：complete=False 是合法值（哨兵区分缺键）。
         complete = self.journal.get("complete", _MISSING)
         if complete is not _MISSING:
@@ -1532,6 +1532,20 @@ def await_result(state, herdr):
     state.final = wait_for_result(state.deps, herdr, request, state.baseline, deadline)
 
 
+def _complete_reasons(fold_reasons, echo_reason=None, truncated=False):
+    """complete_reason 单一拼装（ADR-0027 决定 3）：次序 fold→echo→truncated。
+
+    列表形态、可多值并存；空列表＝完整且干净。readback 与 deliver_reply 共用，
+    保证两个阶段对同一轮给出同一判据次序。
+    """
+    reasons = list(fold_reasons)
+    if echo_reason:
+        reasons.append(echo_reason)
+    if truncated:
+        reasons.append("truncated")
+    return reasons
+
+
 def readback(state, herdr, admitted):
     """阶段 11 readback：回读＋断轮＋折叠/截断判据，落盘 raw／turn。
 
@@ -1548,9 +1562,7 @@ def readback(state, herdr, admitted):
     fold_reasons = ["fold_markers"] if fold_hits(turn_text, admitted.text) else []
     # 触及上限＝返回行数达到请求的 1000 行；保守标 truncated（ADR-0027 决定 3）。
     truncated = len(screen.splitlines()) >= READ_LINES
-    reasons = list(fold_reasons)
-    if truncated:
-        reasons.append("truncated")
+    reasons = _complete_reasons(fold_reasons, truncated=truncated)
     complete = not reasons
     elapsed = round(deps.monotonic() - state.started, 1)
     admitted.raw_path.write_text(screen, encoding="utf-8", newline="")
@@ -1587,27 +1599,23 @@ def deliver_reply(state, admitted):
     echo_degraded。与 fold_markers/truncated 合并成一条 complete_reason（可多值），
     complete:false 不阻断投递、不新增 error。run_record 指本轮原料 .turn.md。
     """
-    reply, echo_reason = strip_reply(state.turn_text, admitted.text, state.echo_found)
-    reasons = list(state.fold_reasons)
-    if echo_reason:
-        reasons.append(echo_reason)
-    if state.truncated:
-        reasons.append("truncated")
+    if state.echo_found:
+        reply, echo_reason = strip_echo(state.turn_text, admitted.text)
+    else:
+        reply, echo_reason = state.turn_text, "whole_segment"
+    reasons = _complete_reasons(state.fold_reasons, echo_reason, state.truncated)
     state.reply = reply
     state.complete = not reasons
     state.complete_reason = reasons
     state.phase("reply_stripped", reply_chars=len(reply),
                 complete=state.complete, complete_reason=reasons,
                 run_record=str(admitted.turn_path))
-    state.fact("run_record", str(admitted.turn_path))
 
 
 def finish(state, admitted):
-    """阶段 13 finish：投影出 Outcome。"""
+    """阶段 13 finish：投影出 Outcome（raw_path/turn_path 已由 readback 落定）。"""
     state.final_turn = state.final.turn
     state.final_status = state.final.status_state
-    state.raw_path = admitted.raw_path
-    state.turn_path = admitted.turn_path
     state.prompt_sha = admitted.sha
     state.phase("done", done_at=now_iso())
     return Outcome(0, state.project(True), state.result_path, state.notify_path)

@@ -5,7 +5,8 @@
 缝：唯一业务缝 harness.run（CLI 契约，T4/ADR-0021）；场景用 FakeHerdr 世界方法与三类旋钮
 构造，断言只认 stdout 一行 JSON、退出码、台账/result 文件、假世界 sends/hc_calls/app_calls 日志。
 R（ADR-0021，#104）：残留兼容面（NamedFakeHc/run_case/从 reset 转口 FakeApp 的跨文件
-import/import 期环境写入）已删，棘轮白名单条目随之删除；隔离由 harness DEFAULT_ENV 承担。
+import/import 期环境写入）已删，棘轮白名单条目随之删除；隔离由 harness.run 的
+Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局）。
 共享常量迁 helpers 单一出处；run_round/_runs/_labels/_kills 活助手留本地。
 覆盖：
   1 CLI 静态契约：--launch/--cwd 成对（单传 bad_args rc2）；--switch-agent/--exit-command/

@@ -15,8 +15,7 @@ ADR-0027（切片②）：抽取整线退役，脚本只做发送→等落定→
 AST 核对备注（实施时实测）：
   - world：×4 组（reset/webhook/webhook_diag/…）去 docstring 后函数体逐字相同，收为
     一个构造器；anchor_path/turn_cut 的 _world(screen) 经显式 screen 参数吸收。
-  - argv：×2 组（anchor_path/…）逐字；api_extract 的 _argv 仅多 *extra，经显式
-    extra 参数吸收。
+  - argv：×2 组（anchor_path/…）逐字；带场景旋钮的变体经显式 extra 参数吸收。
   - notify_fields：通知投影的期望字段集按 ADR-0027 决定 4 字面重述（成功 ok+reply
     两键，仅异常条件另带 complete/complete_reason），不 import dispatch 常量——
     契约漂移即红。
@@ -52,6 +51,11 @@ def argv(td, rid, extra=()):
             "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
             "--space", "main", "--wall-clock", "5", "--check-in", "1",
             "--settle-seconds", "0.01", "--settle-checks", "2", *extra]
+
+
+# error 通知里 error 子对象的键（ADR-0027 决定 4）：测试侧字面重述、不 import
+# dispatch 常量——契约漂移即红。
+ERROR_FIELDS = ("kind", "message", "hints")
 
 
 def notify_fields(res):

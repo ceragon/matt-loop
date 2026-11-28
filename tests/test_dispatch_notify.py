@@ -39,7 +39,7 @@ from unittest import mock
 
 import harness
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, notify_fields
+from helpers import ERROR_FIELDS, PROMPT, SCREEN, notify_fields
 
 # 成功恒带两键（ADR-0027 决定 4）；异常条件另加 complete:false＋complete_reason。
 # 测试侧字面钉死，不 import dispatch 常量——契约漂移即红。
@@ -102,7 +102,7 @@ def error_projection(res):
     """error 通知的期望形状：只 ok:false＋error{kind,message,hints}（ADR-0027 决定 4）。"""
     e = res["error"]
     return {"ok": False,
-            "error": {k: e[k] for k in ("kind", "message", "hints") if k in e}}
+            "error": {k: e[k] for k in ERROR_FIELDS if k in e}}
 
 
 def run_round(rid, opener=None, env_on=True, extra_argv=(), w=None, holder=None,
@@ -194,7 +194,7 @@ def main():
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
     assert notify == error_projection(o["res"]), (notify, o["res"])
     assert set(notify) == {"ok", "error"}, notify
-    assert set(notify["error"]) == {"kind", "message", "hints"}, notify
+    assert set(notify["error"]) == set(ERROR_FIELDS), notify
     assert notify["error"]["kind"] == "send_refused" and notify["error"]["message"], notify
     assert isinstance(notify["error"]["hints"], list), notify
     # 部分状态（release_id/target/task_name/reset/reset_sent 等）只在结果文件

@@ -12,7 +12,8 @@
 
 T4（ADR-0021）：本文件业务用例已迁 FakeHerdr＋harness.run（唯一 CLI 缝）。
 R（ADR-0021，#104）：残留兼容面（FakeHc/FakeApp/run_case/import 期环境写入）已删，
-棘轮白名单条目随之删除；隔离由 harness DEFAULT_ENV（pi 后端、学习 off）承担。
+棘轮白名单条目随之删除；隔离由 harness.run 的 Deps.env 注入承担（默认空映射，
+不读 os.environ、不写模块全局）。
 共享常量与 world 构造器迁 helpers 单一出处；ADR-0027 后不再有抽取桩；_argv 带 reset/落定参数，留本地。
 """
 import tempfile

@@ -134,7 +134,7 @@ class SnapshotWorld:
 
 def _phase_sequence(trace, final_ledger):
     """命令收口处观察到的 phase 转移（去连续重复）＋终态 phase。
-    read/extracting 等不邻近命令的阶段不在此列——它们由台账终态与 Journal
+    read/reply_stripped 等不邻近命令的阶段不在此列——它们由台账终态与 Journal
     单测覆盖；这里钉的是「先记账后发送」可观察到的次序。"""
     seq = []
     for entry in trace:
