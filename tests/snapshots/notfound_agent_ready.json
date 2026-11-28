@@ -1,9 +1,9 @@
 {
  "scenario": "notfound_agent_ready",
  "rc": 1,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-nf-agent-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"agent 启动期间终端已结束（名字失解析）\", \"hints\": [\"hc get 按 t 号查看 reason；经用户放行后另起一轮\"]}, \"task_name\": \"loop-52ec9a36\", \"extract_backend\": \"pi\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-nf-agent-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"agent 启动期间终端已结束（名字失解析）\", \"hints\": [\"hc get 按 t 号查看 reason；经用户放行后另起一轮\"]}, \"task_name\": \"loop-52ec9a36\", \"extract_backend\": \"pi\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
- "notify_file": "{\"ok\": false, \"release_id\": \"snap-nf-agent-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"agent 启动期间终端已结束（名字失解析）\", \"hints\": [\"hc get 按 t 号查看 reason；经用户放行后另起一轮\"]}, \"task_name\": \"loop-52ec9a36\", \"extract_backend\": \"pi\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\"}",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-nf-agent-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"agent 启动期间终端已结束（名字失解析）\", \"hints\": [\"hc get 按 t 号查看 reason；经用户放行后另起一轮\"]}, \"task_name\": \"loop-52ec9a36\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-nf-agent-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"agent 启动期间终端已结束（名字失解析）\", \"hints\": [\"hc get 按 t 号查看 reason；经用户放行后另起一轮\"]}, \"task_name\": \"loop-52ec9a36\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
+ "notify_file": "{\"ok\": false, \"release_id\": \"snap-nf-agent-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"agent 启动期间终端已结束（名字失解析）\", \"hints\": [\"hc get 按 t 号查看 reason；经用户放行后另起一轮\"]}, \"task_name\": \"loop-52ec9a36\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\"}",
  "ledger_final": {
   "release_id": "snap-nf-agent-1",
   "task_name": "loop-52ec9a36",
@@ -25,9 +25,7 @@
    "check_in": 1.0,
    "settle_seconds": 0.01,
    "settle_checks": 2,
-   "lines": 1000,
-   "extract_timeout": 1200.0,
-   "extract_backend": "pi"
+   "lines": 1000
   },
   "phase": "error:launch_failed",
   "created_at": "<TS>",
@@ -85,9 +83,7 @@
      "check_in": 1.0,
      "settle_seconds": 0.01,
      "settle_checks": 2,
-     "lines": 1000,
-     "extract_timeout": 1200.0,
-     "extract_backend": "pi"
+     "lines": 1000
     },
     "phase": "launch_running",
     "created_at": "<TS>"

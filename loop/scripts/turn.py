@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""turn.py — 回读与校验的纯文本函数（ADR-0020 决定 10）。
+"""turn.py — 回读、断轮与剥回声的纯文本函数（ADR-0020 决定 10，ADR-0027）。
 
-自 `dispatch.py` 迁入，函数体不变：断轮、逐字校验、折叠判据、会话起始触发、
-粘贴归一与计量、任务短名生成；后增回声剥离 strip_echo（ADR-0026，caller 档
-turn_text 用）。纯函数、无 I/O、无子进程；失败用 `DispatchError`
-（errors.py）。`dispatch.py` 重导出本模块全部旧名，既有调用点与测试零改动。
+自 `dispatch.py` 迁入：断轮、折叠判据、回声剥离、会话起始触发、粘贴归一与计量、
+任务短名生成。纯函数、无 I/O、无子进程；失败用 `DispatchError`（errors.py）。
+`dispatch.py` 重导出本模块全部旧名，既有调用点与测试零改动。
+
+ADR-0027 切片②：抽取与逐字校验（`verify_extraction`/`verify_reply`/
+`closest_fragment`）随抽取整线退役；剥回声从 caller 专属转正为核心投递步。
 """
 
-import difflib
 import hashlib
 import re
-
-from errors import DispatchError
 
 
 def _strip_ws(s):
@@ -55,25 +54,11 @@ def utf16_units(text):
 
 
 def verbatim_present(value, text):
-    """逐字子串校验（锚点与抽取字段共用）。先按字面搜；屏幕会折行、把 tab
-    展开成空格，字面搜不到时再做一次去空白折叠搜索（仍是确定性检查）。"""
+    """去空白折叠的逐字子串校验（断轮锚点匹配用）。先按字面搜；屏幕会折行、把
+    tab 展开成空格，字面搜不到时再做一次去空白折叠搜索（仍是确定性检查）。"""
     if value in text:
         return True
     return _strip_ws(value) in _strip_ws(text)
-
-
-def closest_fragment(value, text):
-    """在原文非空行里找与 value 最接近的一行（去空白后按相似度），原样返回。"""
-    lines = [ln for ln in text.splitlines() if ln.strip()]
-    if not lines:
-        return ""
-    v = _strip_ws(value)
-    best, best_ratio = "", -1.0
-    for ln in lines:
-        r = difflib.SequenceMatcher(None, v, _strip_ws(ln)).ratio()
-        if r > best_ratio:
-            best, best_ratio = ln, r
-    return best
 
 
 def cut_turn(text, anchor):
@@ -103,7 +88,7 @@ def cut_turn(text, anchor):
 
 
 def strip_echo(turn_text, prompt_text):
-    """回声剥离（ADR-0026 决定 3，caller 档 turn_text 用）：确定性机械步，不用模型。
+    """回声剥离（ADR-0026 决定 3，ADR-0027 转正为核心投递步）：确定性机械步，不用模型。
 
     脚本手里有发送提示词原文：从断轮切点（回声行）起，把段首逐行去空白归一后与
     提示词归一文本做前缀匹配，消耗掉回声及其软换行续行（首行先剥 ❯ 前缀与前导
@@ -111,7 +96,7 @@ def strip_echo(turn_text, prompt_text):
     返回 (body, warning)：干净剥离 warning=None。
     不猜（echo_degraded）：首行即不匹配、提示词未消耗完（TUI 折叠回声「首行＋…」
     等匹配发散）、或消耗完无剩余行（空回复）——退回含回声行的段全文，交调用方
-    自识别。锚点完全未命中（whole_segment）由调用方判 echo_found，不进本函数。
+    自识别。锚点完全未命中（whole_segment）由 strip_reply 判 echo_found，不进本函数。
     """
     prompt_norm = _strip_ws(prompt_text)
     lines = turn_text.splitlines(keepends=True)
@@ -132,6 +117,20 @@ def strip_echo(turn_text, prompt_text):
     if i == 0 or consumed != prompt_norm or i >= len(lines):
         return turn_text, "echo_degraded"
     return "".join(lines[i:]), None
+
+
+def strip_reply(turn_text, prompt_text, echo_found):
+    """回复全文投递步（ADR-0027 决定 2/3）：断轮段剥掉回声行后、从本轮提示词之后到
+    断轮段末尾的逐字原文；杂物原样保留、不过滤、不截断。
+
+    回声未命中（锚点找不到）→ 退回整段回读，标 whole_segment（可能混旧轮）；
+    命中→strip_echo 归一前缀剥离，发散→退回段全文（含回声行），标 echo_degraded。
+    返回 (reply, reason)：干净剥离 reason=None；异常 reason 为 whole_segment /
+    echo_degraded，由调用方与 fold_markers/truncated 合并进 complete_reason。
+    """
+    if not echo_found:
+        return turn_text, "whole_segment"
+    return strip_echo(turn_text, prompt_text)
 
 
 # 折叠判据（ADR-0019，#79）：只认 claude 实证形态，两独立分支。
@@ -162,44 +161,3 @@ def fold_hits(turn_text, prompt_text):
             hits.append(ln)
     return hits
 
-
-def verify_extraction(ext, turn_text, turn_path, raw_path, backend):
-    """裁定 C：questions/conclusion/blocked 全部逐字摘原文（语料＝本轮原料，ADR-0013）。
-    对每个非空字段值做子串校验；搜不到的标 rewritten 并附最接近片段；
-    全部搜不到则 error。needs_user 是布尔判断字段，不参与校验。
-
-    错误载荷（#50）：hints 每个未过校验字段一条「字段名＋最接近的原文整行」
-    （closest_fragment 原样整行、零截断），另给本轮原料与回读全文路径；不再对
-    序列化 JSON 切片。message 按本轮实际抽取后端（api|pi）取值，不写死 pi。"""
-    checks = [("conclusion", ext["conclusion"]), ("blocked", ext["blocked"])]
-    checks += [(f"questions[{i}]", q) for i, q in enumerate(ext["questions"])]
-    rewritten = {}
-    checked = 0
-    for key, val in checks:
-        if not val.strip():
-            continue
-        checked += 1
-        if not verbatim_present(val, turn_text):
-            rewritten[key] = closest_fragment(val, turn_text)
-    if checked and len(rewritten) == checked:
-        hints = [f"{key} 未过逐字校验，最接近的原文整行：{frag}"
-                 for key, frag in rewritten.items()]
-        hints += [f"本轮原料已落盘：{turn_path}", f"回读全文已落盘：{raw_path}"]
-        raise DispatchError(
-            "extraction_rewritten",
-            f"抽取字段全部未通过逐字校验：{backend} 在改写而不是抽取",
-            hints,
-        )
-    return rewritten
-
-
-def verify_reply(reply, turn_text):
-    """reply 是抽取器裁剪后的干净全文（语料＝本轮原料，ADR-0013）。先整体子串校验
-    （回复本是连续整块时最强）；不中再逐行校验（允许删掉穿插的杂物行）。
-    返回未过逐字校验的行列表，全过返回 []。"""
-    if not reply.strip():
-        return ["(reply 为空)"]
-    if verbatim_present(reply, turn_text):
-        return []
-    return [ln for ln in reply.splitlines()
-            if ln.strip() and not verbatim_present(ln, turn_text)]

@@ -23,11 +23,10 @@ def ns(rc, stdout, stderr=""):
 
 
 def deps_with(fn, *, env=None):
-    """命令层 Deps：run_cmd 注入为桩，三个 bin 填占位路径（不解析工具）。"""
+    """命令层 Deps：run_cmd 注入为桩，两个 bin 填占位路径（不解析工具）。"""
     deps = dispatch.Deps(run_cmd=fn, env=env)
     deps.hc_bin = "/fake/hc"
     deps.app_bin = "/fake/herdr-app"
-    deps.pi_bin = "/fake/pi"
     return deps
 
 
@@ -127,22 +126,6 @@ def main():
     deps = deps_with(lambda argv, ts: ns(0, long, ""))
     e = expect("app_output", lambda: deps.app_json(["ls"], 30))
     assert e.hints == [long[:300]], e.hints
-    # parse_extraction：找不到形状 JSON 时 stdout 摘录 300（纯函数直调）
-    try:
-        dispatch.parse_extraction(long)
-        raise AssertionError("should raise extraction_invalid")
-    except dispatch.DispatchError as e:
-        assert e.kind == "extraction_invalid" and e.hints[-1] == long[:300], e.hints
-    # extract_via_pi：非零退出时 stderr/stdout 摘录 300（经 Deps 注入 run_cmd）
-    deps = deps_with(lambda argv, ts: ns(1, "", long),
-                     env={"LOOP_EXTRACT_BACKEND": "pi"})
-    # prompt_file 必填（回声参照读取）；用本文件作可读提示词，内容与本用例无关。
-    request = types.SimpleNamespace(
-        pi_model=None, prompt_file=__file__,
-        timing=types.SimpleNamespace(extract_timeout=1200.0))
-    e = expect("extraction_failed",
-               lambda: deps.extract(request, "/fake/turn.md"))
-    assert e.hints[-1] == long[:300], e.hints
     print("11 noise guards: other 300-char excerpts unchanged ok")
 
     print("all command-parse tests passed")

@@ -24,7 +24,7 @@ from pathlib import Path
 import helpers
 import snapshot
 from fake_herdr import FakeHerdr
-from helpers import EXT, LAUNCH, NAME, DISPLAY, SCREEN
+from helpers import LAUNCH, NAME, DISPLAY, SCREEN
 
 UPDATE = snapshot.update_requested()
 
@@ -34,7 +34,7 @@ def case(name, world, td, *, rid, target="t99", extra=(), prompt=helpers.PROMPT,
          wait_reason=None):
     """装配 argv、经 SnapshotWorld 跑一轮、比对快照；返回 harness 结果。"""
     a = snapshot.argv(td, rid, target=target, prompt=prompt, space=space, extra=extra)
-    kw = {"extract": helpers.ext(EXT)}
+    kw = {}
     if env is not None:
         kw["env"] = env
     if locate is not None:

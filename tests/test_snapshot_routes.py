@@ -29,7 +29,7 @@ from pathlib import Path
 import helpers
 import snapshot
 from fake_herdr import FakeHerdr
-from helpers import EXT, LAUNCH, NAME, DISPLAY, SCREEN
+from helpers import LAUNCH, NAME, DISPLAY, SCREEN
 
 UPDATE = snapshot.update_requested()
 
@@ -39,8 +39,7 @@ def case(name, world, td, *, rid, target="t99", extra=(),
     """装配 argv、经 SnapshotWorld 跑一轮、比对快照；返回 harness 结果。"""
     a = snapshot.argv(td, rid, target=target, extra=extra, wall_clock=wall_clock)
     return snapshot.run_case(
-        name, world, td, a, update=UPDATE,
-        extract=helpers.ext(EXT), screen_after_run=screen_after_run)
+        name, world, td, a, update=UPDATE, screen_after_run=screen_after_run)
 
 
 def _create_world(effect="agent"):

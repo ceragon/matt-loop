@@ -6,7 +6,7 @@
 proxy_resolution / clock 注入，断言只认 rc、stdout JSON、result.json 与 POST 请求
 （URL/头/正文/proxies）。覆盖：
   1 默认关：未配 env，webhook=off，不 POST，无 webhook_error。
-  2 配 env＋POST 成功：webhook=sent，Authorization: Bearer、无 X-Loop-Secret、成功正文瘦身投影（恒带 7＋有内容才带，ADR-0026；release_id/target 在内、task_name 只在全量结果）、无 expect_proc、密钥不进 stdout。
+  2 配 env＋POST 成功：webhook=sent，Authorization: Bearer、无 X-Loop-Secret、成功正文瘦身投影（切片②旧白名单少字段版；release_id/target 在内、task_name 只在全量结果）、无 expect_proc、密钥不进 stdout。
   3 配 env＋POST 失败（OSError，无代理）：重试至 3 次，webhook=failed＋webhook_error=OSError＋attempts=3，整轮仍 ok。
   4 error 路径也发 webhook、带 webhook 与 release_id/target/task_name（无 prompt_sha256/expect_proc）。
   5 只配 URL 或只配密钥：仍 off。
@@ -36,7 +36,7 @@ from unittest import mock
 
 import harness
 from harness import dispatch
-from helpers import PROMPT, EXT, world, extraction, notify_fields
+from helpers import PROMPT, world, notify_fields
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -86,7 +86,6 @@ def run_round(rid, opener, *, env=(URL, SECRET), w=None, proxy_res=None,
         return harness.run(
             argv, world=w if w is not None else world(),
             env={"LOOP_WEBHOOK_URL": env[0], "LOOP_WEBHOOK_SECRET": env[1]},
-            extract=lambda deps, request, turn_path: extraction(EXT),
             http_open=opener,
             proxy_resolution=proxy_res if proxy_res is not None else (lambda url: ({}, "none")),
             clock=clock)
@@ -126,7 +125,7 @@ def main():
     body = json.loads(req.data.decode("utf-8"))
     assert body["ok"] is True and body["target"] == "t99", body
     assert body["release_id"] == "wh-sent-1" and res["release_id"] == "wh-sent-1", body
-    # 成功通知是瘦身投影（ADR-0014，ADR-0026 恒带 7＋有内容才带）：task_name 等审计字段只在全量结果，不进 POST 正文
+    # 成功通知是瘦身投影（ADR-0014，ADR-0027 切片②旧白名单少字段版）：task_name 等审计字段只在全量结果，不进 POST 正文
     assert set(body) == notify_fields(res), body
     assert "run_record" not in body, body
     assert "task_name" not in body and res["task_name"] == dispatch.generate_short_task_name("wh-sent-1"), body
@@ -134,7 +133,7 @@ def main():
     assert "webhook" not in body  # POST 发生在记 webhook 字段之前
     assert SECRET not in json.dumps(res, ensure_ascii=False)  # 密钥不进 stdout
     assert "webhook_error" not in res, res
-    print("2 env set + POST ok: webhook=sent, 13-field projection, Authorization Bearer ok")
+    print("2 env set + POST ok: webhook=sent, slim projection, Authorization Bearer ok")
 
     # 3 配 env＋POST 失败（OSError，无代理）：重试共 3 次，整轮仍 ok，webhook_error 记类名
     posted.clear()

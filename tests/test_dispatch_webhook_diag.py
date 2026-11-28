@@ -38,7 +38,7 @@ from unittest import mock
 
 import harness
 from harness import dispatch
-from helpers import PROMPT, EXT, world, extraction, notify_fields
+from helpers import PROMPT, world, notify_fields
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -90,7 +90,6 @@ def run_case(rid, opener, proxy_res=None):
                 "--settle-seconds", "0.01", "--settle-checks", "2"]
         r = harness.run(argv, world=world(),
                         env={"LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET},
-                        extract=lambda deps, request, turn_path: extraction(EXT),
                         http_open=opener, proxy_resolution=proxy_res)
         result_text = r.result_path.read_text(encoding="utf-8")
         notify_bytes = r.notify_path.read_bytes()
@@ -113,7 +112,7 @@ def check_common(rc, res, errtext, result_text, notify_bytes):
     marker = json.dumps(detail, ensure_ascii=False, sort_keys=True)
     assert marker in errtext, (marker, errtext)        # stderr 与结果文件同一份诊断
     assert_clean(json.dumps(res, ensure_ascii=False), errtext, result_text)
-    # 双产物（ADR-0014，ADR-0026 瘦身）：发送诊断只归全量结果；通知投影恒带 7＋有内容才带、不含 webhook 诊断
+    # 双产物（ADR-0014，ADR-0026 瘦身）：发送诊断只归全量结果；通知投影走切片②旧白名单少字段版、不含 webhook 诊断
     notify = json.loads(notify_bytes.decode("utf-8"))
     assert set(notify) == notify_fields(res), notify
     for k in ("webhook", "webhook_error", "webhook_error_detail"):

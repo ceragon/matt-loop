@@ -5,10 +5,12 @@
 缝：pipeline.run(request, deps) 本身——不碰 stdout、webhook，也不读 result/notify 文件；
 只看 Outcome（returncode/payload/result_path/notify_path）与台账落盘。既有 main 级
 覆盖与 S 快照仍是回归主护栏，本文件只钉管线入口的对外契约：
-  1 成功一轮 → Outcome.returncode=0、payload.ok=True、两个交付路径指向本轮产物；
+  1 成功一轮 → Outcome.returncode=0、payload.ok=True、reply 在载荷、两个交付路径指向本轮产物；
   2 受理前早期 error（静态闸 bad_args）→ 两个交付路径均为 None（不建通知记录）；
   3 run 永不外抛 DispatchError，统一转 error Outcome 并写台账 error 终态；
   4 非预期异常（RuntimeError）照旧冒泡，不被宽容成 error Outcome。
+
+ADR-0027 切片②：抽取整线退役，Deps 不再有 extract 注入面；reply 由剥回声核心路径产出。
 """
 import dataclasses
 import tempfile
@@ -17,23 +19,16 @@ from pathlib import Path
 import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
 import pipeline
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, EXT, world
+from helpers import PROMPT, SCREEN, world
 
 
-def make_deps(fake_world, *, extract=None, env=None):
-    env_map = {"LOOP_EXTRACT_BACKEND": "pi"}
-    env_map.update(env or {})
+def make_deps(fake_world, *, env=None):
     clock = harness.VirtualClock()
-    if extract is None:
-        ext = dict(EXT)
-        fields = {k: v for k, v in ext.items() if k != "reply"}
-        extract = lambda deps, request, turn_path: pipeline.Extraction(
-            fields=fields, reply=ext["reply"])
     return harness.dispatch.Deps(
         hc_json=fake_world.hc_json, app_json=fake_world.app_json,
         monotonic=clock.monotonic, sleep=clock.sleep,
-        env=env_map, locate=lambda name, probe_dirs=None: "/fake/" + name,
-        proxy_resolution=lambda url: ({}, "none"), extract=extract)
+        env=dict(env or {}), locate=lambda name, probe_dirs=None: "/fake/" + name,
+        proxy_resolution=lambda url: ({}, "none"))
 
 
 def make_request(td, rid, *, extra_launch=False):
@@ -45,39 +40,40 @@ def make_request(td, rid, *, extra_launch=False):
         launch="claude --dangerously-skip-permissions" if extra_launch else None,
         cwd="/proj" if extra_launch else None, display_name=None,
         space="main", rebuild=False, expect_proc=None,
-        loop_dir=str(Path(td) / ".loop"), pi_model=None,
+        loop_dir=str(Path(td) / ".loop"),
         timing=pipeline.Timing(
             wall_clock=5.0, check_in=1.0, settle_seconds=0.01, settle_checks=2,
-            adopt_timeout=0.05, adopt_poll=0.001, extract_timeout=1200.0))
+            adopt_timeout=0.05, adopt_poll=0.001))
+
+
+class BoomWorld:
+    """命令层入口抛非预期异常：验证 run 不把它宽容成 error Outcome。"""
+
+    def hc_json(self, hc_bin, args, timeout_s):
+        raise RuntimeError("probe boom")
+
+    def app_json(self, app_bin, args, timeout_s):
+        raise AssertionError("unreachable")
 
 
 def main():
     # 1 成功一轮：run 返回 Outcome，交付路径已定但文件不由 run 写
     w = world()
     with tempfile.TemporaryDirectory() as td:
-        clock = harness.VirtualClock()
-        deps = harness.dispatch.Deps(
-            hc_json=w.hc_json, app_json=w.app_json,
-            monotonic=clock.monotonic, sleep=clock.sleep,
-            env={"LOOP_EXTRACT_BACKEND": "pi"},
-            locate=lambda name, probe_dirs=None: "/fake/" + name,
-            proxy_resolution=lambda url: ({}, "none"),
-            extract=lambda deps, request, turn_path: pipeline.Extraction(
-                fields={"needs_user": False, "questions": [], "conclusion": "",
-                        "blocked": ""},
-                reply=SCREEN))
-        out = pipeline.run(make_request(td, "pipe-ok-1"), deps)
+        out = pipeline.run(make_request(td, "pipe-ok-1"), make_deps(w))
         assert out.returncode == 0, out.payload
         assert out.payload["ok"] is True and out.payload["phase"] == "done", out.payload
-        assert "reply" not in out.payload, out.payload      # reply 只落 .md，不进载荷
-        assert "next_skill" not in out.payload, out.payload  # 预测字段已退役
+        assert out.payload["reply"] == "已完成该功能。", out.payload
+        assert out.payload["run_record"].endswith("pipe-ok-1.turn.md"), out.payload
+        assert "next_skill" not in out.payload, out.payload
+        assert "extract_backend" not in out.payload, out.payload
         assert out.result_path == Path(td) / ".loop/runs/pipe-ok-1.result.json"
         assert out.notify_path == Path(td) / ".loop/runs/pipe-ok-1.notify.json"
         ledger = Path(td) / ".loop/runs/pipe-ok-1.json"
         assert ledger.is_file(), "run 仍写台账"
         assert not out.result_path.exists() and not out.notify_path.exists(), \
             "交付层归 main：run 不写 result/notify"
-    print("1 run success: Outcome payload + paths, delivery left to main OK")
+    print("1 run success: Outcome payload + reply + paths, delivery left to main OK")
 
     # 2 受理前早期 error：两个交付路径均 None
     with tempfile.TemporaryDirectory() as td:
@@ -105,13 +101,9 @@ def main():
     print("3 DispatchError -> error Outcome, no exception OK")
 
     # 4 非预期异常照旧冒泡
-    def boom(deps, request, turn_path):
-        raise RuntimeError("probe boom")
-
-    w = world()
     with tempfile.TemporaryDirectory() as td:
         try:
-            pipeline.run(make_request(td, "pipe-boom-1"), make_deps(w, extract=boom))
+            pipeline.run(make_request(td, "pipe-boom-1"), make_deps(BoomWorld()))
             raise AssertionError("非预期异常须原样冒泡")
         except RuntimeError as e:
             assert str(e) == "probe boom", e

@@ -3,17 +3,16 @@
 # requires-python = ">=3.10"
 # dependencies = []
 # ///
-"""dispatch.py — loop skill 的分发脚本（ADR-0002，方案 C）。
+"""dispatch.py — loop skill 的分发脚本（ADR-0002，方案 C；ADR-0027 收窄为纯传话工具）。
 
 运行方式：python3 scripts/dispatch.py …（脚本自带版本门：>=3.10 直跑；<3.10
 自动经 uv run --no-python-downloads 用机器上已有的 3.10+ 解释器重跑，不下载。）
 
 机械活：读放行提示词 → 核对目标 → hc send --if idle → hc wait 循环 →
 hc read（回读最近 1000 行历史＋当前屏，ADR-0013）→ 断轮切出本轮段 → 完整性检查
-（只对本轮段）→ 回读全文落盘 .raw.md＋本轮原料落盘 .turn.md → 抽取器裁剪出干净
-全文 reply 落盘 .md＋抽取选段字段（三档规则链 api→pi→caller，ADR-0005/0026；
-caller 档跳过抽取、通知内联 turn_text）→ 合并成
-一行 JSON。异常直接返回 error（退出码非零），不进抽取。只用 Python 标准库。
+→ 回读全文落盘 .raw.md＋本轮原料落盘 .turn.md → 剥掉回声得到回复全文（reply，
+ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在调用方；TUI 杂物原样
+保留、脚本不过滤、不截断。异常直接返回 error（退出码非零）。只用 Python 标准库。
 
 机械保证（不靠提示词）：
   - 原文照发：主任务文件内容一字不改地作为 hc send 的位置参数。
@@ -81,49 +80,31 @@ caller 档跳过抽取、通知内联 turn_text）→ 合并成
   - 发送前核对目标身份（--expect-proc，认 foreground.argv[0]/status.app，可选但强烈建议传；
     foreground.name 不可靠——claude 实测为版本号，不作判据，ADR-0009）。
   - 台账记录实际发出内容的 sha256，成功输出也带 prompt_sha256。
-  - 完整性判据（ADR-0019，#79）：折叠判据只查本轮段（与提示词行精确相同的回声行不参与），
+  - 完整性判据（ADR-0019/ADR-0027）：折叠判据只查本轮段（与提示词行精确相同的回声行不参与），
     只认实证形态（行首 … +N lines／行内 ctrl+o to expand）；命中只标记 complete:false，
-    照常抽取、照常出 result，incomplete_result 退役。锚点（提示词回声首行前缀）只作信息
-    anchor_found、不阻断——检查在 turn>基线＋落定之后，超过 1000 行历史时回声仍可能不可得，
-    搜不到不代表回复不完整（ADR-0013）。
-  - 工具定位：hc（任何后端都必需；backend=pi 时还有 pi）先 shutil.which，PATH 找不到时自动探常见目录
-    （~/.local/bin、homebrew、nvm node bin），后台 job 缺 PATH 也能起。uv 不每轮要求，只在解释器
-    <3.10 的自举路径里探（探不到报 python_too_old；#129/#130 的判断——ADR-0005 决定 7
-    只授权延后定位 pi）。
+    照常投递、照常出 result。回读触及 1000 行上限→complete:false＋truncated（保守标记）。
+    锚点（提示词回声首行前缀）只进台账 echo_found/anchor_found、不阻断。
+  - 回复全文（ADR-0027）：断轮段剥掉回声后、从本轮提示词之后到段末的逐字原文；回声未命中→
+    整段＋whole_segment，剥离发散→整段＋echo_degraded；不设上限、不截断、不过滤杂物。
+  - 工具定位：hc 必需，先 shutil.which，PATH 找不到时自动探常见目录（~/.local/bin、
+    homebrew、nvm node bin），后台 job 缺 PATH 也能起。uv 不每轮要求，只在解释器
+    <3.10 的自举路径里探（探不到报 python_too_old；#129/#130）。
   - 本地记录归置：--loop-dir 默认 $TMPDIR/loop（tempfile.gettempdir()/loop），runs/ 放
     记录、releases/ 放放行提示词；随 OS 临时清理、不留持久审计，台账拒重发保护止于
     重启（放行 id 每次唯一）。PATH 由 find_tool 兜底，不需手写包装脚本。
-  - 抽取字段逐字校验：搜不到原文的字段标 rewritten 并附最接近片段；
-    全部搜不到则 error(extraction_rewritten)。reply 干净全文先整体、再逐行校验，
-    未过逐字校验的行标 rewritten["reply"]。
-  - 抽取后端（ADR-0005，ADR-0026 扩三档）：LOOP_EXTRACT_BACKEND=api|pi|caller，
-    受理时按规则链判一次：显式 env 恒赢（空/纯空白视同未设）；未设但
-    LOOP_API_BASE/KEY/MODEL 任一已设＝api 意图（只设 LOOP_API_MAX_TOKENS 不算，
-    三个不齐报 api_not_configured）；三个全未设探 pi、探不到落 caller。
-    api 走 OpenAI 兼容 chat completions（LOOP_API_BASE/KEY/MODEL 全必填无默认）；
-    temp 0、max_tokens 默认 32768（LOOP_API_MAX_TOKENS 可覆盖）、超时复用
-    --extract-timeout、不重试不流式；代理与 webhook 同源（ADR-0003）；失败只记
-    状态码/类名，不读响应体，密钥/URL 零回显。pi 备选路径照旧。轮中不级联降档。
-    caller 档跳过抽取与逐字校验：机械步照旧，选段空值＝尚未识别，run_record 指
-    本轮原料，通知内联 turn_text（执行者回复首行起的正文，回声剥离是确定性机械步；
-    异常带 turn_text_warning：whole_segment/echo_degraded）。
 
 交付（双产物，ADR-0014，#52 阶段一）：stdout 一行 JSON，同一字符串同时写
 $TMPDIR/loop/runs/<放行id>.result.json（全量结果，成功与 error 都写，审计与回看对象）；
-另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。成功通知
-恒带 7 字段（ok/release_id/target/needs_user/elapsed_s/complete/extract_backend）＋
-有内容才带 5 字段（questions/blocked/conclusion/rewritten/complete_reason，
-缺席即空；next_skill 随学习/预测整线退役）；caller 档另带 turn_text＋条件
-turn_text_warning；run_record 不进通知
-（ADR-0026 瘦身）。error 通知保留发送前完整对象。调用方
+另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。切片②中间态
+成功通知走旧白名单少字段版（ok/release_id/target/elapsed_s/complete/reply＋有内容才带
+complete_reason）；error 通知保留发送前完整对象（切片③再收成两键/三键契约）。调用方
 （DS Bot/Grok Bot）统一先读 notify.json、需要完整诊断/审计/回看再读 result.json。
-run_record 指抽取器裁剪后的干净全文 .md（回看对象；caller 档尚无干净全文，指本轮
-原料 .turn.md），raw_record 指回读全文 .raw.md
-（审计，含旧轮），turn_record 指本轮原料 .turn.md（抽取器输入＋逐字校验语料，ADR-0013）。
-台账记过程，结果文件记最终交付，重发拒绝仍以台账为准。
+run_record 指本轮原料 .turn.md（reply 的回看对象），raw_record 指回读全文 .raw.md
+（审计，含旧轮），turn_record 指本轮原料 .turn.md；<id>.md 不再写。台账记过程，结果
+文件记最终交付，重发拒绝仍以台账为准。
 中途本地 IO 失败（OSError）由顶层兜底映射 io_failed（退出码恒 1），走同一 error 出口；
 hints 按台账已开与否分两态（未开→同 id 重试；已开→新放行 id），有现成语义的读取点
-逐点包既有 kind（sha 复核→prompt_unreadable、抽取提示词→missing_prompt，ADR-0024）。
+逐点包既有 kind（sha 复核→prompt_unreadable，ADR-0024）。
 可选 webhook 完成通知：env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，
 成功/报错都 POST 通知投影字节（与 notify.json 完全相同，只序列化一次、重试复用；
 鉴权走 Authorization: Bearer），发失败不连累整轮。顺序：构造投影→序列化→写通知记录→
@@ -140,14 +121,13 @@ str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、�
 不要用 hc exec 或短超时包装器同步等。
 
 已裁定默认值（issue #16，2026-11-19）：墙钟 3600s（发送成功起计、不重置）、
-check-in 180s、落定静置 10s × 2 次、抽取护栏 1200s、hc read --lines 1000（ADR-0013）。
+check-in 180s、落定静置 10s × 2 次、hc read --lines 1000（ADR-0013）。
 """
 
 import argparse
 import errno
 import json
 import os
-import re
 import shutil
 import socket
 import ssl
@@ -166,7 +146,7 @@ from pathlib import Path
 # 标准库、并在兄弟 import 之前定义。
 
 def default_tool_dirs():
-    """PATH 之外的常见工具目录：后台 job 常缺 PATH（pi 在 nvm node bin、hc 在 ~/.local/bin）。
+    """PATH 之外的常见工具目录：后台 job 常缺 PATH（hc 在 ~/.local/bin，node 工具在 nvm node bin）。
     只用通用位置，不含机器专属路径。"""
     home = Path.home()
     dirs = [home / ".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
@@ -232,23 +212,22 @@ from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零�
 )
 from turn import (  # noqa: E402,F401
     FOLD_COUNT_RE, FOLD_HINT, SESSION_START_RE,
-    closest_fragment, cut_turn, find_session_start_trigger, fold_hits,
-    generate_short_task_name, normalize_paste, strip_echo, utf16_units,
-    verbatim_present, verify_extraction, verify_reply,
+    cut_turn, find_session_start_trigger, fold_hits,
+    generate_short_task_name, normalize_paste, strip_echo, strip_reply, utf16_units,
+    verbatim_present,
 )
 
-# 成功通知投影白名单（ADR-0014，ADR-0026 决定 4 瘦身）：恒带 7 字段＋有内容才带
-# 5 字段（缺席即空），顺序即下列顺序；caller 档另带 turn_text（恒有内容）＋条件
-# turn_text_warning（仅异常时）。run_record 整个移出通知，要路径读 result.json。
-# error 通知不套白名单、保留发送前完整对象。webhook/webhook_error/
-# webhook_error_detail 是 POST 后才产生的发送诊断，只归全量结果，绝不进投影。
-# `next_skill` 随学习/预测整线退役（ADR-0027 决定 1）。
+# 成功通知投影白名单（ADR-0014；ADR-0027 切片②中间态：旧白名单少字段版）。
+# 恒带 ok/release_id/target/elapsed_s/complete/reply；complete_reason 有内容才带
+# （缺席即空）。needs_user/questions/conclusion/blocked/rewritten/extract_backend/
+# turn_text* 随抽取整线退役；切片③再收成「ok＋reply 两键＋异常条件」。error 通知
+# 不套白名单、保留发送前完整对象（切片③收成三键）。
+# webhook/webhook_error/webhook_error_detail 是 POST 后才产生的发送诊断，只归全量
+# 结果，绝不进投影。
 NOTIFY_ALWAYS_FIELDS = (
-    "ok", "release_id", "target", "needs_user", "elapsed_s", "complete",
-    "extract_backend",
+    "ok", "release_id", "target", "elapsed_s", "complete", "reply",
 )
 NOTIFY_CONTENT_FIELDS = (
-    "questions", "blocked", "conclusion", "rewritten",
     "complete_reason",
 )
 # 全部候选字段（恒带＋条件）；投影时条件字段空值缺席，见 notify_projection。
@@ -258,71 +237,6 @@ NOTIFY_CANDIDATE_FIELDS = NOTIFY_ALWAYS_FIELDS + NOTIFY_CONTENT_FIELDS
 WEBHOOK_TIMEOUT_S = 10.0
 # webhook 主出口重试退避（共 3 次：首发 + 2 次重试）；全败且用了代理时再直连兜底 1 次。
 WEBHOOK_RETRY_DELAYS = (0.5, 1.0)
-# summary 已移除（原文才是重点）：抽取器若仍多给 summary，投影时直接丢弃，
-# 不算坏行、不进 rewritten。
-# 顺序即抽取指令里的字段列举顺序（#133 R6：指令由本常量派生，见 _EXTRACT_INSTRUCTION）；
-# 结果载荷的字段序不受影响——reply 被单独取出后，其余四字段的相对顺序不变。
-# `next_skill` 预测字段随学习/预测整线退役（ADR-0027 决定 1）。
-EXTRACT_FIELDS = ("needs_user", "reply", "questions", "conclusion", "blocked")
-# 抽取后端（ADR-0005，ADR-0026 扩三档）：api 直连（OpenAI 兼容 chat completions）、
-# pi 显式备选、caller 调用方自抽兜底。API 参数全走 env、全必填、无内置默认；
-# 密钥与 URL 零回显。
-EXTRACT_BACKENDS = ("api", "pi", "caller")
-API_MAX_TOKENS_DEFAULT = 32768
-# api 意图判据（ADR-0026 决定 1②）：任一已设即视为想走 api，配置不齐大声失败。
-API_ENV_NAMES = ("LOOP_API_BASE", "LOOP_API_KEY", "LOOP_API_MODEL")
-
-
-def resolve_extract_backend(env=None, locate=None):
-    """三档规则链（ADR-0026 决定 1），受理时判一次：
-
-    ① LOOP_EXTRACT_BACKEND 显式设了 → 照办（api|pi|caller，非空非法值退出码 2；
-      空/纯空白视同未设，走自动链）；
-    ② 未设但 LOOP_API_BASE/KEY/MODEL 任一已设＝api 意图 → api（只设
-      LOOP_API_MAX_TOKENS 不算；配置齐不齐由 api_config 预检）；
-    ③ 三个全未设 → locate("pi") 探到 → pi；④ 探不到 → caller（零配置地板）。
-    轮中不级联：api/pi 失败照旧 extraction_failed/tool_timeout，不静默换道。
-    locate 是工具定位函数（Deps.locate 注入）；不传走模块级 find_tool。
-    """
-    _env = env if env is not None else os.environ
-    v = (_env.get("LOOP_EXTRACT_BACKEND") or "").strip().lower()
-    if v:
-        if v not in EXTRACT_BACKENDS:
-            raise DispatchError("bad_extract_backend",
-                                "LOOP_EXTRACT_BACKEND 值非法（只认 api|pi|caller）", [], returncode=2)
-        return v
-    if any((_env.get(n) or "").strip() for n in API_ENV_NAMES):
-        return "api"
-    if (locate or find_tool)("pi"):
-        return "pi"
-    return "caller"
-
-
-def api_config(env=None):
-    """读 API 三个 env＋可选 max_tokens；缺必填项报 api_not_configured
-    （只列变量名，不带值），max_tokens 非法报 bad_api_max_tokens。启动预检用。
-    ADR-0026 收窄：只在 api 意图明确（显式选 api 或三个必填键任一已设）时调用；
-    纯未配置由规则链下探 pi/caller，不到这里。"""
-    _env = env if env is not None else os.environ
-    vals = {n: (_env.get(n) or "").strip() for n in API_ENV_NAMES}
-    missing = [n for n in API_ENV_NAMES if not vals[n]]
-    if missing:
-        raise DispatchError(
-            "api_not_configured",
-            "抽取后端=api 但 env 缺失：" + ", ".join(missing),
-            ["配齐三个变量（见 webhook.env.example 抽取配置节）后重试",
-             "或设 LOOP_EXTRACT_BACKEND=pi/caller 显式换档；清空 LOOP_API_* 则规则链自动下探"],
-            returncode=2)
-    try:
-        max_tokens = int(_env.get("LOOP_API_MAX_TOKENS", "").strip()
-                         or API_MAX_TOKENS_DEFAULT)
-        if max_tokens <= 0:
-            raise ValueError
-    except ValueError:
-        raise DispatchError("bad_api_max_tokens",
-                            "LOOP_API_MAX_TOKENS 须为正整数", [], returncode=2)
-    return (vals["LOOP_API_BASE"].rstrip("/"), vals["LOOP_API_KEY"],
-            vals["LOOP_API_MODEL"], max_tokens)
 
 
 def try_json(s):
@@ -347,8 +261,7 @@ def run_cmd(argv, timeout_s):
         raise DispatchError(
             "missing_tool",
             f"找不到可执行文件：{argv[0]}",
-            ["确认 PATH；某些机器非交互 shell 的 PATH 里没有 node，"
-             "pi 起不来时先确认 PATH 并显式补上"],
+            ["确认 PATH；某些机器非交互 shell 的 PATH 不全，脚本已探常见工具目录"],
         )
     except subprocess.TimeoutExpired:
         raise DispatchError(
@@ -574,24 +487,18 @@ def _webhook_error_label(exc):
 
 
 def notify_projection(result):
-    """通知投影（ADR-0014，ADR-0026 决定 4）：从完整结果选出唤醒载荷。
-    成功（ok=True）恒带 NOTIFY_ALWAYS_FIELDS 7 字段（结果缺某字段则不带，不补造）；
-    NOTIFY_CONTENT_FIELDS 6 字段有内容才带（空 []/""/{} 缺席，缺席即空）；
-    caller 档另带 turn_text（恒有内容）＋条件 turn_text_warning（仅异常时携带）。
-    run_record 不进通知。error 不套白名单，原样返回发送前完整对象（含
-    kind/message/hints 与全部部分状态）。投影在 POST 前构造，故不含 webhook/
-    webhook_error/webhook_error_detail 等发送后才产生的诊断——那些只归全量结果。"""
+    """通知投影（ADR-0014；ADR-0027 切片②中间态＝旧白名单少字段版）。
+    成功（ok=True）恒带 NOTIFY_ALWAYS_FIELDS 6 字段（结果缺某字段则不带，不补造）；
+    NOTIFY_CONTENT_FIELDS 1 字段有内容才带（空 [] 缺席，缺席即空）。error 不套白名单，
+    原样返回发送前完整对象（含 kind/message/hints 与全部部分状态；切片③收成三键）。
+    投影在 POST 前构造，故不含 webhook/webhook_error/webhook_error_detail 等发送后
+    才产生的诊断——那些只归全量结果。"""
     if not result.get("ok"):
         return result
     out = {k: result[k] for k in NOTIFY_ALWAYS_FIELDS if k in result}
     for k in NOTIFY_CONTENT_FIELDS:
         if k in result and result[k]:
             out[k] = result[k]
-    if result.get("extract_backend") == "caller":
-        if "turn_text" in result:
-            out["turn_text"] = result["turn_text"]
-        if result.get("turn_text_warning"):
-            out["turn_text_warning"] = result["turn_text_warning"]
     return out
 
 
@@ -694,190 +601,6 @@ def emit_result(deps, obj, result_path, notify_path):
     print(line)
 
 
-def parse_extraction(stdout):
-    """解析抽取输出成固定五字段（形状门；next_skill 已退役）。"""
-    s = stdout.strip()
-    candidates = []
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", s, re.S)
-    if m:
-        candidates.append(m.group(1))
-    i, j = s.find("{"), s.rfind("}")
-    if i != -1 and j > i:
-        candidates.append(s[i : j + 1])
-    for c in candidates:
-        obj = try_json(c)
-        if not isinstance(obj, dict):
-            continue
-        if (
-            isinstance(obj.get("needs_user"), bool)
-            and isinstance(obj.get("blocked"), str)
-            and isinstance(obj.get("questions"), list)
-            and all(isinstance(q, str) for q in obj["questions"])
-            and isinstance(obj.get("conclusion"), str)
-            and isinstance(obj.get("reply"), str)
-        ):
-            return {k: obj[k] for k in EXTRACT_FIELDS}
-    raise DispatchError(
-        "extraction_invalid",
-        "抽取输出中找不到符合固定形状的 JSON",
-        ["原文已落盘，可人工按 prompts/extract.md 重做抽取", stdout.strip()[:300]],
-    )
-
-
-def _extraction(fields):
-    """parse_extraction 的五字段 → 管线 Extraction（ADR-0020 决定 13）。
-
-    reply 单列；其余四字段按原序进 fields。
-    """
-    reply = fields["reply"]
-    rest = {k: v for k, v in fields.items() if k != "reply"}
-    return pipeline.Extraction(fields=rest, reply=reply)
-
-
-ECHO_REFERENCE_LABEL = "【本轮发送的提示词原文】"
-ECHO_REFERENCE_NOTE = "（供逐字比对，认出回声及其软换行续行）"
-
-
-def echo_reference(request):
-    """回声参照块（#127）：抽取期重读本轮主任务提示词原文，粘贴归一后与实际发送物同源。
-
-    发送前 open_ledger 已按受理阶段的 sha 复核钉住同一性（中途变文件报 prompt_changed
-    拒发）；这里是抽取期重读，读失败映射既有 prompt_unreadable（ADR-0024 决定 2 的
-    「提示词读取」先例），不新增 error kind。参照只供认出回声及其软换行续行，不是
-    逐字校验语料（ADR-0013 补记）；api 消息里本轮原料仍居末尾，pi 侧原料是 @文件附件，
-    仍是唯一校验语料。"""
-    try:
-        text = Path(request.prompt_file).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as e:
-        raise DispatchError("prompt_unreadable", f"读不到提示词文件：{e}", [])
-    return ECHO_REFERENCE_LABEL + ECHO_REFERENCE_NOTE + "\n" + normalize_paste(text)
-
-
-# 字段列举由 EXTRACT_FIELDS 派生（#133 R6），改一处不会漏另一处。
-_EXTRACT_INSTRUCTION = (
-    "按系统提示词裁剪并抽取，只输出一个 JSON 对象，"
-    f"含 {'、'.join(EXTRACT_FIELDS)} 五个字段。"
-)
-
-
-def _extract_prompt_path():
-    """抽取提示词路径；缺失映射既有 missing_prompt（ADR-0024）。两后端共用。"""
-    extract_md = Path(__file__).resolve().parent.parent / "prompts" / "extract.md"
-    if not extract_md.is_file():
-        raise DispatchError("missing_prompt", f"找不到抽取提示词：{extract_md}", [])
-    return extract_md
-
-
-def _extract_sections(request, delivery_note):
-    """两后端共用的消息段：投递说法＋指令→回声参照（#127）。
-
-    delivery_note 是本轮原料的投递说法：api 内联在末尾、pi 走 @文件附件（ADR-0013）；
-    原料正文本身不进返回值。
-    """
-    return [delivery_note + _EXTRACT_INSTRUCTION, echo_reference(request)]
-
-
-def _extraction_from_output(output):
-    """抽取器原始输出 → 五字段＋Extraction（两后端共用尾段）。"""
-    ext = parse_extraction(output)
-    return _extraction(ext)
-
-
-def extract_via_pi(deps, request, turn_path):
-    extract_md = _extract_prompt_path()
-    # 回声参照（#127）与 api 侧共用；原料只走 @文件附件。
-    instruction = "\n\n".join(_extract_sections(
-        request, "本轮原料已随消息附上（@文件）。"))
-    instruction += f'\n本轮原料落盘路径：{turn_path}'
-    argv = [
-        deps.pi_bin, "-p",
-        "--no-tools", "--no-session", "--no-extensions", "--no-skills",
-        "--no-prompt-templates", "--no-context-files", "--no-mcp",
-        "--append-system-prompt", str(extract_md),
-    ]
-    if request.pi_model:
-        argv += ["--model", request.pi_model]
-    argv += ["--", f"@{turn_path}", instruction]
-    p = deps.run_cmd(argv, request.timing.extract_timeout)
-    if p.returncode != 0:
-        raise DispatchError(
-            "extraction_failed",
-            f"pi 退出码 {p.returncode}",
-            ["原文已落盘，可人工重做抽取", (p.stderr or p.stdout).strip()[:300]],
-        )
-    # 研究表明 pi 模型失败时退出码可能仍为 0，所以无论退出码都要校验输出。
-    return _extraction_from_output(p.stdout)
-
-
-def extract_via_api(deps, request, turn_path):
-    """直连 API 裁剪＋抽取（ADR-0005）：OpenAI 兼容 chat completions，
-    system=extract.md，user=指令＋内联本轮原料（ADR-0013）。temp 0、不流式、不重试、
-    不发 response_format；超时复用 --extract-timeout。代理决议与出口和
-    webhook 同一套（ADR-0003）。失败只记状态码/类名，不读响应体，密钥/URL 零回显。"""
-    base, key, model, max_tokens = api_config(deps.env)
-    extract_md = _extract_prompt_path()
-    # 本轮原料读失败不包：归 io_failed 顶层兜底（ADR-0024，#111）。
-    turn_text = Path(turn_path).read_text(encoding="utf-8")
-    # 抽取提示词读失败映射既有 missing_prompt（ADR-0024，#111）：is_file 检查后
-    # 中途读失败（权限/磁盘故障）保持既有语义，不新增同义 kind。
-    try:
-        system_prompt = extract_md.read_text(encoding="utf-8")
-    except OSError as e:
-        raise DispatchError("missing_prompt", f"读不到抽取提示词：{extract_md}：{e}", [])
-    # 回声参照（#127）插在指令与本轮原料之间，本轮原料仍居消息末尾。
-    sections = _extract_sections(
-        request, "本轮原料已内联在本消息末尾。")
-    sections.append(turn_text)
-    user_content = "\n\n".join(sections)
-    body = json.dumps({
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
-        ],
-        "temperature": 0,
-        "max_tokens": max_tokens,
-    }).encode("utf-8")
-    url = base + "/chat/completions"
-    req = urllib.request.Request(
-        url, data=body, method="POST",
-        headers={"Content-Type": "application/json",
-                 "Authorization": "Bearer " + key})
-    proxies, _ = deps.proxy_resolution(url)
-    try:
-        with deps.http_open(req, request.timing.extract_timeout, proxies) as r:
-            payload = json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        raise DispatchError("extraction_failed", f"API HTTP {e.code}",
-                            ["原文已落盘，可人工重做抽取"])
-    except Exception as e:
-        reason = getattr(e, "reason", None)
-        if isinstance(e, TimeoutError) or isinstance(reason, TimeoutError):
-            raise DispatchError("tool_timeout",
-                                f"API 抽取超护栏 {request.timing.extract_timeout} 秒",
-                                ["原文已落盘，可人工重做抽取"])
-        raise DispatchError("extraction_failed", f"API {type(e).__name__}",
-                            ["原文已落盘，可人工重做抽取"])
-    try:
-        content = payload["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        raise DispatchError("extraction_invalid",
-                            "API 响应缺 choices[0].message.content",
-                            ["原文已落盘，可人工重做抽取"])
-    return _extraction_from_output(content)
-
-
-def extract(deps, request, turn_path):
-    """抽取入口：按三档规则链分叉（ADR-0026；api 直连，pi 备选）。
-    两种后端都读本轮原料（ADR-0013），不再读含旧轮的回读全文。
-    caller 档在管线里跳过抽取（caller_inline），不会到这里；规则链是 env＋locate
-    的确定性函数，此处分叉与受理定档同值，轮中不级联。
-    签名 `(deps, request, turn_path)`：与 Deps.extract 的可注入面同形。"""
-    if resolve_extract_backend(deps.env, deps.locate) == "api":
-        return extract_via_api(deps, request, turn_path)
-    return extract_via_pi(deps, request, turn_path)
-
-
 def positive_float(s):
     v = float(s)
     if v <= 0:
@@ -894,7 +617,7 @@ def positive_int(s):
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(
-        description="loop 分发脚本：发送已放行提示词、等待落定、回读断轮落盘、抽取器抽取。",
+        description="loop 分发脚本：发送已放行提示词、等待落定、回读断轮、剥回声投递。",
     )
     ap.add_argument("--target", required=True, help="目标会话地址：会话名（推荐，一名一 live、"
                     "恒解析到最新 live 终端）或 t 号/machine/t7；缺失或已死时按会话名 get-or-create")
@@ -936,7 +659,6 @@ def parse_args(argv=None):
                     "foreground.name 不可靠——claude 实测为版本号，不作判据）")
     ap.add_argument("--loop-dir", default=str(Path(tempfile.gettempdir()) / "loop"),
                     help="本地记录根目录（默认 $TMPDIR/loop，随 OS 临时清理）")
-    ap.add_argument("--pi-model", help="pi --model 透传（仅 LOOP_EXTRACT_BACKEND=pi 时生效；默认用 pi 自身配置的模型）")
     # ---- 已裁定默认值（issue #16，2026-11-19），可覆盖 ----
     ap.add_argument("--wall-clock", type=positive_float, default=3600.0,
                     help="墙钟上限秒数，从发送成功起计，不重置（默认 3600）")
@@ -950,20 +672,18 @@ def parse_args(argv=None):
                     help="领养复核轮询窗口秒数（#40，keep 后等 pane 落地，默认 30）")
     ap.add_argument("--adopt-poll", type=positive_float, default=ADOPT_POLL_S,
                     help="领养复核轮询间隔秒数（默认 2）")
-    ap.add_argument("--extract-timeout", type=positive_float, default=1200.0,
-                    help="抽取子进程护栏秒数（默认 1200，api/pi 两后端共用）")
     return ap.parse_args(argv)
 
 
 class Deps:
     """外部世界的注入面（ADR-0016 决定 3；P2 收口残留洞）：hc_json / app_json 命令层、
-    monotonic + sleep 时钟、只读 env、locate、http_open、run_cmd、proxy_resolution、
-    extract、抽取后端预检。默认实现在**调用时**才解析模块级函数（不在构造时绑定）。
-    hc_bin / app_bin / pi_bin 由管线在原有解析点填入，调用链不再逐层透传。
+    monotonic + sleep 时钟、只读 env、locate、http_open、run_cmd、proxy_resolution。
+    默认实现在**调用时**才解析模块级函数（不在构造时绑定）。
+    hc_bin / app_bin 由管线在原有解析点填入，调用链不再逐层透传。
     管线（pipeline.py）不 import 本脚本，只按鸭子类型读这些方法。"""
 
     def __init__(self, *, hc_json=None, app_json=None, monotonic=None, sleep=None,
-                 env=None, locate=None, http_open=None, run_cmd=None, extract=None,
+                 env=None, locate=None, http_open=None, run_cmd=None,
                  proxy_resolution=None, now=None):
         self._hc_json = hc_json
         self._app_json = app_json
@@ -973,12 +693,10 @@ class Deps:
         self._locate = locate
         self._http_open = http_open
         self._run_cmd = run_cmd
-        self._extract = extract
         self._proxy_resolution = proxy_resolution
         self._now = now
         self.hc_bin = None
         self.app_bin = None
-        self.pi_bin = None
 
     def hc_json(self, args, timeout_s):
         if self._hc_json is not None:
@@ -1016,15 +734,6 @@ class Deps:
     def proxy_resolution(self, url):
         return (self._proxy_resolution or webhook_proxy_resolution)(url)
 
-    def resolve_extract_backend(self):
-        return resolve_extract_backend(self.env, self.locate)
-
-    def api_config(self):
-        return api_config(self.env)
-
-    def extract(self, request, turn_path):
-        return (self._extract or extract)(self, request, turn_path)
-
 
 def request_from_args(args):
     """CLI Namespace → 管线 Request（ADR-0020 决定 1）：argparse 只留在此层。"""
@@ -1041,7 +750,6 @@ def request_from_args(args):
         rebuild=args.rebuild,
         expect_proc=args.expect_proc,
         loop_dir=args.loop_dir,
-        pi_model=args.pi_model,
         timing=pipeline.Timing(
             wall_clock=args.wall_clock,
             check_in=args.check_in,
@@ -1049,7 +757,6 @@ def request_from_args(args):
             settle_checks=args.settle_checks,
             adopt_timeout=args.adopt_timeout,
             adopt_poll=args.adopt_poll,
-            extract_timeout=args.extract_timeout,
         ),
     )
 

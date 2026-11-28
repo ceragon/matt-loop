@@ -19,7 +19,7 @@
 
 T5a（ADR-0021，#99）：纯函数用例（1）保留原位；完整轮用例（2–10）迁 FakeHerdr＋
 harness.run（唯一 CLI 缝）。turn 缺失/非整数场景经假世界 turn=None/False 表达
-（test_fake_herdr 例 25）。R（#104）：SCREEN/ANCHOR_SRC/EXT 与 ext 构造器迁 helpers 单一出处；
+（test_fake_herdr 例 25）。R（#104）：SCREEN/ANCHOR_SRC 迁 helpers 单一出处；ADR-0027 后不再有抽取桩；
 _world(turn/status) 变体留本地。
 """
 import tempfile
@@ -28,8 +28,8 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import SCREEN, ext
-from helpers import ANCHOR as ANCHOR_SRC, EXT
+from helpers import SCREEN
+from helpers import ANCHOR as ANCHOR_SRC
 
 # 期望值独立声明（#133 R4）：生产侧只有 SESSION_START_RE 正则，本清单是测试的
 # 外部真值，不从被测模块导入——改漏一处即红。
@@ -49,7 +49,6 @@ def _world(turn=5, status="idle"):
     return w
 
 
-_ext = ext(EXT)   # extract 桩：五字段旧形状（helpers.ext 构造器）
 
 
 def run_case(prompt, reset_arg, rid, td, w):
@@ -62,7 +61,7 @@ def run_case(prompt, reset_arg, rid, td, w):
             "--settle-seconds", "0.01", "--settle-checks", "2"]
     if reset_arg is not None:
         argv += ["--reset", reset_arg]
-    r = harness.run(argv, world=w, extract=_ext)
+    r = harness.run(argv, world=w)
     if r.result_path.exists():
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"

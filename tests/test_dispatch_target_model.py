@@ -15,15 +15,14 @@
  10 duplicate_release 优先于一切前置。
 
 T5a（ADR-0021，#99）：完整轮用例迁 FakeHerdr＋harness.run（唯一 CLI 缝）；
-拒发场景用假世界故障旋钮 w.fail("send", nth=…)。R（#104）：共享常量与 ext 构造器迁 helpers；_world/_argv 变体留本地。
+拒发场景用假世界故障旋钮 w.fail("send", nth=…)。R（#104）：共享常量迁 helpers；ADR-0027 后不再有抽取桩；_world/_argv 变体留本地。
 """
 import tempfile
 from pathlib import Path
 
 import harness
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, ext
-from helpers import EXT   # 五字段正典（helpers 单一出处）
+from helpers import PROMPT, SCREEN
 
 
 def _world(turn=5, refuse_nth=None):
@@ -56,14 +55,11 @@ def _argv(td, rid, reset=None, model=None, prompt=PROMPT, pre_ledger=False):
     return a
 
 
-_ext = ext(EXT)   # extract 桩：五字段旧形状（helpers.ext 构造器）
-
-
 def run_case(reset_arg, model_arg, w, rid, prompt=PROMPT, pre_ledger=False):
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(_argv(td, rid, reset=reset_arg, model=model_arg,
                               prompt=prompt, pre_ledger=pre_ledger),
-                        world=w, extract=_ext)
+                        world=w)
         return r.rc, r.result, r.ledger
 
 

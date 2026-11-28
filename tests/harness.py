@@ -22,15 +22,6 @@ if str(_SCRIPTS) not in sys.path:
 import dispatch  # noqa: E402,F401  （导出给测试文件）
 import pipeline  # noqa: E402,F401  （导出给测试文件）
 
-# 测试隔离默认：既有套件走 pi 后端 mock extract。
-# 调用方可用 env 覆盖/追加；这是装配默认，不是业务解释。
-DEFAULT_ENV = {"LOOP_EXTRACT_BACKEND": "pi"}
-
-# 默认抽取桩：固定五字段形状（reply 空），按 Deps.extract 契约返回 Extraction。
-_DEFAULT_EXT = {"needs_user": False, "questions": [], "conclusion": "",
-                "blocked": "", "reply": ""}
-_DEFAULT_FIELDS = {k: v for k, v in _DEFAULT_EXT.items() if k != "reply"}
-
 
 class VirtualClock:
     """虚拟时钟：sleep 只推进虚拟时间，不真睡（ADR-0016 决定 3）。"""
@@ -61,27 +52,23 @@ def default_locate(name, probe_dirs=None):
     return "/fake/" + name
 
 
-def run(argv, *, world, env=None, extract=None, locate=None, http_open=None,
+def run(argv, *, world, env=None, locate=None, http_open=None,
         run_cmd=None, clock=None, proxy_resolution=None):
     """装配 Deps、跑一轮 dispatch.main、整理返回码与产物。
 
     world：FakeHerdr（两个命令层入口填进 Deps 的 hc_json/app_json 字段）。
-    env：隔离环境变量映射（合并 DEFAULT_ENV 后交给 Deps.env；不再改写 os.environ）。
-    extract/locate/http_open/run_cmd/proxy_resolution：可选依赖覆盖；clock 缺省虚拟时钟。
+    env：隔离环境变量映射（交给 Deps.env；不再改写 os.environ）。
+    locate/http_open/run_cmd/proxy_resolution：可选依赖覆盖；clock 缺省虚拟时钟。
     返 SimpleNamespace：rc、stdout、stderr、result（stdout JSON）、
     ledger/notify（落盘 JSON，存在才读）、各产物路径与 loop_dir。
     """
     clock = clock if clock is not None else VirtualClock()
-    env_map = dict(DEFAULT_ENV)
-    env_map.update(env or {})
+    env_map = dict(env or {})
     locate = locate if locate is not None else default_locate
-    extract = extract if extract is not None else (
-        lambda deps, request, turn_path: pipeline.Extraction(
-            fields=dict(_DEFAULT_FIELDS), reply=_DEFAULT_EXT["reply"]))
     deps = dispatch.Deps(hc_json=world.hc_json, app_json=world.app_json,
                          monotonic=clock.monotonic, sleep=clock.sleep,
                          env=env_map, locate=locate, http_open=http_open,
-                         run_cmd=run_cmd, extract=extract,
+                         run_cmd=run_cmd,
                          proxy_resolution=proxy_resolution)
     out, err = io.StringIO(), io.StringIO()
     # 依赖全经 Deps 注入（含 env），不触碰任何模块全局或 os.environ。

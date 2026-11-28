@@ -22,7 +22,7 @@
 
 T5a（ADR-0021，#99）：纯函数计量（1、14 前半）保留原位；完整轮用例迁 FakeHerdr＋
 harness.run（唯一 CLI 缝），零 hc 调用断言用假世界日志 w.hc_calls；not_found 场景
-＝世界里没有该终端。R（#104）：SCREEN/ANCHOR_SRC/EXT 与 ext 构造器迁 helpers 单一出处；
+＝世界里没有该终端。R（#104）：SCREEN/ANCHOR_SRC 迁 helpers 单一出处；ADR-0027 后不再有抽取桩；
 _world(turn/not_found) 变体留本地。
 """
 import tempfile
@@ -31,8 +31,8 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import SCREEN, ext
-from helpers import ANCHOR as ANCHOR_SRC, EXT
+from helpers import SCREEN
+from helpers import ANCHOR as ANCHOR_SRC
 
 
 def _world(turn=5, not_found=False):
@@ -46,7 +46,6 @@ def _world(turn=5, not_found=False):
     return w
 
 
-_ext = ext(EXT)   # extract 桩：五字段旧形状（helpers.ext 构造器）
 
 
 def run_case(prompt, td, w, rid, reset=None, launch=None, cwd=None,
@@ -66,7 +65,7 @@ def run_case(prompt, td, w, rid, reset=None, launch=None, cwd=None,
         argv += ["--cwd", cwd]
     if display_name is not None:
         argv += ["--display-name", display_name]
-    r = harness.run(argv, world=w, extract=_ext)
+    r = harness.run(argv, world=w)
     if r.result_path.exists():
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"

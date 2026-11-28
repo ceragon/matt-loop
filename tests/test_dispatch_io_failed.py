@@ -7,23 +7,20 @@
     ENOTDIR 返回 False，不撞 duplicate 闸；root-safe）。
   - 世界组合：包装 FakeHerdr 的两个命令层入口，在指定命令完成后破坏磁盘
     （harness 只取 world.hc_json/app_json 两属性，传包装对象合法；不是 monkeypatch）。
-  - Deps.extract 注入：回调里破坏干净回复路径／本轮原料路径（api 专项先例：
-    真实抽取入口作 extract 传入）。
-  - 作用域 Path 读探针：抽取提示词读失败（通知降级测试既有先例，mock.patch.object
-    退出无条件恢复，棘轮合法——不赋值 dispatch 全局、不写 os.environ）。
 断言只认外部行为：rc、stdout 一行 JSON、result/notify 落盘产物、POST 字节与次数、
 假世界 sends/hc_calls 日志；不断言内部调用序。既有全套测试零改动零失败是
 「成功路径与既有 error 路径行为不变」的特征化证明。
+
+ADR-0027 切片②：原 4/6/7 例（干净回复 .md 落盘失败、api 读本轮原料失败、抽取
+提示词读失败）随抽取整线退役删除；保留与抽取无关的 runs/台账/sha 复核三例。
 """
 import json
 import shutil
 import tempfile
 from pathlib import Path
-from unittest import mock
 
 import harness
-from harness import dispatch
-from helpers import PROMPT, SCREEN, EXT, world, argv, api_env, extraction
+from helpers import PROMPT, world, argv
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -63,7 +60,7 @@ class BreakingWorld:
         return self._w.app_json(app_bin, args, timeout_s)
 
 
-def run_round(rid, w, *, setup=None, extract=None, env=None):
+def run_round(rid, w, *, setup=None, env=None):
     """经唯一 harness.run 跑一轮（webhook 恒开、记录 POST 字节），读产物。
     setup(td) 在跑前布置静态破坏；holder 需要时经 setup 闭包捕获路径。"""
     td = tempfile.mkdtemp()
@@ -81,7 +78,7 @@ def run_round(rid, w, *, setup=None, extract=None, env=None):
             a, world=w,
             env={"LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET,
                  **(env or {})},
-            extract=extract, http_open=opener,
+            http_open=opener,
             proxy_resolution=lambda url: ({}, "none"))
         result_text = (r.result_path.read_text(encoding="utf-8")
                        if r.result_path.is_file() else None)
@@ -195,29 +192,6 @@ def main():
     assert o["ledger"] is None and o["result_text"] is not None
     print("3 mid-run ledger write failure: opened hints, partial state, no kill/resend ok")
 
-    # 4 干净回复落盘失败（Deps.extract 注入：回调里把回复路径建成目录再返回默认
-    #   抽取）→ 已开态；error 出口的部分状态机械免费继承：run_record（回读原料已
-    #   落盘）与完整性标记（US7/US16）。
-    w = world()
-    holder = {}
-
-    def setup_reply(td):
-        holder["runs"] = td / ".loop" / "runs"
-
-    def extract_break_reply(deps, request, turn_path):
-        (holder["runs"] / "io-reply-1.md").mkdir()
-        return extraction(EXT)
-
-    o = run_round("io-reply-1", w, setup=setup_reply, extract=extract_break_reply)
-    assert_delivered(o, "io_failed", opened=True)
-    res = o["res"]
-    assert res["error"]["run_record"] == str(holder["runs"] / "io-reply-1.raw.md"), res
-    assert res["complete"] is True and res["complete_reason"] == [], res
-    assert "io-reply-1.raw.md" in o["files"], "回读原料已落盘"
-    assert "io-reply-1.turn.md" in o["files"], "本轮原料已落盘"
-    assert "IsADirectoryError" in res["error"]["message"], res
-    print("4 clean reply write failure: opened hints, run_record + complete inherited ok")
-
     # 5 发送前 sha 复核读提示词失败（世界组合：首条 get 后删提示词文件）→
     #   既有 prompt_unreadable 语义（不新增同义 kind，US9）；零发送、id 未消耗。
     w = world()
@@ -236,46 +210,6 @@ def main():
     assert w.sends == [], "sha 复核失败须零发送"
     assert o["result_text"] is not None and o["notify_bytes"] is not None
     print("5 sha recheck read failure: existing prompt_unreadable semantics ok")
-
-    # 6 api 后端读本轮原料失败（Deps.extract 包装：把本轮原料路径换成目录再委托
-    #   真实抽取入口——api 专项先例）→ io_failed 已开态（US11 同形盲区）。
-    w = world()
-
-    def extract_break_turn(deps, request, turn_path):
-        tp = Path(turn_path)
-        tp.unlink()
-        tp.mkdir()
-        return dispatch.extract(deps, request, turn_path)
-
-    o = run_round("io-turn-1", w, env=api_env(), extract=extract_break_turn)
-    assert_delivered(o, "io_failed", opened=True)
-    res = o["res"]
-    assert res["extract_backend"] == "api", res
-    assert "IsADirectoryError" in res["error"]["message"], res
-    assert "io-turn-1.turn.md" in res["error"]["message"], res
-    assert w.sends == [("t99", PROMPT, True)], w.sends
-    print("6 api turn-material read failure: io_failed opened hints ok")
-
-    # 7 抽取提示词读失败（作用域 Path 读探针＋退出无条件恢复——通知降级测试既有
-    #   先例，棘轮合法；路径固定在仓库内、无法静态破坏）→ 既有 missing_prompt
-    #   语义（US10）。真实 api 抽取入口：is_file 检查通过、read_text 中途失败。
-    w = world()
-    extract_md = Path(dispatch.__file__).resolve().parent.parent / "prompts" / "extract.md"
-    real_read_text = Path.read_text
-
-    def fail_extract_read(self, *a, **k):
-        if self == extract_md:
-            raise OSError("extract prompt disk gone")
-        return real_read_text(self, *a, **k)
-
-    with mock.patch.object(Path, "read_text", fail_extract_read):
-        o = run_round("io-ext-1", w, env=api_env(), extract=dispatch.extract)
-    assert_delivered(o, "missing_prompt")
-    assert o["res"]["error"]["hints"] == [], "既有语义不变"
-    assert "extract.md" in o["res"]["error"]["message"], o["res"]
-    assert w.sends == [("t99", PROMPT, True)], w.sends
-    assert o["ledger"]["phase"] == "error:missing_prompt", "终态台账尽力写入"
-    print("7 extract prompt read failure: existing missing_prompt semantics ok")
 
     print("all io_failed delivery tests passed")
 
