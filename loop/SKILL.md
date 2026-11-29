@@ -7,7 +7,7 @@ description: 走管道：每轮要回复执行者的信息都经 loop 推回—�
 
 **走管道**：每一轮要发给执行者的回复，都经本 skill 的 `scripts/dispatch.py` 推回。和用户讨论定稿后，写放行文件、调 dispatch 发送＋取回、判读结果、再讨论——下一轮回复仍走管道。监听（`hc get`/`hc read` 只读）随时可；仅当 dispatch 报错才可直推，直推内容仍须用户放行。
 
-dispatch 只做机械活：**发送 → 等落定 → 回读 → 断轮 → 剥回声 → 投递**，全程不调模型。交付的 `reply` 是回复全文（剥掉回声后的逐字原文，TUI 杂物原样保留）；判断回复里要不要用户拍板、结论是什么，识别责任全在你（调用方）。异常由脚本直接返回 error。架构见 `docs/adr/0013`、`docs/adr/0014`、`docs/adr/0027`，用词见根目录 `GLOSSARY.md`；error kind 表、机械保证、发布前检查见 `REFERENCE.md`。
+dispatch 只做机械活：**发送 → 等落定 → 回读 → 断轮 → 剥回声 → 投递**，全程不调模型。交付的 `reply` 是回复全文（剥掉回声后的逐字原文，TUI 杂物原样保留）；判断回复里要不要用户拍板、结论是什么，识别责任全在你（调用方）。异常由脚本直接返回 error。架构见 `docs/adr/0013`、`docs/adr/0014`、`docs/adr/0027`、`docs/adr/0028`，用词见根目录 `GLOSSARY.md`；error kind 表、机械保证、发布前检查见 `REFERENCE.md`。
 
 ## 每轮循环（走管道）
 
