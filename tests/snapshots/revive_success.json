@@ -52,6 +52,7 @@
   "turn_cut_skipped": [
    "❯ "
   ],
+  "turn_fold_hits": [],
   "hc_read": {
    "complete": true,
    "how": "screen",

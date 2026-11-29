@@ -22,6 +22,9 @@ status: accepted
 > 命中由硬阻断降级为 `complete:false` 标记，`incomplete_result` 退役；回声行退出判据
 > 作用域。决定 1 的「回读 1000 行」那半与「逐字校验作用域＝本轮原料」不受影响。详见
 > ADR-0019。
+>
+> 注记（#149）：上述 `complete:false`＋`fold_markers` 标记已退出 result／通知，降为
+> 台账诊断键 `turn_fold_hits`；详见 ADR-0019 顶部 #149 注记。
 
 > 补记（#127）：抽取器输入另附本轮发送提示词作回声参照，参照不是校验语料（#68）。
 
