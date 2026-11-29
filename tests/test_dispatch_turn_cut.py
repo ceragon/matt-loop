@@ -17,6 +17,8 @@
   5 回声剥离（ADR-0027）：归一前缀匹配、软换行续行、降级不猜、main 级干净/降级。
   6 截断（ADR-0027 决定 3）：回读触及 1000 行上限→complete:false＋truncated；
     999 行不标（保守标记、不误伤）。
+  7 agy 回声标记「>」（ADR-0027 决定 2 注记，mini 实测）：干净剥离、claude ❯ 不
+    回归、echo_degraded 触发条件对 > 形态仍成立；main 级通知不带回声。
 
 T5d（ADR-0021，#99）：完整轮用例迁 FakeHerdr＋harness.run；fold_hits 纯函数直调
 保留原位。R（#104）：共享常量与 world 构造器迁 helpers 单一出处。
@@ -264,6 +266,49 @@ def slice13_truncated():
     print("13 truncated: 1000-line cap flagged, 999 clean, reply uncut ok")
 
 
+def slice14_agy_echo_prefix():
+    """agy 回声标记「>」（mini 冒烟实测，ADR-0027 决定 2 注记）：「> 提示词」＋正文
+    干净剥离、warning=None；claude ❯ 不回归；echo_degraded 三触发条件对 > 形态仍成立。"""
+    se = dispatch.strip_echo
+    # ① agy 形态：多行提示词，续行无标记，照既有规则逐行归一消耗
+    turn = "> " + PROMPT + "\n" + NEW
+    assert se(turn, PROMPT) == (NEW, None)
+    # 软换行续行：首行超宽被 TUI 折行，归一拼接仍完整消耗
+    long_prompt = "A" * 30 + "\n第二行说明"
+    wrapped = "> " + "A" * 26 + "\n" + "A" * 4 + "第二行说明\n" + NEW
+    assert se(wrapped, long_prompt) == (NEW, None)
+    # 空白容忍：标记后多空格／行内制表符归一后仍匹配
+    assert se(">  请实现 某个功能\n第二行\t说明\n" + NEW, PROMPT) == (NEW, None)
+    # ② claude ❯ 形态不回归（降级各形态由 slice12 钉死，这里复核干净路径）
+    assert se("❯ " + PROMPT + "\n" + NEW, PROMPT) == (NEW, None)
+    # ③ echo_degraded 触发条件对 > 形态仍成立：
+    # 首行即不匹配（剥标记后仍是引用锚点的回复行）
+    quote = "> 回复引用：" + ANCHOR + "\n" + NEW
+    assert se(quote, PROMPT) == (quote, "echo_degraded")
+    # 提示词未消耗完（TUI 折叠回声「首行＋…」／续行发散）
+    folded = "> 请实现某个功能 … +1 line\n" + NEW
+    assert se(folded, PROMPT) == (folded, "echo_degraded")
+    partial = "> 请实现某个功能\n… +1 line\n" + NEW
+    assert se(partial, PROMPT) == (partial, "echo_degraded")
+    # 消耗完无剩余行（空回复）：绝不交白卷
+    only_echo = "> " + PROMPT
+    assert se(only_echo, PROMPT) == (only_echo, "echo_degraded")
+    # main 级：agy 回声整轮——reply＝正文、result/通知无 complete:false、通知恒两键
+    # 不带我们发出去的提示词行；.turn.md 仍含回声行；断轮走「含锚点最后一行」退化
+    # （> 不是 ❯，cut_turn 不动）。
+    screen = OLD + "\n> " + PROMPT + "\n" + NEW
+    rc, res, led, files, w = run_round(screen, "tc-agy-1")
+    assert rc == 0 and res["ok"], res
+    assert res["reply"] == NEW and "complete" not in res and "complete_reason" not in res, res
+    assert files[".turn.md"] == "> " + PROMPT + "\n" + NEW, files
+    assert led["echo_found"] is True and led["turn_cut_line"] == 3, led
+    assert led["complete"] is True and led["complete_reason"] == [], led
+    notify = json.loads(files[".notify.json"])
+    assert set(notify) == notify_fields(res) == {"ok", "reply"}, notify
+    assert notify["reply"] == NEW, "通知不得带回声（我们发出去的提示词行）"
+    print("14 agy '>' echo prefix: clean strip, claude no regression, degraded triggers ok")
+
+
 def main():
     slice1_echo_cut()
     slice2_echo_priority()
@@ -274,6 +319,7 @@ def main():
     slice11_fold_demotion_contract()
     slice12_echo_strip()
     slice13_truncated()
+    slice14_agy_echo_prefix()
     print("ALL TURN-CUT TESTS PASSED")
 
 
