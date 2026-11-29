@@ -1503,13 +1503,16 @@ def readback(state, herdr, admitted):
     完整性判据（ADR-0027 决定 3）：折叠命中→fold_markers；回读触及 1000 行上限
     →truncated（保守标记，宁多标待复核、不静默丢开头）；回声未命中/剥离发散的
     标记由下一阶段剥回声补齐。锚点命中与否只进台账（result 的 anchor_found 退役）。
+    断轮过程键（ADR-0028 决定 5）：turn_cut_layer（aligned／anchor_fallback／whole）
+    与 turn_cut_skipped（干净层实际跳过的行首装饰原文）只进台账，result/通知零新键。
     """
     request = state.request
     deps = state.deps
     read = herdr.readback(request.target, READ_LINES)
     screen = read.text
     anchor_found = verbatim_present(admitted.anchor, screen)
-    turn_text, echo_found, cut_line = cut_turn(screen, admitted.anchor)
+    turn_text, echo_found, cut_line, cut_layer, cut_skipped = cut_turn(
+        screen, admitted.anchor, admitted.text)
     fold_reasons = ["fold_markers"] if fold_hits(turn_text, admitted.text) else []
     # 触及上限＝返回行数达到请求的 1000 行；保守标 truncated（ADR-0027 决定 3）。
     truncated = len(screen.splitlines()) >= READ_LINES
@@ -1529,6 +1532,7 @@ def readback(state, herdr, admitted):
         turn=state.final.turn, status=state.final.status_state,
         elapsed_s=elapsed, chars=len(screen),
         echo_found=echo_found, turn_cut_line=cut_line, turn_chars=len(turn_text),
+        turn_cut_layer=cut_layer, turn_cut_skipped=cut_skipped,
         hc_read={"complete": read.raw.get("complete"), "how": read.raw.get("how"),
                  "why": read.raw.get("why")},
         complete=complete, complete_reason=reasons, anchor_found=anchor_found,
