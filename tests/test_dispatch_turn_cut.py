@@ -323,8 +323,10 @@ PN = "请实现某个功能第二行说明"   # PROMPT 去空白归一后的字�
 def slice15_align_echo():
     """原文对齐纯函数（ADR-0028 决定 2）：行粒度消耗＋字符类硬闸＋32 归一字符上限，
     对齐起点可在首个字母之前（数字/标点开头提示词）。返回 (consumed, skipped)：
-    consumed 是完整消耗整条提示词的整行数，对齐失败为 0。"""
+    consumed 是完整消耗整条提示词的整行数，对齐失败为 0。
+    闸边界（32/33、行粒度、数字开头）以本切片为权威样本，其他切片不再重复。"""
     al = dispatch.align_echo
+    cap = dispatch.ALIGN_DECOR_MAX  # 重导出常量：上限样本引用同一出处，不硬编码 32
     one = "请实现某个功能"
     # 符号/等宽符号装饰（Sm/So）逐行跳过；续行同规则，无首行特判
     assert al(["❯ 请实现某个功能", "第二行说明"], PN) == (2, ["❯ "])
@@ -337,20 +339,24 @@ def slice15_align_echo():
         2, ["[12:34:56] ", "[12:34:57] "])
     # 单行提示词：完整消耗即 consumed=1
     assert al(["❯ " + one], one) == (1, ["❯ "])
-    # 对齐起点可在首个字母之前：数字/标点开头提示词不错判死
-    assert al(["❯ 1. 请实现某个功能"], "1.请实现某个功能") == (1, ["❯ "])
-    assert al(["1. 请实现某个功能"], "1.请实现某个功能") == (1, [])
+    # 对齐起点可在首个字母之前：数字/标点开头提示词不错判死（含无装饰续行）
+    assert al(["❯ 1. 请实现某个功能", "第二行说明"], "1." + PN) == (2, ["❯ "])
+    assert al(["1. 请实现某个功能", "第二行说明"], "1." + PN) == (2, [])
     # 字符类硬闸：装饰含字母（汉字或英文字母）即止，不跳过
     assert al(["x请实现某个功能"], one) == (0, [])
     assert al(["好的，请实现某个功能"], one) == (0, [])
-    # 行粒度不变量：跳过装饰后该行剩余全部归一文本须为提示词前缀
-    assert al(["❯ 请实现某个功能干活"], one) == (0, [])
-    # 32 归一字符上限：32 可跳、33 不可跳（无字母的纯符号装饰）
-    assert al(["❯" * 32 + " 请实现某个功能"], one) == (1, ["❯" * 32 + " "])
-    assert al(["❯" * 33 + " 请实现某个功能"], one) == (0, [])
+    # 行粒度不变量：跳过装饰后该行剩余全部归一文本须为提示词前缀——
+    # 行尾剩正文不算（ADR 例：短提示词「继续」对「❯ 继续干活」不对齐）
+    assert al(["❯ 继续干活"], "继续") == (0, [])
+    # 行为钉（ADR-0028 决定 2 注记）：归一为空的行（纯空白装饰）按空串前缀被消耗、
+    # 计入 consumed 且不推进 pos，不是对齐失败。
+    assert al(["   ", "请实现某个功能", "第二行说明"], PN) == (3, [])
+    # ALIGN_DECOR_MAX 归一字符上限：cap 可跳、cap+1 不可跳（无字母的纯符号装饰）
+    assert al(["❯" * cap + " 请实现某个功能"], one) == (1, ["❯" * cap + " "])
+    assert al(["❯" * (cap + 1) + " 请实现某个功能"], one) == (0, [])
     # 不完整消耗（续行发散）不算对齐成功
     assert al(["❯ 请实现某个功能", "… +1 line"], PN) == (0, [])
-    print("15 align echo: row grain, letter gate, 32 cap, start-before-letter ok")
+    print("15 align echo: row grain, letter gate, cap boundary, start-before-letter ok")
 
 
 def slice16_echo_shapes():
@@ -387,33 +393,25 @@ def slice16_echo_shapes():
 
 
 def slice17_alignment_negatives():
-    """负样本与闸边界（ADR-0028 决定 3/4）：字母引导/行粒度/部分消耗→诚实降级；
-    32/33 边界；行尾装饰 scope 外；两类静默残余钉死行为。"""
+    """负样本（ADR-0028 决定 3/4）：字母引导复述、部分消耗、行尾装饰 scope 外、
+    裸复述/纯装饰引导两类静默残余各钉行为。闸边界（32/33、行粒度、数字开头）的
+    权威样本在 slice15 纯函数切片，这里不再重复断言同一判据。"""
     se = dispatch.strip_echo
-    first, second = PROMPT.splitlines()
+    first = PROMPT.splitlines()[0]
     # 字母引导复述：含字母的“引导”不得跳过 → 不猜，整段＋echo_degraded
     letter_lead = "好的，" + PROMPT + "\n" + NEW
     assert se(letter_lead, PROMPT) == (letter_lead, "echo_degraded")
-    # 行粒度：跳过装饰后行尾还剩正文（比提示词长、不是前缀）→ 降级
-    assert se("❯ 继续干活\n" + NEW, "继续") == ("❯ 继续干活\n" + NEW, "echo_degraded")
     # 完整消耗判据：首行消耗了提示词前缀但续行发散 → 不算干净
     partial = "❯ " + first + "\n… +1 line\n" + NEW
     assert se(partial, PROMPT) == (partial, "echo_degraded")
-    # 闸边界：32 归一字符可跳、33 不可跳
-    ok = "❯" * 32 + " " + PROMPT + "\n" + NEW
-    assert se(ok, PROMPT) == (NEW, None)
-    over = "❯" * 33 + " " + PROMPT + "\n" + NEW
-    assert se(over, PROMPT) == (over, "echo_degraded")
-    # 数字/标点开头提示词：回声干净剥离（起点在首个字母之前）
-    assert se("❯ 1. " + first + "\n" + second + "\n" + NEW, "1. " + PROMPT) == (NEW, None)
     # 行尾装饰 scope 外（ADR-0028 决定 4）：右边框 → 诚实降级
-    tail = "❯ " + first + "│\n" + second + "\n" + NEW
+    tail = "❯ " + first + "│\n" + PROMPT.splitlines()[1] + "\n" + NEW
     assert se(tail, PROMPT) == (tail, "echo_degraded")
     # 静默残余（ADR-0028 决定 3）：裸复述整条提示词、纯装饰引导的复述照旧误切，
     # 无 warning——语料钉死行为，暴露面已严格更窄，不视为回归。
     assert se(PROMPT + "\n" + NEW, PROMPT) == (NEW, None)
     assert se("> " + PROMPT + "\n" + NEW, PROMPT) == (NEW, None)
-    print("17 negatives: letter gate, row grain, partial, 32/33, tail decor, residuals ok")
+    print("17 negatives: letter gate, partial, tail decor, residuals ok")
 
 
 def slice18_cut_layers_and_ledger():
