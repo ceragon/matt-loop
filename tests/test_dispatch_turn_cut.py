@@ -19,6 +19,14 @@
     999 行不标（保守标记、不误伤）。
   7 agy 回声标记「>」（ADR-0027 决定 2 注记，mini 实测）：干净剥离、claude ❯ 不
     回归、echo_degraded 触发条件对 > 形态仍成立；main 级通知不带回声。
+ 15 原文对齐纯函数（ADR-0028 决定 2）：行粒度消耗、字符类硬闸、32 归一字符上限、
+    对齐起点含首字母前位置、数字/标点开头提示词。
+ 16 8 种回声形态语料（ADR-0028 决定 7）：❯／>／›／▌／行号／时间戳／软换行／中英
+    混排一律干净剥离（warning=None）。
+ 17 负样本与闸边界（ADR-0028 决定 3/4）：字母引导复述、行粒度残余、部分消耗、
+    32/33 边界、行尾装饰降级、裸复述/纯装饰引导静默残余各钉行为。
+ 18 断轮两层（ADR-0028 决定 1）与台账两新键：aligned/anchor_fallback/whole、
+    实际跳过的行首装饰原文；result/通知零新键。
 
 T5d（ADR-0021，#99）：完整轮用例迁 FakeHerdr＋harness.run；fold_hits 纯函数直调
 保留原位。R（#104）：共享常量与 world 构造器迁 helpers 单一出处。
@@ -309,6 +317,139 @@ def slice14_agy_echo_prefix():
     print("14 agy '>' echo prefix: clean strip, claude no regression, degraded triggers ok")
 
 
+PN = "请实现某个功能第二行说明"   # PROMPT 去空白归一后的字面（测试侧独立重述）
+
+
+def slice15_align_echo():
+    """原文对齐纯函数（ADR-0028 决定 2）：行粒度消耗＋字符类硬闸＋32 归一字符上限，
+    对齐起点可在首个字母之前（数字/标点开头提示词）。返回 (consumed, skipped)：
+    consumed 是完整消耗整条提示词的整行数，对齐失败为 0。"""
+    al = dispatch.align_echo
+    one = "请实现某个功能"
+    # 符号/等宽符号装饰（Sm/So）逐行跳过；续行同规则，无首行特判
+    assert al(["❯ 请实现某个功能", "第二行说明"], PN) == (2, ["❯ "])
+    assert al(["> 请实现某个功能", "> 第二行说明"], PN) == (2, ["> ", "> "])
+    assert al(["› 请实现某个功能", "第二行说明"], PN) == (2, ["› "])
+    assert al(["▌ 请实现某个功能", "第二行说明"], PN) == (2, ["▌ "])
+    assert al(["12→ 请实现某个功能", "13→ 第二行说明"], PN) == (
+        2, ["12→ ", "13→ "])
+    assert al(["[12:34:56] 请实现某个功能", "[12:34:57] 第二行说明"], PN) == (
+        2, ["[12:34:56] ", "[12:34:57] "])
+    # 单行提示词：完整消耗即 consumed=1
+    assert al(["❯ " + one], one) == (1, ["❯ "])
+    # 对齐起点可在首个字母之前：数字/标点开头提示词不错判死
+    assert al(["❯ 1. 请实现某个功能"], "1.请实现某个功能") == (1, ["❯ "])
+    assert al(["1. 请实现某个功能"], "1.请实现某个功能") == (1, [])
+    # 字符类硬闸：装饰含字母（汉字或英文字母）即止，不跳过
+    assert al(["x请实现某个功能"], one) == (0, [])
+    assert al(["好的，请实现某个功能"], one) == (0, [])
+    # 行粒度不变量：跳过装饰后该行剩余全部归一文本须为提示词前缀
+    assert al(["❯ 请实现某个功能干活"], one) == (0, [])
+    # 32 归一字符上限：32 可跳、33 不可跳（无字母的纯符号装饰）
+    assert al(["❯" * 32 + " 请实现某个功能"], one) == (1, ["❯" * 32 + " "])
+    assert al(["❯" * 33 + " 请实现某个功能"], one) == (0, [])
+    # 不完整消耗（续行发散）不算对齐成功
+    assert al(["❯ 请实现某个功能", "… +1 line"], PN) == (0, [])
+    print("15 align echo: row grain, letter gate, 32 cap, start-before-letter ok")
+
+
+def slice16_echo_shapes():
+    """8 种回声形态语料（ADR-0028 决定 7）：全部干净剥离、warning=None。
+    `›`、`▌` 是未实证推测形态——新机制下只是行首装饰，不需要新分支。"""
+    se = dispatch.strip_echo
+    first, second = PROMPT.splitlines()
+    shapes = {
+        "❯ 符号": "❯ " + PROMPT,
+        "> 符号": "> " + PROMPT,
+        "› 符号": "› " + PROMPT,
+        "▌ 符号": "▌ " + PROMPT,
+        "行号": "1→ %s\n2→ %s" % (first, second),
+        "时间戳": "[12:34:56] %s\n[12:34:57] %s" % (first, second),
+        "中英混排": "❯ Fix the bug 修复这个功能\n第二行说明",
+    }
+    for label, echo in shapes.items():
+        prompt = "Fix the bug 修复这个功能\n第二行说明" if label == "中英混排" else PROMPT
+        assert se(echo + "\n" + NEW, prompt) == (NEW, None), label
+    # 软换行：提示词首行超宽被 TUI 折成两行，逐行归一拼接仍完整消耗
+    long_prompt = "A" * 30 + "\n第二行说明"
+    wrapped = "❯ " + "A" * 26 + "\n" + "A" * 4 + "第二行说明"
+    assert se(wrapped + "\n" + NEW, long_prompt) == (NEW, None), "软换行"
+    # main 级：行号形态走 aligned 层，台账如实记装饰原文；result 零新键
+    screen = OLD + "\n" + "1→ %s\n2→ %s" % (first, second) + "\n" + NEW
+    rc, res, led, files, w = run_round(screen, "tc-shapes-1")
+    assert rc == 0 and res["ok"], res
+    assert res["reply"] == NEW and "complete_reason" not in res, res
+    assert led["turn_cut_layer"] == "aligned", led
+    assert led["turn_cut_skipped"] == ["1→ ", "2→ "], led
+    assert led["turn_cut_line"] == 3, led
+    assert "turn_cut_layer" not in res and "turn_cut_skipped" not in res, "result 零新键"
+    print("16 eight echo shapes: all clean, line-number ledger aligned ok")
+
+
+def slice17_alignment_negatives():
+    """负样本与闸边界（ADR-0028 决定 3/4）：字母引导/行粒度/部分消耗→诚实降级；
+    32/33 边界；行尾装饰 scope 外；两类静默残余钉死行为。"""
+    se = dispatch.strip_echo
+    first, second = PROMPT.splitlines()
+    # 字母引导复述：含字母的“引导”不得跳过 → 不猜，整段＋echo_degraded
+    letter_lead = "好的，" + PROMPT + "\n" + NEW
+    assert se(letter_lead, PROMPT) == (letter_lead, "echo_degraded")
+    # 行粒度：跳过装饰后行尾还剩正文（比提示词长、不是前缀）→ 降级
+    assert se("❯ 继续干活\n" + NEW, "继续") == ("❯ 继续干活\n" + NEW, "echo_degraded")
+    # 完整消耗判据：首行消耗了提示词前缀但续行发散 → 不算干净
+    partial = "❯ " + first + "\n… +1 line\n" + NEW
+    assert se(partial, PROMPT) == (partial, "echo_degraded")
+    # 闸边界：32 归一字符可跳、33 不可跳
+    ok = "❯" * 32 + " " + PROMPT + "\n" + NEW
+    assert se(ok, PROMPT) == (NEW, None)
+    over = "❯" * 33 + " " + PROMPT + "\n" + NEW
+    assert se(over, PROMPT) == (over, "echo_degraded")
+    # 数字/标点开头提示词：回声干净剥离（起点在首个字母之前）
+    assert se("❯ 1. " + first + "\n" + second + "\n" + NEW, "1. " + PROMPT) == (NEW, None)
+    # 行尾装饰 scope 外（ADR-0028 决定 4）：右边框 → 诚实降级
+    tail = "❯ " + first + "│\n" + second + "\n" + NEW
+    assert se(tail, PROMPT) == (tail, "echo_degraded")
+    # 静默残余（ADR-0028 决定 3）：裸复述整条提示词、纯装饰引导的复述照旧误切，
+    # 无 warning——语料钉死行为，暴露面已严格更窄，不视为回归。
+    assert se(PROMPT + "\n" + NEW, PROMPT) == (NEW, None)
+    assert se("> " + PROMPT + "\n" + NEW, PROMPT) == (NEW, None)
+    print("17 negatives: letter gate, row grain, partial, 32/33, tail decor, residuals ok")
+
+
+def slice18_cut_layers_and_ledger():
+    """断轮两层（ADR-0028 决定 1）＋台账两新键（决定 5）：aligned／anchor_fallback／
+    whole 三态、实际跳过装饰原文；echo_found/anchor_found 语义不动。"""
+    ct = dispatch.cut_turn
+    # aligned：最后一个可完整对齐（原文对齐）的锚点行
+    screen = OLD + "\n" + ECHO + "\n" + NEW
+    turn, echo_found, cut_line, layer, skipped = ct(screen, ANCHOR, PROMPT)
+    assert (turn, echo_found, cut_line, layer, skipped) == (
+        ECHO + "\n" + NEW, True, 3, "aligned", ["❯ "])
+    # anchor_fallback：折叠回声对不齐 → 退回含锚点最后一行，装饰原文无能记
+    folded = "旧轮\n❯ " + first_line() + " … +1 line\n" + NEW
+    turn, echo_found, cut_line, layer, skipped = ct(folded, ANCHOR, PROMPT)
+    assert (turn, echo_found, cut_line, layer, skipped) == (
+        "❯ " + first_line() + " … +1 line\n" + NEW, True, 2,
+        "anchor_fallback", [])
+    # whole：锚点全无 → 整段
+    plain = "没有锚点的回复\n第二行"
+    assert ct(plain, ANCHOR, PROMPT) == (plain, False, 1, "whole", [])
+    # main 级三态写台账；result/通知零新键（封闭白名单不破）
+    rc, res, led, files, w = run_round(screen, "tc-layer-aligned")
+    assert led["turn_cut_layer"] == "aligned" and led["turn_cut_skipped"] == ["❯ "], led
+    rc, res, led, files, w = run_round(folded, "tc-layer-fallback")
+    assert led["turn_cut_layer"] == "anchor_fallback" and led["turn_cut_skipped"] == [], led
+    rc, res, led, files, w = run_round(plain, "tc-layer-whole")
+    assert led["turn_cut_layer"] == "whole" and led["turn_cut_skipped"] == [], led
+    assert led["echo_found"] is False and led["anchor_found"] is False, led
+    assert res["complete_reason"] == ["whole_segment"], res
+    print("18 cut layers + ledger keys: aligned/fallback/whole, zero result keys ok")
+
+
+def first_line():
+    return PROMPT.splitlines()[0]
+
+
 def main():
     slice1_echo_cut()
     slice2_echo_priority()
@@ -320,6 +461,10 @@ def main():
     slice12_echo_strip()
     slice13_truncated()
     slice14_agy_echo_prefix()
+    slice15_align_echo()
+    slice16_echo_shapes()
+    slice17_alignment_negatives()
+    slice18_cut_layers_and_ledger()
     print("ALL TURN-CUT TESTS PASSED")
 
 
