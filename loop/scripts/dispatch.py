@@ -80,10 +80,12 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
   - 发送前核对目标身份（--expect-proc，认 foreground.argv[0]/status.app，可选但强烈建议传；
     foreground.name 不可靠——claude 实测为版本号，不作判据，ADR-0009）。
   - 台账记录实际发出内容的 sha256（prompt_sha256 只进台账，不再随 result 交付）。
-  - 完整性判据（ADR-0019/ADR-0027）：折叠判据只查本轮段（与提示词行精确相同的回声行不参与），
-    只认实证形态（行首 … +N lines／行内 ctrl+o to expand）；命中只标记 complete:false，
-    照常投递、照常出 result。回读触及 1000 行上限→complete:false＋truncated（保守标记）。
-    锚点（提示词回声首行前缀）只进台账 echo_found/anchor_found、不阻断。
+  - 完整性判据（ADR-0019/ADR-0027；#149 收为三值）：折叠判据只查本轮段（与提示词行
+    精确相同的回声行不参与），只认实证形态（行首 … +N lines／行内 ctrl+o to expand）；
+    命中只写台账 turn_fold_hits（命中行原文列表）作诊断，不再进 result/complete_reason。
+    `complete:false` 只表示回声层问题（echo_degraded／whole_segment）或回读触及 1000
+    行上限（truncated），照常投递、照常出 result。锚点（提示词回声首行前缀）只进台账
+    echo_found/anchor_found、不阻断。
   - 回复全文（ADR-0027）：断轮段剥掉回声后、从本轮提示词之后到段末的逐字原文；回声未命中→
     整段＋whole_segment，剥离发散→整段＋echo_degraded；不设上限、不截断、不过滤杂物。
   - 工具定位：hc 必需，先 shutil.which，PATH 找不到时自动探常见目录（~/.local/bin、
@@ -489,8 +491,9 @@ def notify_projection(result):
     """通知投影（ADR-0027 决定 4，supersede ADR-0026/0014 的白名单段）。
     成功（ok=True）恒带只 `ok`＋`reply` 两键（结果缺某字段则不带，不补造）；仅异常
     条件（complete is False）另带 `complete:false`＋`complete_reason`——列表形态、
-    可多值并存（fold_markers/echo_degraded/whole_segment/truncated），缺席＝完整且
-    干净。error 通知只 `ok:false`＋`error{kind,message,hints}` 三键，部分状态只进
+    可多值并存（echo_degraded/whole_segment/truncated），缺席＝完整且
+    干净。折叠判据命中只进台账 turn_fold_hits，不进通知（#149）。error 通知只
+    `ok:false`＋`error{kind,message,hints}` 三键，部分状态只进
     台账、发送诊断只归 result。`target` 不再随通知交付（ADR-0025）。投影在 POST 前构造，
     故不含 webhook/webhook_error/webhook_error_detail 等发送后才产生的诊断。"""
     if not result.get("ok"):

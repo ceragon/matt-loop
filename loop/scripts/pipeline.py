@@ -210,7 +210,8 @@ class RunState:
         # 回答全文投递步（ADR-0027 决定 2/3）：断轮段剥回声后的回复全文，与
         # turn_text（含回声的本轮原料）不再逐字相同；异常经 complete_reason 判别。
         self.reply = None
-        self.fold_reasons = []
+        # 折叠判据命中行（#149）：只进台账 turn_fold_hits 作诊断，不进 result/通知。
+        self.fold_hits = []
         self.truncated = False
         # 完整性标记（readback/deliver_reply 填）：成功投影仅异常条件带出。
         self.complete = None
@@ -1483,13 +1484,14 @@ def await_result(state, herdr):
     state.final = wait_for_result(state.deps, herdr, request, state.baseline, deadline)
 
 
-def _complete_reasons(fold_reasons, echo_reason=None, truncated=False):
-    """complete_reason 单一拼装（ADR-0027 决定 3）：次序 fold→echo→truncated。
+def _complete_reasons(echo_reason=None, truncated=False):
+    """complete_reason 单一拼装（ADR-0027 决定 3；#149 收为三值）：次序 echo→truncated。
 
-    列表形态、可多值并存；空列表＝完整且干净。readback 与 deliver_reply 共用，
+    列表形态、可多值并存；空列表＝完整且干净。折叠判据命中（ADR-0019）已退出值域、
+    只进台账 turn_fold_hits（#149），不在本函数。readback 与 deliver_reply 共用，
     保证两个阶段对同一轮给出同一判据次序。
     """
-    reasons = list(fold_reasons)
+    reasons = []
     if echo_reason:
         reasons.append(echo_reason)
     if truncated:
@@ -1500,9 +1502,10 @@ def _complete_reasons(fold_reasons, echo_reason=None, truncated=False):
 def readback(state, herdr, admitted):
     """阶段 11 readback：回读＋断轮＋折叠/截断判据，落盘 raw／turn。
 
-    完整性判据（ADR-0027 决定 3）：折叠命中→fold_markers；回读触及 1000 行上限
-    →truncated（保守标记，宁多标待复核、不静默丢开头）；回声未命中/剥离发散的
-    标记由下一阶段剥回声补齐。锚点命中与否只进台账（result 的 anchor_found 退役）。
+    完整性判据（ADR-0027 决定 3；#149 收为三值）：回读触及 1000 行上限→truncated
+    （保守标记，宁多标待复核、不静默丢开头）；回声未命中/剥离发散的标记由下一阶段
+    剥回声补齐。折叠判据命中（ADR-0019）不再进 complete_reason，只进台账
+    turn_fold_hits 作诊断（#149）。锚点命中与否只进台账（result 的 anchor_found 退役）。
     断轮过程键（ADR-0028 决定 5）：turn_cut_layer（aligned／anchor_fallback／whole）
     与 turn_cut_skipped（干净层实际跳过的行首装饰原文）只进台账，result/通知零新键。
     """
@@ -1513,17 +1516,17 @@ def readback(state, herdr, admitted):
     anchor_found = verbatim_present(admitted.anchor, screen)
     turn_text, echo_found, cut_line, cut_layer, cut_skipped = cut_turn(
         screen, admitted.anchor, admitted.text)
-    fold_reasons = ["fold_markers"] if fold_hits(turn_text, admitted.text) else []
+    fold_hit_lines = fold_hits(turn_text, admitted.text)
     # 触及上限＝返回行数达到请求的 1000 行；保守标 truncated（ADR-0027 决定 3）。
     truncated = len(screen.splitlines()) >= READ_LINES
-    reasons = _complete_reasons(fold_reasons, truncated=truncated)
+    reasons = _complete_reasons(truncated=truncated)
     complete = not reasons
     elapsed = round(deps.monotonic() - state.started, 1)
     admitted.raw_path.write_text(screen, encoding="utf-8", newline="")
     admitted.turn_path.write_text(turn_text, encoding="utf-8", newline="")
     state.turn_text = turn_text
     state.echo_found = echo_found
-    state.fold_reasons = fold_reasons
+    state.fold_hits = fold_hit_lines
     state.truncated = truncated
     state.complete = complete
     state.complete_reason = reasons
@@ -1533,6 +1536,7 @@ def readback(state, herdr, admitted):
         elapsed_s=elapsed, chars=len(screen),
         echo_found=echo_found, turn_cut_line=cut_line, turn_chars=len(turn_text),
         turn_cut_layer=cut_layer, turn_cut_skipped=cut_skipped,
+        turn_fold_hits=fold_hit_lines,
         hc_read={"complete": read.raw.get("complete"), "how": read.raw.get("how"),
                  "why": read.raw.get("why")},
         complete=complete, complete_reason=reasons, anchor_found=anchor_found,
@@ -1546,14 +1550,15 @@ def deliver_reply(state, admitted):
 
     回复全文＝断轮段剥掉回声后、从本轮提示词之后到段末的逐字原文；不设上限、不
     截断、不过滤 TUI 杂物。回声未命中→整段＋whole_segment；剥离发散→整段＋
-    echo_degraded。与 fold_markers/truncated 合并成一条 complete_reason（可多值），
-    complete:false 不阻断投递、不新增 error。run_record 指本轮原料 .turn.md。
+    echo_degraded。与 truncated 合并成一条 complete_reason（可多值）；折叠命中只进
+    台账、不在值域内（#149）。complete:false 不阻断投递、不新增 error。run_record
+    指本轮原料 .turn.md。
     """
     if state.echo_found:
         reply, echo_reason = strip_echo(state.turn_text, admitted.text)
     else:
         reply, echo_reason = state.turn_text, "whole_segment"
-    reasons = _complete_reasons(state.fold_reasons, echo_reason, state.truncated)
+    reasons = _complete_reasons(echo_reason, state.truncated)
     state.reply = reply
     state.complete = not reasons
     state.complete_reason = reasons

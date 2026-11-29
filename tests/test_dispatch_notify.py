@@ -6,8 +6,8 @@
 env / http_open / proxy_resolution / clock 注入，断言只认 rc、stdout JSON、
 result.json / notify.json 落盘产物与 POST 请求体字节。覆盖：
   1 webhook 关闭仍生成通知投影，不 POST。
-  2 纯成功与折叠标记的成功通知字段集（成功恒带只 ok＋reply 两键；仅异常条件
-    另带 complete:false＋complete_reason，字面钉死）。
+  2 纯成功与折叠命中的成功通知字段集（折叠命中只进台账 turn_fold_hits，
+    result/通知仍是两键，不出现 complete/complete_reason；#149）。
   3 reply 逐字来自本轮结果；target/release_id/elapsed_s/complete 不再随成功通知交付。
   4 error 通知只 ok:false＋error{kind,message,hints} 三键；部分状态只归台账。
   5 result 封闭白名单＋发送诊断；webhook/webhook_error/webhook_error_detail 只在 result。
@@ -159,21 +159,17 @@ def main():
     assert o["notify_files"] == ["nf-off-1.notify.json"], o["notify_files"]
     print("1 webhook off: two-key projection still written, no POST ok")
 
-    # 2 纯成功与折叠标记：成功两键；仅异常条件另带 complete:false＋complete_reason
+    # 2 纯成功与折叠命中：折叠不再产 result/通知标记，两态同为两键（#149）
     for tag, screen, want in (
             ("pure", CLEAN_SCREEN, ALWAYS),
-            ("fold", FOLD_SCREEN, ALWAYS | ABNORMAL)):
+            ("fold", FOLD_SCREEN, ALWAYS)):
         o = run_round("nf-11-" + tag, screen=screen)
         assert o["rc"] == 0 and o["res"]["ok"], o["res"]
         notify = json.loads(o["notify_bytes"].decode("utf-8"))
         assert set(notify) == want, (tag, notify)
         assert notify["reply"] == o["res"]["reply"], (tag, notify)
-        if tag == "pure":
-            assert "complete" not in notify and "complete_reason" not in notify, (tag, notify)
-        else:
-            assert notify["complete"] is False, (tag, notify)
-            assert notify["complete_reason"] == ["fold_markers"], (tag, notify)
-    print("2 pure success and fold marker: two keys + conditional complete ok")
+        assert "complete" not in notify and "complete_reason" not in notify, (tag, notify)
+    print("2 pure success and fold hits: two keys, fold only in ledger ok")
 
     # 3 reply 逐字来自本轮结果；寻址/计时/完整性字段不再随成功通知交付
     o = run_round("nf-verbatim-1", screen=CLEAN_SCREEN)

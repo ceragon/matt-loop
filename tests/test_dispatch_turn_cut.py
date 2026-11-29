@@ -6,14 +6,15 @@
 断言只认 rc、stdout JSON、台账、落盘产物（raw/turn/notify）与假世界日志
 （hc_calls 核对 --lines 1000）。ADR-0027 切片②：抽取整线退役，剥回声从 caller 档
 转正为唯一投递路径——reply＝断轮段剥掉回声后的逐字原文，异常经 complete_reason
-（fold_markers/echo_degraded/whole_segment/truncated）判别。
+（echo_degraded/whole_segment/truncated）判别；折叠判据命中只进台账
+turn_fold_hits，不进 result/通知（#149）。
 
 覆盖：
   1 断轮：❯ 回声优先／回复引用锚点不误切／无 ❯ 退化锚点最后出现行／无锚点整段。
-  2 作用域：折叠只对本轮段；命中只标记 complete:false 不阻断投递（ADR-0019）。
+  2 作用域：折叠只对本轮段；命中只写台账 turn_fold_hits，不进 result（#149）。
   3 三产物与结果：raw/turn 两件落盘、台账 run_record 指 .turn.md、.md 不再写；台账
     echo_found/切点/段字符数；reply 逐字为该轮正文。
-  4 折叠判据（ADR-0019）：实证形态两分支、U+2026 码位、回声排除、降级契约全链。
+  4 折叠判据（ADR-0019）：实证形态两分支、U+2026 码位、回声排除、命中只进台账（#149）。
   5 回声剥离（ADR-0027）：归一前缀匹配、软换行续行、降级不猜、main 级干净/降级。
   6 截断（ADR-0027 决定 3）：回读触及 1000 行上限→complete:false＋truncated；
     999 行不标（保守标记、不误伤）。
@@ -85,6 +86,7 @@ def slice1_echo_cut():
     # 干净成功：result 不带 complete/complete_reason（缺席＝干净），台账仍记。
     assert "complete" not in res and "complete_reason" not in res, res
     assert led["complete"] is True and led["complete_reason"] == [], led
+    assert led["turn_fold_hits"] == [], "干净轮台账折叠命中为空列表（#149）"
     assert led["echo_found"] is True and led["anchor_found"] is True, led
     assert led["turn_cut_line"] == 3, led
     assert led["turn_chars"] == len(turn), led
@@ -138,28 +140,33 @@ def slice4_no_anchor_whole():
 
 
 def slice5_fold_scope():
-    """折叠判据作用域（ADR-0019）：只对本轮段；命中只标记 complete:false，投递照常。"""
-    # a 旧轮含折叠、本轮干净 → complete:true
+    """折叠判据作用域（ADR-0019/#149）：只对本轮段；命中只进台账 turn_fold_hits，
+    不进 result/complete_reason，投递照常。"""
+    # a 旧轮含折叠、本轮干净 → 本轮段无命中
     screen = "旧轮\n… +36 lines\n" + ECHO + "\n" + NEW
     rc, res, led, files, w = run_round(screen, "tc-fold-old")
     assert rc == 0 and res["ok"] and "complete" not in res, res
     assert led["complete"] is True, led
+    assert led["turn_fold_hits"] == [], "旧轮折叠被断轮切掉，不计入本轮（#149）"
     assert "… +36 lines" in files[".raw.md"] and "… +36 lines" not in files[".turn.md"]
-    # b 本轮含折叠 → 标记不阻断，reply 照常投递，result/台账带标记
+    # b 本轮含折叠 → 只进台账，result 缺席 complete/complete_reason，reply 照常投递
     screen = ECHO + "\n" + NEW + "\n… +25 lines (~2 KB)"
     rc, res, led, files, w = run_round(screen, "tc-fold-turn")
     assert rc == 0 and res["ok"], res
-    assert res["complete"] is False and res["complete_reason"] == ["fold_markers"], res
-    assert led["complete"] is False and led["complete_reason"] == ["fold_markers"], led
+    assert "complete" not in res and "complete_reason" not in res, res
+    assert led["complete"] is True and led["complete_reason"] == [], led
+    assert led["turn_fold_hits"] == ["… +25 lines (~2 KB)"], led
+    assert "turn_fold_hits" not in res, "折叠命中只进台账，result 零新键"
     assert res["reply"] == NEW + "\n… +25 lines (~2 KB)", res["reply"]
     assert "… +25 lines (~2 KB)" in files[".turn.md"]
-    # c 整段使用（无锚点）＋旧轮折叠 → 诚实标记，不阻断
+    # c 整段使用（无锚点）＋旧轮折叠 → 只有 whole_segment，折叠命中仅台账
     screen = "旧轮\n… +36 lines\n无锚点回复"
     rc, res, led, files, w = run_round(screen, "tc-fold-whole")
     assert rc == 0 and res["ok"] and res["complete"] is False, res
-    assert res["complete_reason"] == ["fold_markers", "whole_segment"], res
+    assert res["complete_reason"] == ["whole_segment"], res
+    assert led["turn_fold_hits"] == ["… +36 lines"], led
     assert led["echo_found"] is False
-    print("5 fold scope: old-turn pass / turn flag / whole-segment honest flag ok")
+    print("5 fold scope: old-turn excluded / turn hits ledger-only / whole+fold -> whole_segment ok")
 
 
 def slice10_fold_criterion():
@@ -192,19 +199,21 @@ def slice10_fold_criterion():
 
 
 def slice11_fold_demotion_contract():
-    """折叠降级契约（ADR-0019/0027）：result/台账/notify 三处齐带标记，投递照常。"""
+    """折叠降级契约（ADR-0019/#149）：命中只写台账 turn_fold_hits，result/通知不出现
+    fold_markers，投递照常。"""
     screen = ECHO + "\n" + NEW + "\n… +36 lines"
     rc, res, led, files, w = run_round(screen, "tc-fold-notify")
     assert rc == 0 and res["ok"], res
-    assert res["complete"] is False and res["complete_reason"] == ["fold_markers"], res
-    assert led["complete"] is False and led["complete_reason"] == ["fold_markers"], led
+    assert "complete" not in res and "complete_reason" not in res, res
+    assert led["complete"] is True and led["complete_reason"] == [], led
+    assert led["turn_fold_hits"] == ["… +36 lines"], led
     assert led["hc_read"]["complete"] is True, "hc 自报 complete 与折叠判据无关"
     assert res["reply"].startswith(NEW), "命中不阻断投递"
     notify = json.loads(files[".notify.json"])
-    assert set(notify) == notify_fields(res), notify
-    assert notify["complete"] is False and notify["complete_reason"] == ["fold_markers"], notify
+    assert set(notify) == notify_fields(res) == {"ok", "reply"}, notify
+    assert "complete" not in notify and "complete_reason" not in notify, notify
     assert notify["reply"] == res["reply"], "通知 reply 逐字取自结果"
-    print("11 fold demotion: result/ledger/notify flags, delivery continues ok")
+    print("11 fold demotion: ledger turn_fold_hits only, result/notify two keys ok")
 
 
 def slice12_echo_strip():
