@@ -91,8 +91,10 @@ def strip_echo(turn_text, prompt_text):
     """回声剥离（ADR-0026 决定 3，ADR-0027 转正为核心投递步）：确定性机械步，不用模型。
 
     脚本手里有发送提示词原文：从断轮切点（回声行）起，把段首逐行去空白归一后与
-    提示词归一文本做前缀匹配，消耗掉回声及其软换行续行（首行先剥 ❯ 前缀与前导
-    空白）；提示词归一文本被**完整消耗**且仍有剩余行时，首个不匹配行即回复首行。
+    提示词归一文本做前缀匹配，消耗掉回声及其软换行续行（首行先剥回声标记与前导
+    空白——标记按 target kind 归一：claude「❯」、agy「>」，只认这两种实证形态，
+    不猜其他；ADR-0027 决定 2 注记）；提示词归一文本被**完整消耗**且仍有剩余行时，
+    首个不匹配行即回复首行。
     返回 (body, warning)：干净剥离 warning=None。
     不猜（echo_degraded）：首行即不匹配、提示词未消耗完（TUI 折叠回声「首行＋…」
     等匹配发散）、或消耗完无剩余行（空回复）——退回含回声行的段全文，交调用方
@@ -106,7 +108,7 @@ def strip_echo(turn_text, prompt_text):
         ln = lines[i]
         if i == 0:
             ln = ln.lstrip()
-            if ln.startswith("❯"):
+            if ln.startswith(("❯", ">")):
                 ln = ln[1:]
         cand = consumed + _strip_ws(ln)
         if cand and prompt_norm.startswith(cand):

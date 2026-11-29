@@ -34,6 +34,10 @@ loop 从传话工具长成了「抽取＋预测＋学习」的复杂形态：三
    `<id>.md` 不再写；`run_record` 指 `.turn.md`；`.raw.md`/`.turn.md` 审计件照旧。
    reply 不设上限、不截断（延续 #139 Q10）。词表「干净回复全文」退役，新立
    「回复全文（Reply）」。
+   > 注记（#141 后续，mini 冒烟实测）：回声首行标记按 target kind 归一——
+   > claude「❯」、agy「>」（agy 把回声渲染成「> 提示词」）。首行 lstrip 后剥掉
+   > 这两种前导标记之一再进前缀匹配；只认实证形态、不猜其他，claude 行为不变。
+   > 修前 agy 每轮误判 echo_degraded、通知带回声且恒标 complete:false。
 3. **异常统一 `complete:false`＋`complete_reason`**（Q2=B、Q3=B）：不设
    `reply_warning`/`turn_text_warning`，异常只有一条可判别通道。值域沿用列表形态、
    可多值并存：
