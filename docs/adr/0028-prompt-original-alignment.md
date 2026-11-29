@@ -63,7 +63,8 @@ ADR-0027 之后 loop 只剩机械步：发送 → 等落定 → 回读 → 断�
    `echo_found`／`anchor_found` 语义不动；**result／通知零新键**（ADR-0027 决定 5
    封闭白名单不破）。下次再换 TUI，台账里直接能看到新装饰长什么样，不用抓屏猜。
 6. **契约零变化**（Q5）：result／通知封闭白名单、`complete_reason` 值域
-   （`fold_markers`／`echo_degraded`／`whole_segment`／`truncated`）都不动。
+   （`echo_degraded`／`whole_segment`／`truncated`；#149 起 `fold_markers` 退出
+   值域、只进台账 `turn_fold_hits`）都不动。
    `.turn.md` 仍逐字落断轮段（含装饰回声行）——对齐只改变切点位置与 reply 投影，
    ADR-0013 逐字语料不变量维持，折叠判据的回声排除残余注记不动。
 7. **验收**（Q5）：构造样本覆盖 **8 种回声形态**（`❯`／`>`／`›`／`▌`／行号／

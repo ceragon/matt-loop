@@ -86,9 +86,10 @@ release id + prompt file + target session (name recommended)
 ```
 
 The success notification carries exactly `ok` + `reply`; only abnormal rounds
-add `complete: false` + `complete_reason` (`fold_markers` / `echo_degraded` /
-`whole_segment` / `truncated`, absent means complete and clean). Error
-notifications carry exactly `ok: false` + `error{kind,message,hints}`.
+add `complete: false` + `complete_reason` (`echo_degraded` / `whole_segment` /
+`truncated`, absent means complete and clean). Fold-criterion hits are a ledger
+diagnostic (`turn_fold_hits`), not a result marker. Error notifications carry
+exactly `ok: false` + `error{kind,message,hints}`.
 
 Safety contract highlights:
 

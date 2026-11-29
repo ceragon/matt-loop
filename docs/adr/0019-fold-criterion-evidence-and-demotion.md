@@ -9,6 +9,11 @@ status: accepted
 > 条件携带；决定 6 的学习结算随学习线退役。「`ok:true` 不蕴含 `complete:true`」
 > 契约不变，`complete_reason` 值域扩 `echo_degraded`/`whole_segment`/`truncated`
 > （见 ADR-0027 决定 3）。
+>
+> 注记（#149）：决定 2 的「命中标记 `complete:false`＋
+> `complete_reason:["fold_markers"]`」已被修订——折叠判据命中退出 result／通知
+> 契约，降为台账诊断键 `turn_fold_hits`（命中行原文列表，未命中为空列表），不再进
+> `complete_reason` 值域。判据本身（决定 1）与缺口声明不变，正文留历史。
 
 ## 背景
 
