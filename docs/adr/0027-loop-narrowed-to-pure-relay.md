@@ -46,13 +46,15 @@ loop 从传话工具长成了「抽取＋预测＋学习」的复杂形态：三
 3. **异常统一 `complete:false`＋`complete_reason`**（Q2=B、Q3=B）：不设
    `reply_warning`/`turn_text_warning`，异常只有一条可判别通道。值域沿用列表形态、
    可多值并存：
-   - ~~`fold_markers`：折叠判据（ADR-0019）照旧；~~（#149 修订：折叠命中退出
-     `complete_reason` 值域，降为台账诊断键 `turn_fold_hits`，不进 result／通知。）
+   - `fold_markers`：折叠判据（ADR-0019）照旧；
    - `echo_degraded`：剥离发散（部分消耗／消耗完无剩余行），reply 退回首行起
      整段（含回声行）；
    - `whole_segment`：回声完全没命中，reply 退回整段回读（可能混旧轮）；
    - `truncated`：回读触及 1000 行上限（ADR-0013），历史开头可能已滚出范围——
      保守标记，宁多标待复核、不静默丢开头。
+   > 注记（#149）：值域中的 `fold_markers` 已退出——折叠判据命中降为台账诊断键
+   > `turn_fold_hits`（命中行原文列表，未命中为空列表），不进 result／通知，值域收为
+   > 三值；判据本身不变。详见 ADR-0019 顶部 #149 注记。
    `complete:false` 不阻断投递、不新增 error（与 ADR-0019 降级哲学同构）。
 4. **通知契约**（supersede ADR-0026 决定 4、ADR-0014 决定 2/3）：
    - 成功恒带只两键：`ok:true`＋`reply`；

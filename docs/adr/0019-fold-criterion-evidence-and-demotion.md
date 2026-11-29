@@ -13,7 +13,9 @@ status: accepted
 > 注记（#149）：决定 2 的「命中标记 `complete:false`＋
 > `complete_reason:["fold_markers"]`」已被修订——折叠判据命中退出 result／通知
 > 契约，降为台账诊断键 `turn_fold_hits`（命中行原文列表，未命中为空列表），不再进
-> `complete_reason` 值域。判据本身（决定 1）与缺口声明不变，正文留历史。
+> `complete_reason` 值域。决定 1 的判据两分支与缺口声明不变；其中「命中原因字符串
+> 沿用 `fold_markers`」一句亦随值域退役，命中行原文改记台账 `turn_fold_hits`。
+> 正文留历史。
 
 ## 背景
 

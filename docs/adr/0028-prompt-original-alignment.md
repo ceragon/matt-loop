@@ -7,6 +7,11 @@ status: accepted
 > 本 ADR 是 #145 设计票两轮拷问（第一轮 Q1–Q7＋第二轮 Q8–Q10 重拍）的决策记录。
 > supersede：0027 决定 2 的「只认实证形态、不猜其他」注记；修订 0013 决定 2 的
 > ❯ 优先描述。正文留历史，定义以根目录 `GLOSSARY.md` 为准。
+>
+> 补记（#149）：决定 6「契约零变化」的 `complete_reason` 值域收为三值——
+> `echo_degraded`／`whole_segment`／`truncated`；`fold_markers` 退出值域、降为台账
+> 诊断键 `turn_fold_hits`（命中行原文列表，未命中为空列表）。result／通知封闭白名单
+> 等其余契约不变。详见 ADR-0027 决定 3 的 #149 注记与 ADR-0019 顶部注记。
 
 ## 背景
 
@@ -63,8 +68,7 @@ ADR-0027 之后 loop 只剩机械步：发送 → 等落定 → 回读 → 断�
    `echo_found`／`anchor_found` 语义不动；**result／通知零新键**（ADR-0027 决定 5
    封闭白名单不破）。下次再换 TUI，台账里直接能看到新装饰长什么样，不用抓屏猜。
 6. **契约零变化**（Q5）：result／通知封闭白名单、`complete_reason` 值域
-   （`echo_degraded`／`whole_segment`／`truncated`；#149 起 `fold_markers` 退出
-   值域、只进台账 `turn_fold_hits`）都不动。
+   （`echo_degraded`／`whole_segment`／`truncated`）都不动。
    `.turn.md` 仍逐字落断轮段（含装饰回声行）——对齐只改变切点位置与 reply 投影，
    ADR-0013 逐字语料不变量维持，折叠判据的回声排除残余注记不动。
 7. **验收**（Q5）：构造样本覆盖 **8 种回声形态**（`❯`／`>`／`›`／`▌`／行号／
