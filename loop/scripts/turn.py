@@ -73,14 +73,15 @@ def _is_letter(ch):
 
 
 def _first_letter_norm_index(norm):
-    """归一文本里首个字母的下标；无字母时返回长度（所有位置都可作起点）。"""
+    """归一文本里首个字母的下标；无字母时返回长度。调用方按 ALIGN_DECOR_MAX 封顶
+    起点范围，字母远在 32 之后时实际只看前 32 个归一字符。"""
     for i, ch in enumerate(norm):
         if _is_letter(ch):
             return i
     return len(norm)
 
 
-def _raw_index_after_norm(line, n):
+def _raw_index_after_skipping_norm_chars(line, n):
     """原文里跳过 n 个归一（非空白）字符、再跳过紧随空白后的下标。
     n=0 不跳（返回 0），供「无装饰」起点用。"""
     if n <= 0:
@@ -117,16 +118,16 @@ def align_echo(lines, prompt_norm):
         norm = _strip_ws(raw)
         first_letter = _first_letter_norm_index(norm)
         chosen = None
-        for p in range(min(first_letter, ALIGN_DECOR_MAX) + 1):
-            raw_idx = _raw_index_after_norm(raw, p)
+        for norm_skip in range(min(first_letter, ALIGN_DECOR_MAX) + 1):
+            raw_idx = _raw_index_after_skipping_norm_chars(raw, norm_skip)
             body = _strip_ws(raw[raw_idx:])
             if rest.startswith(body):
-                chosen = (p, raw_idx, body)
+                chosen = (norm_skip, raw_idx, body)
                 break
         if chosen is None:
             return 0, []
-        p, raw_idx, body = chosen
-        if p:
+        norm_skip, raw_idx, body = chosen
+        if norm_skip:
             skipped.append(raw[:raw_idx])
         pos += len(body)
         consumed += 1
@@ -153,19 +154,22 @@ def cut_turn(text, anchor, prompt_text):
     cut = None
     layer = "whole"
     skipped = []
-    if prompt_norm:
-        for i in range(len(lines) - 1, -1, -1):
-            if not verbatim_present(anchor, lines[i]):
-                continue
-            consumed, aligned_skipped = align_echo(lines[i:], prompt_norm)
-            if consumed:
-                cut, layer, skipped = i, "aligned", aligned_skipped
-                break
-    if cut is None:
-        for i in range(len(lines) - 1, -1, -1):
-            if verbatim_present(anchor, lines[i]):
-                cut, layer = i, "anchor_fallback"
-                break
+    fallback = None
+    # 单趟从末行向前：首个（即最末）含锚点行记为降级候选，继续向前直到首个可完整
+    # 对齐的位置（即最后一个干净切点）。两趟倒扫同一批锚点行是重复，合并为一趟。
+    for i in range(len(lines) - 1, -1, -1):
+        if not verbatim_present(anchor, lines[i]):
+            continue
+        if fallback is None:
+            fallback = i
+        if not prompt_norm:
+            continue
+        consumed, aligned_skipped = align_echo(lines[i:], prompt_norm)
+        if consumed:
+            cut, layer, skipped = i, "aligned", aligned_skipped
+            break
+    if cut is None and fallback is not None:
+        cut, layer = fallback, "anchor_fallback"
     if cut is None:
         return text, False, 1, "whole", []
     return "".join(lines[cut:]), True, cut + 1, layer, skipped
