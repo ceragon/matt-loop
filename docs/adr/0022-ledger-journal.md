@@ -8,6 +8,20 @@ status: accepted
 > 随学习线退役，决定 4 的键表随之收缩（成功/error 键清单由实施切片重述）；
 > `Journal` 本身与其余决定不动。详见 ADR-0027。
 
+> 注记（#141 预检期 facts 补写，ADR-0027 决定 5 配套；**决定改判**）：
+> result 收成封闭白名单（ADR-0027 决定 5）后 facts 不再随 result 交付，台账成为
+> 过程审计的唯一事实源——「台账内容不变」的前提已不成立。决定 2「首版台账快照由
+> `open_ledger` 阶段显式只取 `target_address` 与 `workspace`，其余预检期领养产物只进
+> ctx」改判为：**`open` 那一刻把已进 ctx 的 facts 全量补写进首版台账**（键序稳定，
+> 字典序；缺的键不补造 null），此后 `fact()` 照旧即时镜像。背景事实 2 与 Considered
+> Options「通用缓冲／open 时全量补写」项的否决理由随之失效。补写发生在 `open_ledger`
+> 的首版装配，`Journal` 接口与语义零改动。
+> 不动的部分：open 前仍不做通用缓冲（facts 即缓冲，`phase` 在 open 前仍是编程错误／
+> no-op 守卫）、open 之前整轮零写入、`Journal.open` 是消耗放行 id 的唯一动作——
+> **预检失败仍无台账**（id 不消耗、同 id 重试），预检失败的 `adopt_reason` 细分仍经
+> error.kind＋message 判别；补写覆盖的是成功开账轮次的预检 facts（领养产物与
+> 空间／清理告警）。
+
 > 补记（#113 ④journal 实施前提订正，team-lead 批准；**前提订正**，非新决定）：
 > 决定 2「现行代码里这种调用本不存在」属前提笔误——预检期领养（existing/revive
 > 分流）在台账 `open` 前确实调用 `state.phase("adopting")` / `state.phase("adopt_done")`，
@@ -72,6 +86,8 @@ ADR-0002（脚本做机械）与 ADR-0014（通知投影）不冲突；ADR-0020 
    - `open` 之前的 `fact` 只进 facts、不写盘。
    - 首版台账快照由 `open_ledger` 阶段显式取 `target_address` 与 `workspace`，与现行一致；
      其余预检期领养产物只进 ctx。
+     > 改判（#141，ADR-0027 决定 5 配套）：改为 open 时全量补写已进 ctx 的 facts
+     > （键序稳定），见顶部注记。
    - `Journal.open` 是消耗放行 id 的唯一动作：此前整轮零落盘（对齐「预检失败零写入」），
      `runs` 目录也在 `open` 里建。`open` 只调一次。
 3. **写失败三块各归其位**：

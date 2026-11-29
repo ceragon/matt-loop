@@ -18,8 +18,6 @@
   "display_name": "LoopEng_测试任务",
   "space": "<TMP>/newspace",
   "rebuild": false,
-  "target_address": "t100",
-  "workspace": "adopted",
   "params": {
    "wall_clock": 5.0,
    "check_in": 1.0,
@@ -29,6 +27,7 @@
   },
   "phase": "done",
   "created_at": "<TS>",
+  "target_address": "t100",
   "launched": true,
   "launch_sent": true,
   "launch_send": {
@@ -39,6 +38,7 @@
   "pane_adopted": true,
   "space_landed": "sp2",
   "space_restore": "restored",
+  "workspace": "adopted",
   "launch_done_at": "<TS>",
   "naming_done_at": "<TS>",
   "sent_at": "<TS>",
@@ -104,8 +104,6 @@
     "display_name": "LoopEng_测试任务",
     "space": "<TMP>/newspace",
     "rebuild": false,
-    "target_address": null,
-    "workspace": null,
     "params": {
      "wall_clock": 5.0,
      "check_in": 1.0,
@@ -121,8 +119,8 @@
    "command": "hc label",
    "phase": "launch_labeling",
    "changes": {
-    "target_address": "t100",
     "phase": "launch_labeling",
+    "target_address": "t100",
     "launched": true
    }
   },
@@ -230,8 +228,8 @@
    "command": "hc get",
    "phase": "launch_waiting_agent",
    "changes": {
-    "workspace": "adopted",
-    "phase": "launch_waiting_agent"
+    "phase": "launch_waiting_agent",
+    "workspace": "adopted"
    }
   },
   {

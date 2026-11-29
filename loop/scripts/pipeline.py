@@ -21,8 +21,9 @@ pipeline → {herdr, turn, errors}。
     complete/complete_reason。过程细节（facts、轮次标量、路径）只进台账。
     纯函数式投影，留在 RunState。
 
-台账未开时不做通用缓冲（ADR-0022 决定 2 订正）：facts 本身就是预检期缓冲；
-首版台账只取 target_address 与 workspace 两个键。`run` 永不外抛 DispatchError：
+台账未开时不做通用缓冲（ADR-0022 决定 2，#141 改判）：facts 本身就是预检期缓冲；
+open 那一刻把已进 ctx 的 facts 全量补写进首版台账（键序稳定），此后 fact() 照旧
+即时镜像。`run` 永不外抛 DispatchError：
 顶层统一捕获取 `DispatchError` 转 error Outcome 并写台账 error 终态；非预期异常
 照旧冒泡；中途本地 IO 的 OSError 顶层兜底映射 io_failed（ADR-0024）随迁不改。
 """
@@ -1363,7 +1364,7 @@ def open_ledger(state, admitted):
     if hashlib.sha256(recheck).hexdigest() != admitted.sha:
         raise DispatchError("prompt_changed", "提示词文件在预检期间被改动，不发送", [])
     # Journal.open 是消耗放行 id 的唯一动作：runs 目录在 open 里建、首版落盘。
-    state.journal.open({
+    initial = {
         "release_id": request.release_id,
         "task_name": state.task_name,
         "target": request.target,
@@ -1377,9 +1378,15 @@ def open_ledger(state, admitted):
         "display_name": request.display_name,
         "space": request.space,
         "rebuild": request.rebuild,
-        "target_address": state.facts.get("target_address"),
-        # 预检领养（既有/复活路径）在写台账前，无 phase 可记；结果随台账留痕。
-        "workspace": state.facts.get("workspace"),
+    }
+    # 预检期 facts 全量补写（ADR-0022 决定 2 改判，ADR-0027 决定 5 配套）：预检领养
+    # （既有/复活路径）在写台账前，无 phase 可记；open 时已进 ctx 的 facts
+    # （target_address/workspace/pane_adopted/space_* 与各告警）全量写进首版台账，
+    # 键序稳定（字典序）；同名键（space 请求回显）同值覆盖、位置不变。缺的键不补造
+    # null，此后 fact() 照旧即时镜像。
+    for key in sorted(state.facts):
+        initial[key] = state.facts[key]
+    initial.update({
         "params": {
             "wall_clock": request.timing.wall_clock,
             "check_in": request.timing.check_in,
@@ -1390,6 +1397,7 @@ def open_ledger(state, admitted):
         "phase": "sending",
         "created_at": now_iso(),
     })
+    state.journal.open(initial)
 
 
 # 重建 kill 占位者。

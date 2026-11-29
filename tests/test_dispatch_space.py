@@ -178,7 +178,9 @@ def main():
     assert _entry_spaces(w, "t50") == ["sp2"], "keep 应落进选中的目标空间"
     assert _shown(w) == "sp1", "选中还原"
     assert led["space"] == "proj" and led["workspace"] == "adopted", res
-    # 既有路径预检领养 facts 不进台账：select/落地/还原已由上面假世界复核钉死。
+    # 预检领养 facts 开账时全量补写进台账（ADR-0022 决定 2 改判）；result 仍不交付。
+    assert led["pane_adopted"] is True and led["space_selected"] == "sp2", res
+    assert led["space_landed"] == "sp2" and led["space_restore"] == "restored", res
     assert "space_selected" not in res and "space_landed" not in res and "space_restore" not in res, res
     assert w.sends == [("t50", PROMPT, True)], w.sends
     print("2 unique name: select->keep->restore, pane in target space ok")
@@ -191,6 +193,7 @@ def main():
     assert rc == 0 and res["ok"], res
     assert json.loads(w.app_calls[2][2]) == {"id": "sp2"}
     assert _shown(w) == "sp1" and "space_selected" not in res and "space_restore" not in res, res
+    assert led["space_selected"] == "sp2" and led["space_restore"] == "restored", res
     # id 不存在 → space_not_found
     w = FakeHerdr()
     _existing(w)
@@ -212,6 +215,7 @@ def main():
     assert json.loads(w.app_calls[2][2]) == {"id": "sp2"}
     assert _entry_spaces(w, "t50") == ["sp2"], res
     assert "space_selected" not in res and "space_landed" not in res, res
+    assert led["space_selected"] == "sp2" and led["space_landed"] == "sp2", res
     print("4 path unique folder match: reuse, no space.new ok")
 
     # 5 路径零匹配：space.new{name:目录名,folder,focus:false}＋select→keep→还原＋赠送清理
@@ -235,6 +239,10 @@ def main():
     assert _rms(w) == [gifted], _rms(w)
     assert _shown(w) == "sp1" and "space_restore" not in res, res
     assert _entry_spaces(w, "t50") == [sp_new_id], "pane 落进新建目标空间"
+    # 预检建空间/落地/还原全量补写进台账（ADR-0022 决定 2 改判）。
+    assert led["space_created"] is True and led["pane_adopted"] is True, res
+    assert led["space_selected"] == sp_new_id and led["space_landed"] == sp_new_id, res
+    assert led["space_restore"] == "restored", res
     print("5 path zero match: space.new(dirname)+select->keep->restore+gift cleanup ok")
 
     # 6 路径多匹配 space_ambiguous：零 select/keep、id 不消耗
@@ -280,6 +288,8 @@ def main():
                          ("do", "terminal.keep"), ("ls", None)], _kinds(w)
     assert "space_restore" not in res and "space_selected" not in res, res
     assert _shown(w) == "sp2"
+    assert led["space_restore"] == "not_needed" and led["space_selected"] == "sp2", res
+    assert led["pane_adopted"] is True, res
     print("9 target==shown: no select, no restore (not_needed) ok")
 
     # 10 还原失败降级：restore_error/restore_noop → space_restore_warning 不丢放行
@@ -291,10 +301,12 @@ def main():
         rc, res, led, td = run_round(w, "space-restore-%s" % mode, expect_proc="claude",
                                      space="proj")
         assert rc == 0 and res["ok"], (mode, res)
-        # 还原失败：焦点滞留目标空间 sp2（_shown 复核）；告警 facts 不进台账（预检）。
+        # 还原失败：焦点滞留目标空间 sp2（_shown 复核）；告警 facts 开账时补写进台账。
         assert _shown(w) == "sp2", (mode, res)
         assert "space_restore" not in res and "space_restore_warning" not in res, (mode, res)
         assert led["workspace"] == "adopted", "pane 落地仍是硬闸，还原失败不丢放行"
+        assert led["space_restore"] == "failed", (mode, led)
+        assert led["space_restore_warning"]["reason"] == reason, (mode, led)
         assert w.sends == [("t50", PROMPT, True)], mode
     print("10 restore failure degrades to warning, release not lost ok")
 
@@ -311,6 +323,7 @@ def main():
     assert not any(c[0] == "do" and c[1] == "space.select"
                    and json.loads(c[2]) == {"id": "sp1"} for c in w.app_calls), "不发还原 select"
     assert led["workspace"] == "adopted" and w.sends == [("t50", PROMPT, True)]
+    assert led["space_restore"] == "user_switched" and "space_restore_warning" not in led, res
     print("11 user took over: skip restore, adopt succeeds ok")
 
     # 12 pane 已在：adopt 提前返回，不 select、不挪 pane，result 回显 space
@@ -321,6 +334,8 @@ def main():
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None)], "pane 已在只读探测"
     assert led["space"] == "proj" and "space_selected" not in res and "space_restore" not in res
+    # pane 已在提前返回：没发生的步骤不补造键（补写只取已进 ctx 的 facts）。
+    assert "space_selected" not in led and "space_restore" not in led, led
     assert _shown(w) == "sp1", "选中不动"
     assert w.sends == [("t50", PROMPT, True)]
     print("12 pane present: early return, no select, request echoed ok")
@@ -341,6 +356,8 @@ def main():
     assert "space_created" not in res and "pane_adopted" not in res, res
     assert _rms(w) == [w.gifts[0][2]]
     assert "space_restore" not in res, "零空间建后 shown 即目标，不 select 不还原"
+    assert led["space_created"] is True and led["pane_adopted"] is True, res
+    assert led["space_restore"] == "not_needed", res
     w = FakeHerdr()
     _existing(w)
     rc, res, led, td = run_round(w, "space-zero-name", expect_proc="claude", space="proj")
@@ -395,10 +412,13 @@ def main():
     w.pane_lands_elsewhere()
     rc, res, led, td = run_round(w, "space-drift-1", expect_proc="claude", space="proj")
     assert rc == 0 and res["ok"], res
-    # pane 落进用户空间 sp1（≠目标 sp2）＝drift，经假世界复核；告警 facts 不进台账（预检）。
+    # pane 落进用户空间 sp1（≠目标 sp2）＝drift，经假世界复核；告警 facts 开账时补写进台账。
     assert _entry_spaces(w, "t50") == ["sp1"], res
     assert "space_landed" not in res and "space_target_warning" not in res, res
     assert "space_restore" not in res and led["workspace"] == "adopted", res
+    assert led["space_landed"] == "sp1" and led["space_restore"] == "user_switched", res
+    assert led["space_target_warning"]["reason"] == "landed_elsewhere", res
+    assert led["space_target_warning"]["actual"] == "sp1", res
     assert w.sends == [("t50", PROMPT, True)], "pane 已落地，恒可见满足，不丢放行"
     print("16 landing recheck: pane landed elsewhere -> warning, release kept ok")
 
@@ -414,6 +434,8 @@ def main():
     assert "space_selected" not in res and "space_restore" not in res, res
     assert _shown(w) == "sp1", "复活补领养后还原选中"
     assert "sp2" in _entry_spaces(w, "t50"), "复活补领养也落进目标空间"
+    assert led["space_selected"] == "sp2" and led["space_landed"] == "sp2", res
+    assert led["space_restore"] == "restored" and led["pane_adopted"] is True, res
     assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
     print("17 revive path --space: re-adopt targets space before launch ok")
 

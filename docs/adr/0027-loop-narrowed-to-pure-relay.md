@@ -64,6 +64,10 @@ loop 从传话工具长成了「抽取＋预测＋学习」的复杂形态：三
    交付层发送诊断（`webhook`/`webhook_error`/`webhook_error_detail`/
    `notify_record_error`）由 `emit_result` 追加进 result，不在封闭投影内、也不进
    通知。台账（重复放行闸）原样不动，`echo_found` 等过程键仍在台账。
+   > 补记（#141 预检期 facts 补写）：「台账原样不动」仅指重复放行闸与写入时序；
+   > 台账内容契约配套改判——open 那一刻把预检期已进 ctx 的 facts 全量补写进首版
+   > 台账（键序稳定），预检领养产物与空间／清理告警必须在台账可查（ADR-0022
+   > 决定 2 改判，见其顶部注记）。预检失败仍零写入、id 不消耗，不变。
 6. **退役清单**：env `LOOP_API_BASE/KEY/MODEL/MAX_TOKENS`、
    `LOOP_EXTRACT_BACKEND`、`LOOP_LEARNING`、`LOOP_LEARNING_DIR`；flag
    `--extract-timeout`、`--pi-model`；受理里的「抽取后端配置」静态闸；error kind

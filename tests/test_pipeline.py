@@ -8,11 +8,14 @@
   1 成功一轮 → Outcome.returncode=0、payload.ok=True、reply 在载荷、两个交付路径指向本轮产物；
   2 受理前早期 error（静态闸 bad_args）→ 两个交付路径均为 None（不建通知记录）；
   3 run 永不外抛 DispatchError，统一转 error Outcome 并写台账 error 终态；
-  4 非预期异常（RuntimeError）照旧冒泡，不被宽容成 error Outcome。
+  4 非预期异常（RuntimeError）照旧冒泡，不被宽容成 error Outcome；
+  5 open_ledger 预检期 facts 全量补写（ADR-0022 决定 2 改判）：键序稳定、缺键不补造、
+    open 后 fact 照旧即时镜像。
 
 ADR-0027 切片②：抽取整线退役，Deps 不再有 extract 注入面；reply 由剥回声核心路径产出。
 """
 import dataclasses
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -113,6 +116,45 @@ def main():
         except RuntimeError as e:
             assert str(e) == "probe boom", e
     print("4 unexpected exception bubbles OK")
+
+    # 5 open_ledger 预检期 facts 全量补写（ADR-0022 决定 2 改判，ADR-0027 决定 5 配套）：
+    #   open 那一刻已进 ctx 的 facts 全量进首版台账，键序稳定（字典序，与写入次序无关）；
+    #   缺的键不补造 null；此后 fact() 照旧即时镜像。
+    with tempfile.TemporaryDirectory() as td:
+        req = make_request(td, "pipe-backfill-1")
+        state = pipeline.RunState(req, make_deps(world()))
+        state.task_name = "pipe-backfill"
+        # 预检期（台账未开）facts 以非字典序进 ctx；open 前零写入。
+        for k, v in (("workspace", "adopted"),
+                     ("space_target_warning", {"reason": "landed_elsewhere"}),
+                     ("target_address", "t50"), ("pane_adopted", True),
+                     ("space_selected", "sp2"), ("space_landed", "sp1"),
+                     ("space_restore", "restored")):
+            state.fact(k, v)
+        assert not state.ledger_path.exists(), "open 前整轮零写入"
+        pf = Path(req.prompt_file)
+        first = PROMPT.splitlines()[0]
+        admitted = pipeline.Admitted(
+            text=PROMPT, first_line=first, anchor=first[:24],
+            sha=hashlib.sha256(pf.read_bytes()).hexdigest(), prompt_path=pf,
+            raw_path=Path(td) / ".loop/runs/pipe-backfill-1.raw.md",
+            turn_path=Path(td) / ".loop/runs/pipe-backfill-1.turn.md")
+        pipeline.open_ledger(state, admitted)
+        led = json.loads(state.ledger_path.read_text(encoding="utf-8"))
+        keys = list(led)
+        backfilled = ["pane_adopted", "space_landed", "space_restore", "space_selected",
+                      "space_target_warning", "target_address", "workspace"]
+        assert all(led[k] == state.facts[k] for k in backfilled), led
+        pos = [keys.index(k) for k in backfilled]
+        assert pos == sorted(pos), "补写键序稳定（字典序），与 facts 写入次序无关"
+        assert keys.index("rebuild") < pos[0] and pos[-1] < keys.index("params"), \
+            "补写段落在请求回显之后、params 之前"
+        assert "adopt_reason" not in led, "缺的键不补造 null"
+        # open 后 fact() 照旧即时镜像。
+        state.fact("launched", True)
+        led2 = json.loads(state.ledger_path.read_text(encoding="utf-8"))
+        assert led2["launched"] is True, led2
+    print("5 open_ledger backfills precheck facts, stable key order, no null pins OK")
 
     print("all pipeline tests passed")
 

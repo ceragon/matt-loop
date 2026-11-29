@@ -110,13 +110,17 @@ def main():
     # 2 既有路径 pane 缺：预检补领养成功（keep＋复核），主任务照发
     w = FakeHerdr()
     _existing(w)
-    _main_space(w)
+    sp = _main_space(w)
     rc, res, led, td = run_round(w, "adopt-fix-1", expect_proc="claude")
     assert rc == 0 and res["ok"], res
     assert [c[0] for c in w.app_calls] == ["status", "ls", "do", "ls"], w.app_calls
     assert w.app_calls[2][1] == "terminal.keep"
     assert json.loads(w.app_calls[2][2]) == {"terminal": "t50"}
     assert led["workspace"] == "adopted"
+    # 预检补领养 facts 开账时全量补写进台账（ADR-0022 决定 2 改判）。
+    assert led["pane_adopted"] is True and led["target_address"] == "t50", res
+    assert led["space_selected"] == sp and led["space_landed"] == sp, res
+    assert led["space_restore"] == "not_needed", res
     assert w.sends == [("t50", PROMPT, True)], w.sends
     print("2 existing path pane missing: precheck re-adopt (keep+recheck), main sent ok")
 
@@ -177,6 +181,7 @@ def main():
                                        expect_proc="claude", td=td)
         assert rc2 == 0 and res2["ok"], (setup, res2)
         assert led2["workspace"] == "adopted"
+        assert led2["pane_adopted"] is True, (setup, led2)   # 预检补领养产物补写进台账
         assert w.sends[-1] == (new_addr, PROMPT, True), w.sends
     print("5 create-path adopt failures: terminal kept, id consumed, new-id retry repairs ok")
 
@@ -286,7 +291,7 @@ def main():
     w2 = FakeHerdr()
     w2.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
                     labels={"loop": "1", "loop-agent": "claude"})
-    w2.add_space(name="main")
+    sp2 = w2.add_space(name="main")
     w2.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w2, "adopt-revive-fix", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude")
@@ -295,6 +300,8 @@ def main():
     assert [c[0] for c in w2.app_calls] == ["status", "ls", "do", "ls", "ls", "do", "ls"], w2.app_calls
     assert w2.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w2.sends
     assert led["workspace"] == "adopted"
+    assert led["pane_adopted"] is True and led["space_selected"] == sp2, res
+    assert led["space_landed"] == sp2 and led["space_restore"] == "not_needed", res
     print("9 revive pane gate: app closed stops round (id unconsumed), missing pane repaired ok")
 
     print("ALL ADOPT TESTS PASSED")
