@@ -34,7 +34,7 @@ from helpers import PROMPT as _PROMPT
 
 SNAPSHOTS = Path(__file__).resolve().parent / "snapshots"
 
-# now_iso()/learning.now_iso() 的秒精度 UTC ISO；只洗时间值，不动字段名。
+# now_iso() 的秒精度 UTC ISO；只洗时间值，不动字段名。
 _TS_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
 
@@ -134,7 +134,7 @@ class SnapshotWorld:
 
 def _phase_sequence(trace, final_ledger):
     """命令收口处观察到的 phase 转移（去连续重复）＋终态 phase。
-    read/extracting 等不邻近命令的阶段不在此列——它们由台账终态与 Journal
+    read/reply_stripped 等不邻近命令的阶段不在此列——它们由台账终态与 Journal
     单测覆盖；这里钉的是「先记账后发送」可观察到的次序。"""
     seq = []
     for entry in trace:

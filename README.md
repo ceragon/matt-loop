@@ -22,22 +22,13 @@ degraded round without Herdr.
    this is a human step: ask the user to open herdr-app, log in, and **keep the
    window open** (named sessions must stay visible in the workspace; this is a
    hard invariant, not a preference).
-3. **Determine the extraction tier** (decided once at admission, recorded as
-   `extract_backend` in every result):
-   - `LOOP_EXTRACT_BACKEND` explicitly set (`api` | `pi` | `caller`) → that tier
-     wins, always.
-   - Unset, but **any of `LOOP_API_BASE` / `LOOP_API_KEY` / `LOOP_API_MODEL`
-     set** → api intent: all three must be configured, or the round fails
-     loudly with `api_not_configured` (half-configured typos do not silently
-     fall through; `LOOP_API_MAX_TOKENS` alone does not count as api intent).
-   - All three unset → `pi` found on PATH (or common tool dirs) → pi tier.
-   - Nothing configured and no pi → **caller tier, the zero-config floor**: the
-     round still runs end to end; extraction is skipped and the notification
-     inlines the turn body (`turn_text`) for *you* to read and interpret.
-4. **Act per tier**: api → verify the three env vars; pi → verify `pi` runs;
-   caller → nothing to configure, but read the caller branch of the delivery
-   contract in `loop/SKILL.md` before interpreting results (empty selection
-   fields mean "not yet identified", not "no content").
+3. **No extraction configuration** (ADR-0027: zero-config is the only path).
+   The script makes no model call and no network call except the optional
+   webhook. There is nothing to set: no `LOOP_API_*`, no
+   `LOOP_EXTRACT_BACKEND`, no `LOOP_LEARNING*`, and no `--extract-timeout` /
+   `--pi-model` flags. The delivered `reply` is the verbatim reply text; judging
+   what it means is the caller's job (read the reply contract in
+   `loop/SKILL.md`).
 
 The full flag contract, result schema, and error kinds live in `loop/SKILL.md`
 and `loop/REFERENCE.md` — not repeated here.
@@ -70,12 +61,14 @@ caller agent (any LLM agent that can run shell commands) uses it to:
 1. send an explicitly released prompt into a running executor-agent terminal
    session (managed by herdr's `hc` CLI),
 2. wait for the turn to settle,
-3. trim and extract the reply into structured JSON — three tiers
-   (api → pi → caller): direct OpenAI-compatible API, `pi` as an explicit
-   fallback, or caller self-extraction when neither is configured,
+3. read back the recent history, cut the current turn, and strip the echoed
+   prompt to produce the **verbatim reply** (the script filters nothing and
+   calls no model; figuring out what the reply means is the caller's job),
 4. optionally POST a notification projection (`notify.json`, byte-identical to the
-   request body) to a webhook so the caller can be woken up. The full `result.json`
-   stays the audit/review source of truth; callers read the narrow projection first.
+   request body) to a webhook so the caller can be woken up. `result.json` is a
+   closed whitelist (delivery facts plus webhook diagnostics); the ledger is the
+   process audit/review source of truth (paths derive from the release id).
+   Callers read the notification projection first.
 
 The script does **mechanics only**. Every workflow decision lives in the
 caller's prompts; the main program only controls the loop. No wrappers, no
@@ -88,9 +81,14 @@ release id + prompt file + target session (name recommended)
   → prechecks (get-or-create triage, identity, visibility, idle state, session discipline)
   → optional presteps: --launch (create/revive) / --reset / --target-model
   → send prompt (never forced)
-  → wait for settle → capture screen → extract (or caller-tier inline) → result JSON
+  → wait for settle → read back → cut turn → strip echo → result JSON
   → ledger entry + optional webhook notification
 ```
+
+The success notification carries exactly `ok` + `reply`; only abnormal rounds
+add `complete: false` + `complete_reason` (`fold_markers` / `echo_degraded` /
+`whole_segment` / `truncated`, absent means complete and clean). Error
+notifications carry exactly `ok: false` + `error{kind,message,hints}`.
 
 Safety contract highlights:
 
@@ -109,7 +107,7 @@ Safety contract highlights:
 ## Repository layout
 
 ```
-loop/            the skill: SKILL.md, REFERENCE.md, prompts/, scripts/
+loop/            the skill: SKILL.md, REFERENCE.md, scripts/
 docs/adr/        architecture decision records (in Chinese)
 docs/agents/     issue-tracker and triage conventions for agents
 GLOSSARY.md      domain vocabulary (in Chinese)
@@ -119,9 +117,9 @@ GLOSSARY.md      domain vocabulary (in Chinese)
 
 Requirements: Python 3.10+, `herdr` (`hc`) managing the executor terminal,
 `herdr-app` (the desktop window, kept open — visibility is a hard invariant),
-and an executor agent (e.g. `claude`, `pi`, `codex`). An OpenAI-compatible
-extraction endpoint is **recommended, not required**: with nothing configured
-the loop falls back to the caller tier and still completes a round.
+and an executor agent (e.g. `claude`, `pi`, `codex`). **Zero configuration is
+the only path**: the script makes no model call and needs no API endpoint,
+extraction backend, or learning settings.
 
 1. Copy `loop/webhook.env.example`, fill in your own values, and keep it
    **outside the repo** (`chmod 600`). Never commit real credentials.
@@ -138,6 +136,10 @@ the loop falls back to the caller tier and still completes a round.
 
 The full flag contract, result schema, and error kinds are documented in
 `loop/SKILL.md` and `loop/REFERENCE.md` (in Chinese).
+
+Retired learning data (ADR-0027) is left untouched by the code; delete the
+whole directory any time with
+`rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/matt-loop/learning/"`.
 
 ## Privacy boundaries (public repo)
 

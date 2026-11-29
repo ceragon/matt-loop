@@ -2,9 +2,10 @@
 """pipeline.py — 一轮管线：`run(request, deps) → Outcome`（P2，ADR-0020）。
 
 从分发脚本整体搬入的一体编排：静态闸与分流、台账、前置与主任务发送、等待、
-回读与抽取。`dispatch.py` 只剩 CLI adapter（parse_args、main、Deps 默认适配器、
-交付与 webhook、抽取后端）；本模块不 import 分发脚本，外部世界经鸭子类型的
-`Deps` 注入。依赖方向：dispatch → pipeline → {herdr, turn, learning, errors}。
+回读、断轮、剥回声与投递（ADR-0027：纯传话工具，全程不调模型）。`dispatch.py`
+只剩 CLI adapter（parse_args、main、Deps 默认适配器、交付与 webhook）；本模块不
+import 分发脚本，外部世界经鸭子类型的 `Deps` 注入。依赖方向：dispatch →
+pipeline → {herdr, turn, errors}。
 
 `RunState` 收口三套并行状态（局部标量、facts/ctx、台账），对管线只暴露三个
 薄包装方法（ADR-0020 决定 12）；台账文件本身由兄弟模块 `Journal` 独占
@@ -14,12 +15,15 @@
     台账未开（预检期）时不写——预检期领养沿用基线 `ledger=None` 语义。
   - fact(key, value, *, ledger=True)：写 facts（即 ctx）；ledger=True 时立即镜像进
     台账并原子落盘（ADR-0022 决定 5：基线约 5 处延后落盘改为立即落盘，只改中间态）。
-  - project(ok)：把 facts 与轮次标量投影成交付载荷（成功 19 键 / error 21 键；
-    caller 档成功另带 turn_text＋条件 turn_text_warning，ADR-0026）；
-    纯函数式投影，留在 RunState（不进 Journal）。
+  - project(ok)：把本轮交付投影成封闭白名单载荷（ADR-0027 决定 5 改判）：成功只
+    ok/reply/release_id，异常条件加 complete/complete_reason；error 只
+    ok:false/release_id/error{kind,message,hints}，已知完整性标记时加
+    complete/complete_reason。过程细节（facts、轮次标量、路径）只进台账。
+    纯函数式投影，留在 RunState。
 
-台账未开时不做通用缓冲（ADR-0022 决定 2 订正）：facts 本身就是预检期缓冲；
-首版台账只取 target_address 与 workspace 两个键。`run` 永不外抛 DispatchError：
+台账未开时不做通用缓冲（ADR-0022 决定 2，#141 改判）：facts 本身就是预检期缓冲；
+open 那一刻把已进 ctx 的 facts 全量补写进首版台账（键序稳定），此后 fact() 照旧
+即时镜像。`run` 永不外抛 DispatchError：
 顶层统一捕获取 `DispatchError` 转 error Outcome 并写台账 error 终态；非预期异常
 照旧冒泡；中途本地 IO 的 OSError 顶层兜底映射 io_failed（ADR-0024）随迁不改。
 """
@@ -34,14 +38,13 @@ from pathlib import Path
 
 # 与分发脚本同目录；直跑/经 importlib 加载时都能导入兄弟模块。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import learning  # noqa: E402
 from errors import DispatchError  # noqa: E402
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402
 from journal import Journal  # noqa: E402
 from turn import (  # noqa: E402
-    closest_fragment, cut_turn, find_session_start_trigger, fold_hits,
+    cut_turn, find_session_start_trigger, fold_hits,
     generate_short_task_name, normalize_paste, strip_echo, utf16_units,
-    verbatim_present, verify_extraction, verify_reply,
+    verbatim_present,
 )
 
 # 保留地址规则：t 号是保留地址、不能作会话名。
@@ -130,7 +133,7 @@ def has_internal_newline(text):
 
 @dataclass(frozen=True)
 class Timing:
-    """七个时间旋钮（ADR-0020 决定 1）；argparse 默认值在 main 薄壳里。"""
+    """六个时间旋钮（ADR-0020 决定 1，ADR-0027 删 --extract-timeout）；argparse 默认值在 main 薄壳里。"""
 
     wall_clock: float
     check_in: float
@@ -138,14 +141,13 @@ class Timing:
     settle_checks: int
     adopt_timeout: float
     adopt_poll: float
-    extract_timeout: float
 
 
 @dataclass(frozen=True)
 class Request:
-    """一轮的请求：20 个 flag 的类型化值（ADR-0020 决定 1）；argparse 不进管线。
+    """一轮的请求：19 个 flag 的类型化值（ADR-0020 决定 1，ADR-0027 删 --pi-model）；argparse 不进管线。
 
-    `reset`/`target_model`/`space` 等字段语义同 CLI flag；七个时间旋钮收在 Timing。
+    `reset`/`target_model`/`space` 等字段语义同 CLI flag；时间旋钮收在 Timing。
     """
 
     target: str
@@ -160,7 +162,6 @@ class Request:
     rebuild: bool
     expect_proc: str | None
     loop_dir: str
-    pi_model: str | None
     timing: Timing
 
 
@@ -174,32 +175,8 @@ class Outcome:
     notify_path: Path | None
 
 
-@dataclass(frozen=True)
-class Extraction:
-    """抽取结果（ADR-0020 决定 13）：五字段＋干净回复全文＋next_skill 格式标记。
-
-    取代 `args.learning_injection`/`args.learning_next_skill_invalid` 暗渡；
-    `fields` 是既有结果载荷里的 needs_user/questions/conclusion/blocked/next_skill。
-    """
-
-    fields: dict
-    reply: str
-    next_skill_invalid: bool
-
-
 # ---------------------------------------------------------------- RunState
 
-# 结果载荷里的 ctx 键段：一张有序表 21 键（ADR-0022 决定 4）。
-# `launch_sent` 与 `adopt_reason` 仅 error 带出；成功投影过滤它们后是 19 键，
-# 且键序恰为 error 键序的子序列——输出键序与现状逐字一致（快照逐字比对）。
-_ERROR_ONLY_FACT_KEYS = frozenset({"launch_sent", "adopt_reason"})
-_FACT_KEYS = (
-    "target_address", "launched", "launch_sent", "rebuilt", "rebuilt_old_target",
-    "workspace", "adopt_reason", "space_created", "pane_adopted",
-    "gift_cleanup_warning", "reset_skipped", "display_name", "display_name_warning",
-    "space", "space_selected", "space_landed", "space_target_warning",
-    "space_restore", "space_restore_warning", "next_skill_feedback", "learning_warning",
-)
 # 台账缺键哨兵：`complete=False` 是合法值，判据是「键存在」而非真值（ADR-0022 决定 4）。
 _MISSING = object()
 
@@ -214,20 +191,14 @@ class RunState:
     def __init__(self, request, deps):
         self.request = request
         self.deps = deps
-        self.facts = {}          # ctx：本轮部分状态（成功与 error 都带适用字段）
+        self.facts = {}          # ctx：本轮部分状态（镜像进台账；不再投影进 result）
         self.ledger_path = Path(request.loop_dir) / "runs" / f"{request.release_id}.json"
         # 墙钟经 Deps 注入（ADR-0022 决定 7）；只有 Journal.fail 自盖 failed_at。
         self.journal = Journal(self.ledger_path, now=deps.now)
         self.result_path = None
         self.notify_path = None
-        self.original_target = request.target
         self.task_name = None
-        self.backend = None
         self.started = None
-        self.reset_sent = False
-        self.model_sent = False
-        # ⑤ 学习会话（ADR-0023）：admit 里构造一次；关闭时是 Disabled 空对象。
-        self.learning = None
         self.error = None        # 顶层捕获的 DispatchError，供 project(False) 取
         # 阶段间传递（ADR-0020 决定 5）：分流结果、落定会话、主任务 turn 基线、回读文本。
         self.route = None
@@ -236,24 +207,14 @@ class RunState:
         self.baseline = None
         self.turn_text = None
         self.echo_found = None
-        # caller 档内联正文（ADR-0026 决定 3）：turn_text 是断轮段（含回声），
-        # inline_text 是剥离回声后的回复正文（或降级整段），两者不再逐字相同。
-        self.inline_text = None
-        self.inline_warning = None
-        # 成功载荷里的轮次标量（run 在 finish 前填）
-        self.final_turn = None
-        self.final_status = None
+        # 回答全文投递步（ADR-0027 决定 2/3）：断轮段剥回声后的回复全文，与
+        # turn_text（含回声的本轮原料）不再逐字相同；异常经 complete_reason 判别。
+        self.reply = None
+        self.fold_reasons = []
+        self.truncated = False
+        # 完整性标记（readback/deliver_reply 填）：成功投影仅异常条件带出。
         self.complete = None
         self.complete_reason = None
-        self.anchor_found = None
-        self.elapsed = None
-        self.chars = None
-        self.record_path = None
-        self.raw_path = None
-        self.turn_path = None
-        self.prompt_sha = None
-        self.rewritten = None
-        self.ext_fields = {}
 
     @property
     def ledger_opened(self):
@@ -282,82 +243,35 @@ class RunState:
             self.journal.fact(key, value)
 
     def project(self, ok):
-        """把 facts 与轮次标量投影成交付载荷（成功/error 两份固定头部）。
+        """封闭白名单投影（ADR-0027 决定 5 改判）：成功/error 两份固定头部。
 
-        键序与现状逐字一致（快照逐字比对）；error 额外经 Journal.get 读台账的
-        run_record/complete/complete_reason（缺键哨兵区分 `complete=False`）。
+        过程细节（facts、轮次标量、记录路径、前置部分状态）只进台账，路径可由
+        release_id 推导；交付层诊断（webhook 等）由 emit_result 追加，不在投影内。
+        error 的完整性标记经 Journal.get 读台账（缺键哨兵区分 `complete=False`）。
         """
         return self._success_payload() if ok else self._error_payload()
 
     def _success_payload(self):
-        request = self.request
         payload = {
             "ok": True,
-            "phase": "done",
-            "release_id": request.release_id,
-            "task_name": self.task_name,
-            "target": self.original_target,
-            "reset": request.reset,
-            "turn": self.final_turn,
-            "status": self.final_status,
-            "complete": self.complete,
-            "complete_reason": self.complete_reason,
-            "anchor_found": self.anchor_found,
-            "elapsed_s": self.elapsed,
-            "chars": self.chars,
-            "run_record": str(self.record_path),
-            "raw_record": str(self.raw_path),
-            "turn_record": str(self.turn_path),
-            "prompt_sha256": self.prompt_sha,
-            "rewritten": self.rewritten,
-            "extract_backend": self.backend,
-            **self.ext_fields,
+            "reply": self.reply,
+            "release_id": self.request.release_id,
         }
-        # caller 档（ADR-0026 决定 2/3）：选段空值＝尚未识别；turn_text 内联正文
-        # 先是 result 字段才进通知（投影不变量）；warning 仅异常时携带。
-        if self.backend == "caller":
-            payload["turn_text"] = self.inline_text
-            if self.inline_warning:
-                payload["turn_text_warning"] = self.inline_warning
-        # target_model 仅传了才出现：语义是「本轮请求切换到的名字」，非「已验证生效」。
-        if request.target_model:
-            payload["target_model"] = request.target_model
-        for k in _FACT_KEYS:
-            if k in _ERROR_ONLY_FACT_KEYS:
-                continue
-            if k in self.facts:
-                payload[k] = self.facts[k]
+        # 仅异常条件带 complete/complete_reason（缺席＝完整且干净），与通知投影同判据。
+        if self.complete is False:
+            payload["complete"] = False
+            payload["complete_reason"] = self.complete_reason
         return payload
 
     def _error_payload(self):
         e = self.error
-        request = self.request
         out = {
             "ok": False,
-            "release_id": request.release_id,
-            "target": self.original_target,
+            "release_id": self.request.release_id,
             "error": {"kind": e.kind, "message": e.message, "hints": e.hints},
         }
-        if self.task_name is not None:
-            out["task_name"] = self.task_name
-        if self.backend is not None:
-            out["extract_backend"] = self.backend
-        if request.reset != "none":
-            out["reset"] = request.reset
-            out["error"]["reset_sent"] = self.reset_sent
-        if request.target_model:
-            out["target_model"] = request.target_model
-            out["error"]["model_sent"] = self.model_sent
-        for k in _FACT_KEYS:
-            if k in self.facts:
-                out[k] = self.facts[k]
-        if self.started is not None:
-            out["error"]["elapsed_s"] = round(self.deps.monotonic() - self.started, 1)
-        run_record = self.journal.get("run_record")
-        if run_record:
-            out["error"]["run_record"] = run_record
-        # 完整性标记（ADR-0019）：回读后发生的错误（如抽取失败）不丢折叠标记。
-        # 判据是「键存在」：complete=False 是合法值（哨兵区分缺键）。
+        # 完整性标记（ADR-0019）：回读后发生的错误（如投递阶段的本地 IO 失败）不丢折叠标记。
+        # 判据是「键存在」：complete=False 是合法值（哨兵区分缺键）；未知则不带。
         complete = self.journal.get("complete", _MISSING)
         if complete is not _MISSING:
             out["complete"] = complete
@@ -369,13 +283,9 @@ class RunState:
 
 
 def check_structure_and_tools(deps):
-    script_dir = Path(__file__).resolve().parent
-    extract_md = script_dir.parent / "prompts" / "extract.md"
-    if not extract_md.is_file():
-        raise DispatchError("missing_structure", f"找不到 {extract_md}", [])
-    # 静态闸只查任何后端都必需的 hc（ADR-0020 决定 3/5 的文案与次序不变）。
-    # pi 由 locate 阶段按 backend=pi 时才定位（ADR-0005 决定 7）；uv 只在解释器
-    # <3.10 的自举路径里用，那里探不到自带 python_too_old——都不再每轮要求（#130）。
+    # 静态闸只查任何轮次都必需的 hc（ADR-0020 决定 3/5 的文案与次序不变）。
+    # ADR-0027：抽取整线退役，不再检查 prompts/extract.md；pi/uv 只在历史自举路径里
+    # 出现，均不再每轮要求（#130）。
     if not deps.locate("hc"):
         raise DispatchError("missing_tool", "找不到 hc",
                             ["确认 PATH；脚本也会探 ~/.local/bin、homebrew、nvm node bin"])
@@ -532,7 +442,7 @@ def prestep_specs(request, route):
 
 
 def parse_space(space, spaces):
-    """--space 三态解析（ADR-0011，#70 归一）：唯一匹配实现，领养与学习共用。
+    """--space 三态解析（ADR-0011，#70 归一）：唯一匹配实现，领养路径使用。
 
     三态：/ 或 ~ 开头→路径（expanduser＋normpath 归一后按 space.folder 匹配：
     唯一→复用 id；零个→给出 new_space 提案 {name:目录名, folder:路径, focus:False}，
@@ -1257,7 +1167,7 @@ def io_failed_error(e, ledger_opened):
 
 @dataclass(frozen=True)
 class Admitted:
-    """admit 阶段产出：本轮提示词文本、首个非空行、锚点、sha 与三个落盘路径。"""
+    """admit 阶段产出：本轮提示词文本、首个非空行、锚点、sha 与两个落盘路径。"""
 
     text: str
     first_line: str
@@ -1266,14 +1176,13 @@ class Admitted:
     prompt_path: Path
     raw_path: Path
     turn_path: Path
-    record_path: Path
 
 
 def admit(state):
     """阶段 1 admit：全部静态闸，次序即契约（ADR-0020 决定 3）。
 
     `--launch`/`--cwd` 成对 → 显示名机械校验 → `--space` 机械校验 →
-    结构与工具 → 抽取后端预检 → 放行 id → 任务名 → 提示词读取 → 锚点/sha →
+    结构与工具 → 放行 id → 任务名 → 提示词读取 → 锚点/sha →
     路径构造 → duplicate_release → split_required。首个命中即停。
     """
     request = state.request
@@ -1303,14 +1212,6 @@ def admit(state):
                                 f"--space 路径不是已存在目录：{request.space}",
                                 ["传已存在的目录路径，或改传空间名/id"], returncode=2)
     check_structure_and_tools(deps)
-    # 抽取后端定档（ADR-0005，ADR-0026 三档规则链）：受理时判一次并写进 result/
-    # 台账。显式 env 恒赢（空/纯空白视同未设）；未设但 BASE/KEY/MODEL 任一已设＝api 意图，配置不齐立刻报
-    # api_not_configured（不跑完一轮才发现）；三个全未设探 pi、探不到落 caller。
-    # pi 备选才需要 find_tool(pi)，api/caller 路径不依赖 node/pi。后端实现留在
-    # dispatch（CLI adapter），这里经 Deps 鸭子类型读环境与定位。
-    state.backend = deps.resolve_extract_backend()
-    if state.backend == "api":
-        deps.api_config()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", request.release_id):
         raise DispatchError("bad_release_id", "放行 id 只允许字母数字与 ._-，且不以符号开头", [])
     state.task_name = generate_short_task_name(request.release_id)
@@ -1330,10 +1231,10 @@ def admit(state):
     sha = hashlib.sha256(raw).hexdigest()
 
     runs = Path(request.loop_dir) / "runs"
-    # raw_path = 回读原料；turn_path = 本轮原料；record_path = 抽取器裁剪后的干净全文。
+    # raw_path = 回读原料；turn_path = 本轮原料（reply 的剥离输入，run_record 指它）。
+    # ADR-0027：<id>.md 不再写。
     raw_path = runs / f"{request.release_id}.raw.md"
     turn_path = runs / f"{request.release_id}.turn.md"
-    record_path = runs / f"{request.release_id}.md"
     state.ledger_path = runs / f"{request.release_id}.json"
     state.result_path = runs / f"{request.release_id}.result.json"
     state.notify_path = runs / f"{request.release_id}.notify.json"
@@ -1364,13 +1265,9 @@ def admit(state):
                 ["改提示词文件为单行命令（只带短参数）后用同一放行 id 重试（零发送、id 不消耗）",
                  "长正文请用户重新放行、新 id 下一轮发；纪律与证据见 SKILL.md「会话起始 skill」（ADR-0017）"],
                 returncode=2)
-    # ⑤ 学习会话在 admit 里构造一次（ADR-0020 决定 13 / ADR-0023 决定 3）：
-    # env/now/fact 三条注入缝；关闭时 learning.open 返回 Disabled，调用点不写 if on。
-    state.learning = learning.open(env=deps.env, now=deps.now, fact=state.fact,
-                                   target=request.target, release_id=request.release_id)
     return Admitted(text=text, first_line=nonempty[0], anchor=anchor, sha=sha,
                     prompt_path=prompt_path, raw_path=raw_path,
-                    turn_path=turn_path, record_path=record_path)
+                    turn_path=turn_path)
 
 
 # locate 阶段：非 NotFound 的 session 失败原样穿透（ADR-0020 决定 11 的第一处显式 PASS）。
@@ -1380,21 +1277,15 @@ _LOCATE_RULES = (
 
 
 def _require_tools(state, herdr):
-    """hc（及 pi 备选后端时的 pi）查找；missing_tool 先后与文案逐字不变。
+    """hc 查找；missing_tool 文案不变（ADR-0027：pi/uv 分支随抽取线退役）。
 
     网关 `require_hc` 的文案与基线不同；外部契约优先，这里保持基线的
     message/hints（kind 仍是 missing_tool，不经 HerdrFailure 层级）。
     """
-    deps = state.deps
     try:
         herdr.require_hc()
     except DispatchError:
         raise DispatchError("missing_tool", "PATH 与常见目录里都找不到 hc", [])
-    deps.pi_bin = deps.locate("pi") if state.backend == "pi" else None
-    if state.backend == "pi" and not deps.pi_bin:
-        raise DispatchError("missing_tool", "PATH 与常见目录里都找不到 pi",
-                            ["某些机器非交互 shell 的 PATH 里没有 node；"
-                             "脚本已探 ~/.local/bin、homebrew、nvm node bin 仍未果"])
 
 
 def locate(state, herdr):
@@ -1473,7 +1364,7 @@ def open_ledger(state, admitted):
     if hashlib.sha256(recheck).hexdigest() != admitted.sha:
         raise DispatchError("prompt_changed", "提示词文件在预检期间被改动，不发送", [])
     # Journal.open 是消耗放行 id 的唯一动作：runs 目录在 open 里建、首版落盘。
-    state.journal.open({
+    initial = {
         "release_id": request.release_id,
         "task_name": state.task_name,
         "target": request.target,
@@ -1487,21 +1378,26 @@ def open_ledger(state, admitted):
         "display_name": request.display_name,
         "space": request.space,
         "rebuild": request.rebuild,
-        "target_address": state.facts.get("target_address"),
-        # 预检领养（既有/复活路径）在写台账前，无 phase 可记；结果随台账留痕。
-        "workspace": state.facts.get("workspace"),
+    }
+    # 预检期 facts 全量补写（ADR-0022 决定 2 改判，ADR-0027 决定 5 配套）：预检领养
+    # （既有/复活路径）在写台账前，无 phase 可记；open 时已进 ctx 的 facts
+    # （target_address/workspace/pane_adopted/space_* 与各告警）全量写进首版台账，
+    # 键序稳定（字典序）；同名键（space 请求回显）同值覆盖、位置不变。缺的键不补造
+    # null，此后 fact() 照旧即时镜像。
+    for key in sorted(state.facts):
+        initial[key] = state.facts[key]
+    initial.update({
         "params": {
             "wall_clock": request.timing.wall_clock,
             "check_in": request.timing.check_in,
             "settle_seconds": request.timing.settle_seconds,
             "settle_checks": request.timing.settle_checks,
             "lines": READ_LINES,
-            "extract_timeout": request.timing.extract_timeout,
-            "extract_backend": state.backend,
         },
         "phase": "sending",
         "created_at": now_iso(),
     })
+    state.journal.open(initial)
 
 
 # 重建 kill 占位者。
@@ -1545,30 +1441,8 @@ def name_tab(state, herdr):
                            request.display_name)
 
 
-def learning_prepare(state, herdr):
-    """阶段 8 learning_prepare（ADR-0023 决定 5）：回调把 --space 只读解析成 space id。
-
-    回调先 `require_app()`（缺失照旧是主流程的 missing_tool，不吞）、再**新读一次**
-    layout（HerdrFailure → None；领养刚建空间后旧 layout 里没有新 id，必须新读）、
-    跑 `plan_space` 仅 reuse(id) 取 id，绝不建空间。`Disabled.begin` 不调回调，
-    所以关闭时零 ls、零 require_app。`begin` 拿 None 时写 space_id_missing（文案原样）。
-    """
-    request = state.request
-
-    def resolve_space():
-        herdr.require_app()
-        try:
-            layout = herdr.layout()
-        except HerdrFailure:
-            return None
-        plan = plan_space(request.space, layout)
-        return plan.space_id if plan.kind == "reuse" else None
-
-    state.learning.begin(resolve_space)
-
-
 def send_prestep(state, herdr):
-    """阶段 9 send_prestep（ADR-0020 决定 6）：重置 → 切模型（0 到 2 次发送）。"""
+    """阶段 8 send_prestep（ADR-0020 决定 6）：重置 → 切模型（0 到 2 次发送）。"""
     request = state.request
     deps = state.deps
     plan = prestep_specs(request, state.route)
@@ -1579,7 +1453,6 @@ def send_prestep(state, herdr):
         if spec.kind == "reset":
             state.phase("reset_sending")
             pre_send, pre_resent = do_send(state, herdr, request, spec.command)
-            state.reset_sent = True
             state.phase("reset_waiting", reset_send=pre_send, reset_resent=pre_resent)
             wait_for_reset(deps, herdr, request,
                            deps.monotonic() + request.timing.wall_clock)
@@ -1587,7 +1460,6 @@ def send_prestep(state, herdr):
         else:
             state.phase("model_sending")
             pre_send, pre_resent = do_send(state, herdr, request, spec.command)
-            state.model_sent = True
             state.phase("model_waiting", model_send=pre_send, model_resent=pre_resent)
             wait_for_reset(deps, herdr, request,
                            deps.monotonic() + request.timing.wall_clock)
@@ -1595,7 +1467,7 @@ def send_prestep(state, herdr):
 
 
 def send_main(state, herdr, admitted):
-    """阶段 10 send_main：墙钟从主任务发送成功起计，不重置。"""
+    """阶段 9 send_main：墙钟从主任务发送成功起计，不重置。"""
     deps = state.deps
     request = state.request
     state.started = deps.monotonic()
@@ -1604,39 +1476,54 @@ def send_main(state, herdr, admitted):
     state.phase("sent_waiting", sent_at=now_iso(), send=send, resent=resent)
 
 
-def learning_settle(state, admitted):
-    """阶段 11 learning_settle（ADR-0012）：主任务发送成功后结算上一轮预测。"""
-    state.learning.settle(admitted.first_line)
-
-
 def await_result(state, herdr):
-    """阶段 12 await_result：hc wait 事件循环加落定复核。"""
+    """阶段 10 await_result：hc wait 事件循环加落定复核。"""
     request = state.request
     deadline = state.started + request.timing.wall_clock
     state.final = wait_for_result(state.deps, herdr, request, state.baseline, deadline)
 
 
+def _complete_reasons(fold_reasons, echo_reason=None, truncated=False):
+    """complete_reason 单一拼装（ADR-0027 决定 3）：次序 fold→echo→truncated。
+
+    列表形态、可多值并存；空列表＝完整且干净。readback 与 deliver_reply 共用，
+    保证两个阶段对同一轮给出同一判据次序。
+    """
+    reasons = list(fold_reasons)
+    if echo_reason:
+        reasons.append(echo_reason)
+    if truncated:
+        reasons.append("truncated")
+    return reasons
+
+
 def readback(state, herdr, admitted):
-    """阶段 13 readback：回读＋断轮＋完整性检查，落盘 raw／turn。"""
+    """阶段 11 readback：回读＋断轮＋折叠/截断判据，落盘 raw／turn。
+
+    完整性判据（ADR-0027 决定 3）：折叠命中→fold_markers；回读触及 1000 行上限
+    →truncated（保守标记，宁多标待复核、不静默丢开头）；回声未命中/剥离发散的
+    标记由下一阶段剥回声补齐。锚点命中与否只进台账（result 的 anchor_found 退役）。
+    """
     request = state.request
     deps = state.deps
     read = herdr.readback(request.target, READ_LINES)
     screen = read.text
-    # 锚点只作信息、不阻断（ADR-0013）。
     anchor_found = verbatim_present(admitted.anchor, screen)
     turn_text, echo_found, cut_line = cut_turn(screen, admitted.anchor)
-    reasons = ["fold_markers"] if fold_hits(turn_text, admitted.text) else []
+    fold_reasons = ["fold_markers"] if fold_hits(turn_text, admitted.text) else []
+    # 触及上限＝返回行数达到请求的 1000 行；保守标 truncated（ADR-0027 决定 3）。
+    truncated = len(screen.splitlines()) >= READ_LINES
+    reasons = _complete_reasons(fold_reasons, truncated=truncated)
     complete = not reasons
     elapsed = round(deps.monotonic() - state.started, 1)
     admitted.raw_path.write_text(screen, encoding="utf-8", newline="")
     admitted.turn_path.write_text(turn_text, encoding="utf-8", newline="")
     state.turn_text = turn_text
     state.echo_found = echo_found
+    state.fold_reasons = fold_reasons
+    state.truncated = truncated
     state.complete = complete
     state.complete_reason = reasons
-    state.anchor_found = anchor_found
-    state.elapsed = elapsed
-    state.chars = len(screen)
     state.phase(
         "read", read_at=now_iso(),
         turn=state.final.turn, status=state.final.status_state,
@@ -1645,78 +1532,34 @@ def readback(state, herdr, admitted):
         hc_read={"complete": read.raw.get("complete"), "how": read.raw.get("how"),
                  "why": read.raw.get("why")},
         complete=complete, complete_reason=reasons, anchor_found=anchor_found,
-        run_record=str(admitted.raw_path), raw_record=str(admitted.raw_path),
+        run_record=str(admitted.turn_path), raw_record=str(admitted.raw_path),
         turn_record=str(admitted.turn_path),
     )
 
 
-def caller_inline(state, admitted):
-    """阶段 14 caller 档（ADR-0026 决定 2/3）：跳过抽取与逐字校验，内联本轮正文。
+def deliver_reply(state, admitted):
+    """阶段 12 deliver_reply：剥回声＋投递（ADR-0027 决定 2/3，原 extract_verify）。
 
-    机械步（发送/等待/回读/断轮/落盘）已照旧跑完；这里不写干净全文 .md，
-    run_record 指本轮原料 .turn.md（尚无干净全文，不假装有）。选段空值＝尚未
-    识别，rewritten:{}＝未校验（靠档位消歧）。学习不产案例、不注入 few-shot
-    （inject/record 都不调）；机械反馈结算已在 learning_settle 照常完成。
-    turn_text＝执行者回复首行起的正文：回声未命中→整段内联＋whole_segment
-    （绝不交白卷）；命中→strip_echo 机械剥离，剥离不精确→整段＋echo_degraded。
+    回复全文＝断轮段剥掉回声后、从本轮提示词之后到段末的逐字原文；不设上限、不
+    截断、不过滤 TUI 杂物。回声未命中→整段＋whole_segment；剥离发散→整段＋
+    echo_degraded。与 fold_markers/truncated 合并成一条 complete_reason（可多值），
+    complete:false 不阻断投递、不新增 error。run_record 指本轮原料 .turn.md。
     """
-    if not state.echo_found:
-        body, warning = state.turn_text, "whole_segment"
+    if state.echo_found:
+        reply, echo_reason = strip_echo(state.turn_text, admitted.text)
     else:
-        body, warning = strip_echo(state.turn_text, admitted.text)
-    state.inline_text = body
-    state.inline_warning = warning
-    state.ext_fields = {"needs_user": False, "questions": [], "conclusion": "",
-                        "blocked": "", "next_skill": ""}
-    state.rewritten = {}
-    state.record_path = admitted.turn_path
-    state.fact("rewritten", {})
-    state.fact("run_record", str(admitted.turn_path))
-    fields = {"turn_text_chars": len(body)}
-    if warning:
-        fields["turn_text_warning"] = warning
-    state.phase("caller_inlined", **fields)
+        reply, echo_reason = state.turn_text, "whole_segment"
+    reasons = _complete_reasons(state.fold_reasons, echo_reason, state.truncated)
+    state.reply = reply
+    state.complete = not reasons
+    state.complete_reason = reasons
+    state.phase("reply_stripped", reply_chars=len(reply),
+                complete=state.complete, complete_reason=reasons,
+                run_record=str(admitted.turn_path))
 
 
-def extract_verify(state, admitted):
-    """阶段 14 extract_verify：裁剪＋抽取＋逐字校验；⑤ 在此注入并记录预测。
-    caller 档（ADR-0026）走 caller_inline：跳过抽取与逐字校验。"""
-    if state.backend == "caller":
-        caller_inline(state, admitted)
-        return
-    request = state.request
-    deps = state.deps
-    state.phase("extracting")
-    # ⑤ 注入文本与元数据由会话持有（ADR-0023 决定 1/6）；关闭时 inject() 返回 ""。
-    extraction = deps.extract(request, admitted.turn_path, state.learning.inject())
-    reply = extraction.reply
-    fields = extraction.fields
-    # 逐字校验语料＝本轮原料（ADR-0013）：旧轮文本不参与通过判定。
-    rewritten = verify_extraction(fields, state.turn_text, admitted.turn_path,
-                                  admitted.raw_path, state.backend)
-    bad_reply_lines = verify_reply(reply, state.turn_text)
-    if bad_reply_lines:
-        rewritten["reply"] = closest_fragment(bad_reply_lines[0], state.turn_text)
-    admitted.record_path.write_text(reply, encoding="utf-8", newline="")
-    state.fact("rewritten", rewritten)
-    state.fact("run_record", str(admitted.record_path))
-    state.fact("reply_chars", len(reply))
-    state.fact("reply_bad_lines", len(bad_reply_lines))
-    # 创建待观察预测（ADR-0012）：每轮成功抽取都创建（含空预测）；
-    # 模拟型关闭时 record 是空操作（ADR-0023 决定 4/6）。
-    state.learning.record(extraction, state.complete)
-    state.rewritten = rewritten
-    state.ext_fields = fields
-    state.record_path = admitted.record_path
-
-
-def finish(state, admitted):
-    """阶段 15 finish：投影出 Outcome。"""
-    state.final_turn = state.final.turn
-    state.final_status = state.final.status_state
-    state.raw_path = admitted.raw_path
-    state.turn_path = admitted.turn_path
-    state.prompt_sha = admitted.sha
+def finish(state):
+    """阶段 13 finish：记 done 终态并投影出 Outcome（过程细节已由 readback 进台账）。"""
     state.phase("done", done_at=now_iso())
     return Outcome(0, state.project(True), state.result_path, state.notify_path)
 
@@ -1744,7 +1587,7 @@ def _error_outcome(state, e):
 
 
 def _run(state):
-    """一轮的直线编排；15 个具名阶段次序一步不动（ADR-0020 决定 5）。
+    """一轮的直线编排；13 个具名阶段次序一步不动（ADR-0020 决定 5）。
 
     分流只发生一次（locate 的 Route），此后五路共用同一条直线。
     """
@@ -1756,11 +1599,9 @@ def _run(state):
     open_ledger(state, admitted)
     bring_up(state, herdr)
     name_tab(state, herdr)
-    learning_prepare(state, herdr)
     send_prestep(state, herdr)
     send_main(state, herdr, admitted)
-    learning_settle(state, admitted)
     await_result(state, herdr)
     readback(state, herdr, admitted)
-    extract_verify(state, admitted)
-    return finish(state, admitted)
+    deliver_reply(state, admitted)
+    return finish(state)

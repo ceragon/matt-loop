@@ -1,9 +1,9 @@
 {
  "scenario": "create_success",
  "rc": 0,
- "stdout": "{\"ok\": true, \"phase\": \"done\", \"release_id\": \"snap-create-1\", \"task_name\": \"loop-9cfeaf69\", \"target\": \"claude-matt-loop\", \"reset\": \"none\", \"turn\": 1, \"status\": \"idle\", \"complete\": true, \"complete_reason\": [], \"anchor_found\": true, \"elapsed_s\": 0.0, \"chars\": 15, \"run_record\": \"<TMP>/.loop/runs/snap-create-1.md\", \"raw_record\": \"<TMP>/.loop/runs/snap-create-1.raw.md\", \"turn_record\": \"<TMP>/.loop/runs/snap-create-1.turn.md\", \"prompt_sha256\": \"9986955dd4e1357b17df184714fab7e93be2b544e45c349cdea1dd6383cde4bf\", \"rewritten\": {}, \"extract_backend\": \"pi\", \"needs_user\": false, \"questions\": [], \"conclusion\": \"\", \"blocked\": \"\", \"next_skill\": \"\", \"target_address\": \"t100\", \"launched\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"display_name\": \"LoopEng_测试任务\", \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": true, \"phase\": \"done\", \"release_id\": \"snap-create-1\", \"task_name\": \"loop-9cfeaf69\", \"target\": \"claude-matt-loop\", \"reset\": \"none\", \"turn\": 1, \"status\": \"idle\", \"complete\": true, \"complete_reason\": [], \"anchor_found\": true, \"elapsed_s\": 0.0, \"chars\": 15, \"run_record\": \"<TMP>/.loop/runs/snap-create-1.md\", \"raw_record\": \"<TMP>/.loop/runs/snap-create-1.raw.md\", \"turn_record\": \"<TMP>/.loop/runs/snap-create-1.turn.md\", \"prompt_sha256\": \"9986955dd4e1357b17df184714fab7e93be2b544e45c349cdea1dd6383cde4bf\", \"rewritten\": {}, \"extract_backend\": \"pi\", \"needs_user\": false, \"questions\": [], \"conclusion\": \"\", \"blocked\": \"\", \"next_skill\": \"\", \"target_address\": \"t100\", \"launched\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"display_name\": \"LoopEng_测试任务\", \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
- "notify_file": "{\"ok\": true, \"release_id\": \"snap-create-1\", \"target\": \"claude-matt-loop\", \"needs_user\": false, \"elapsed_s\": 0.0, \"complete\": true, \"extract_backend\": \"pi\"}",
+ "stdout": "{\"ok\": true, \"reply\": \"已完成该功能。\", \"release_id\": \"snap-create-1\", \"webhook\": \"off\"}\n",
+ "result_file": "{\"ok\": true, \"reply\": \"已完成该功能。\", \"release_id\": \"snap-create-1\", \"webhook\": \"off\"}\n",
+ "notify_file": "{\"ok\": true, \"reply\": \"已完成该功能。\"}",
  "ledger_final": {
   "release_id": "snap-create-1",
   "task_name": "loop-9cfeaf69",
@@ -18,19 +18,16 @@
   "display_name": "LoopEng_测试任务",
   "space": "main",
   "rebuild": false,
-  "target_address": "t100",
-  "workspace": "adopted",
   "params": {
    "wall_clock": 5.0,
    "check_in": 1.0,
    "settle_seconds": 0.01,
    "settle_checks": 2,
-   "lines": 1000,
-   "extract_timeout": 1200.0,
-   "extract_backend": "pi"
+   "lines": 1000
   },
   "phase": "done",
   "created_at": "<TS>",
+  "target_address": "t100",
   "launched": true,
   "launch_sent": true,
   "launch_send": {
@@ -40,6 +37,7 @@
   "space_restore": "not_needed",
   "pane_adopted": true,
   "space_landed": "sp1",
+  "workspace": "adopted",
   "launch_done_at": "<TS>",
   "naming_done_at": "<TS>",
   "sent_at": "<TS>",
@@ -51,10 +49,10 @@
   "turn": 1,
   "status": "idle",
   "elapsed_s": 0.0,
-  "chars": 15,
+  "chars": 23,
   "echo_found": true,
   "turn_cut_line": 1,
-  "turn_chars": 15,
+  "turn_chars": 23,
   "hc_read": {
    "complete": true,
    "how": "screen",
@@ -63,12 +61,10 @@
   "complete": true,
   "complete_reason": [],
   "anchor_found": true,
-  "run_record": "<TMP>/.loop/runs/snap-create-1.md",
+  "run_record": "<TMP>/.loop/runs/snap-create-1.turn.md",
   "raw_record": "<TMP>/.loop/runs/snap-create-1.raw.md",
   "turn_record": "<TMP>/.loop/runs/snap-create-1.turn.md",
-  "rewritten": {},
-  "reply_chars": 15,
-  "reply_bad_lines": 0,
+  "reply_chars": 7,
   "done_at": "<TS>"
  },
  "phase_sequence": [
@@ -106,16 +102,12 @@
     "display_name": "LoopEng_测试任务",
     "space": "main",
     "rebuild": false,
-    "target_address": null,
-    "workspace": null,
     "params": {
      "wall_clock": 5.0,
      "check_in": 1.0,
      "settle_seconds": 0.01,
      "settle_checks": 2,
-     "lines": 1000,
-     "extract_timeout": 1200.0,
-     "extract_backend": "pi"
+     "lines": 1000
     },
     "phase": "launch_running",
     "created_at": "<TS>"
@@ -125,8 +117,8 @@
    "command": "hc label",
    "phase": "launch_labeling",
    "changes": {
-    "target_address": "t100",
     "phase": "launch_labeling",
+    "target_address": "t100",
     "launched": true
    }
   },
@@ -177,10 +169,10 @@
    "command": "hc get",
    "phase": "launch_waiting_agent",
    "changes": {
-    "workspace": "adopted",
     "phase": "launch_waiting_agent",
     "pane_adopted": true,
-    "space_landed": "sp1"
+    "space_landed": "sp1",
+    "workspace": "adopted"
    }
   },
   {

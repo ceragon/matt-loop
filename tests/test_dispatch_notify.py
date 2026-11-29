@@ -1,32 +1,34 @@
 #!/usr/bin/env python3
-"""test_dispatch_notify.py — 双产物通知投影与通知记录测试（ADR-0014，#52 阶段一）。
+"""test_dispatch_notify.py — 双产物通知投影与通知记录测试（ADR-0014/0027）。
 
 跑法：python3 tests/test_dispatch_notify.py
 主测试缝＝唯一 harness.run（CLI 契约，T5c/ADR-0021）：FakeHerdr 假世界摆场景，
-env / extract / http_open / proxy_resolution / clock 注入，断言只认 rc、stdout JSON、
-result.json / notify.json 落盘产物与 POST 请求体字节。覆盖规格阶段一测试矩阵 1–11
-（白名单形状按 ADR-0026 修订：恒带 7＋有内容才带 6，缺席即空，run_record 移出）：
-  1 webhook 关闭仍生成正确通知投影（恒带 7 字段），不 POST。
-  2 纯成功与 needs_user=true 的成功通知字段集＝恒带 7＋有内容的条件字段（字面钉死）。
-  3 questions/blocked/conclusion/rewritten/elapsed_s/next_skill/extract_backend 逐字来自本轮结果。
-  4 error 通知保留完整 kind/message/hints 与部分状态，不套成功白名单。
-  5 全量结果保留既有字段；webhook/webhook_error/webhook_error_detail 只在全量结果。
+env / http_open / proxy_resolution / clock 注入，断言只认 rc、stdout JSON、
+result.json / notify.json 落盘产物与 POST 请求体字节。覆盖：
+  1 webhook 关闭仍生成通知投影，不 POST。
+  2 纯成功与折叠标记的成功通知字段集（成功恒带只 ok＋reply 两键；仅异常条件
+    另带 complete:false＋complete_reason，字面钉死）。
+  3 reply 逐字来自本轮结果；target/release_id/elapsed_s/complete 不再随成功通知交付。
+  4 error 通知只 ok:false＋error{kind,message,hints} 三键；部分状态只归台账。
+  5 result 封闭白名单＋发送诊断；webhook/webhook_error/webhook_error_detail 只在 result。
   6 首次 POST 前通知记录已存在。
   7 通知文件与所有 POST 尝试的请求体字节完全相同（含重试与直连兜底）。
   8 代理重试与直连兜底遵守现有次数/退避矩阵（3+1、退避 0.5/1.0，经 clock= 记录）。
   9 通知记录写失败仍发送、退出码与 ok 不变、诊断符合契约、不产生第二条 error 通知；
     全量结果也不可写时 stderr/stdout 不声称记录完整。
-  10 非法放行 id 等早期 error 不生成不安全通知路径，既有发送与 stdout 行为不回归。
+  10 非法放行 id 等早期 error 不生成不安全通知路径，POST 正文仍是 error 三键投影。
   11 URL/密钥/Authorization/代理地址/敏感异常消息不进通知/结果/stderr。
-  12 空值缺席（ADR-0026）：全空选段的成功通知只剩恒带 7 字段；run_record 恒不在通知。
-  13 caller 档投影（ADR-0026）：turn_text 内联（干净剥离无 warning）；whole_segment/
-    echo_degraded 条件携带；选段空值缺席；result 恒全量（turn_text 先是 result 字段）。
+  12 干净全回声的成功通知只剩 ok＋reply 两键。
+  13 回复全文投递：干净／whole_segment／echo_degraded／truncated 四态的条件标记与 reply 逐字。
+
+ADR-0027 决定 4：成功恒带只两键 `ok`＋`reply`；仅异常条件带 `complete:false`＋
+`complete_reason`（缺席＝完整且干净）；error 只 `ok:false`＋`error{kind,message,hints}`。
+`target` 不再随通知交付（传话助手用恒加载配置里写死的会话名字面量）。字节一致、
+序列化一次、落盘先于 POST、唤醒优先等 ADR-0014 其余契约不动。
 
 T5c（ADR-0021，#99）：完整轮用例迁 FakeHerdr＋harness.run。写失败探针（9/9b）保留
 对宿主模块 pathlib.Path 的作用域 mock.patch.object，退出无条件恢复（ADR-0016 决定 7
 残留洞纪律）。退避记录经既有 clock= 参数（VirtualClock 子类自带 sleeps 日志）。
-R（#104）：共享常量 PROMPT/SCREEN 迁 helpers 单一出处；EXT/EXT_NEEDS_USER 与
-_world(question) 变体留本地。
 """
 import json
 import shutil
@@ -36,30 +38,26 @@ from pathlib import Path
 from unittest import mock
 
 import harness
-from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, extraction, notify_fields
+from helpers import (ERROR_FIELDS, PROMPT, SCREEN, notify_fields, result_fields,
+                     RESULT_DELIVERY_FIELDS)
 
-# 恒带 7 字段的字面契约（ADR-0026 决定 4；不 import dispatch 常量，漂移即红）。
-ALWAYS = {"ok", "release_id", "target", "needs_user", "elapsed_s",
-          "complete", "extract_backend"}
+# 成功恒带两键（ADR-0027 决定 4）；异常条件另加 complete:false＋complete_reason。
+# 测试侧字面钉死，不 import dispatch 常量——契约漂移即红。
+ALWAYS = {"ok", "reply"}
+ABNORMAL = {"complete", "complete_reason"}
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
 SENTINELS = (URL, "example.invalid", SECRET, "Bearer", "Authorization",
              "reason-with-host-detail", "envproxy.corp", "hunter2", "3128")
 
-# 固定抽取结果：六字段齐全（含 next_skill），成功通知投影据此凑恒带 7＋非空条件字段。
-# 选段字段须逐字来自屏幕（verify_extraction），故 conclusion 取 SCREEN 内原句。
 CONCLUSION = "已完成该功能。"
-QUESTION = "要不要批准接口改动？"
-SCREEN_Q = SCREEN + "\n" + QUESTION
-EXT = {"needs_user": False, "questions": [],
-       "conclusion": CONCLUSION, "blocked": "",
-       "reply": SCREEN, "next_skill": "to-spec"}
-EXT_NEEDS_USER = {"needs_user": True, "questions": [QUESTION],
-                  "conclusion": CONCLUSION, "blocked": "",
-                  "reply": SCREEN_Q, "next_skill": "implement"}
+CLEAN_SCREEN = "❯ " + PROMPT + "\n" + CONCLUSION
+FOLD_SCREEN = CLEAN_SCREEN + "\n… +36 lines"
+# 触摸 1000 行回读上限：断轮/剥回声仍成功，但 truncated 保守标记。
+TRUNC_SCREEN = CLEAN_SCREEN + "\n" + "\n".join(
+    "补足行 %d" % i for i in range(1004))
 
 
 class FakeResp:
@@ -85,13 +83,13 @@ class RecordingClock(harness.VirtualClock):
         super().sleep(s)
 
 
-def _world(question=False, screen=None):
+def _world(screen=None):
     """既有 idle agent t99＋main 空间 pane 已在（领养提前返回）＋稳定屏幕。"""
     w = FakeHerdr()
     w.add_terminal(address="t99", name="claude-test", labels={"loop": "1"})
     sp = w.add_space(name="main")
     w.add_tab(sp, terminals=["t99"])
-    w.screen("t99", screen if screen is not None else (SCREEN_Q if question else SCREEN))
+    w.screen("t99", screen if screen is not None else SCREEN)
     return w
 
 
@@ -101,8 +99,15 @@ def assert_clean(*texts):
             assert bad not in text, (bad, text)
 
 
-def run_round(rid, ext=None, opener=None, env_on=True, extra_argv=(), w=None, holder=None,
-              proxy_res=None, clock=None, backend=None):
+def error_projection(res):
+    """error 通知的期望形状：只 ok:false＋error{kind,message,hints}（ADR-0027 决定 4）。"""
+    e = res["error"]
+    return {"ok": False,
+            "error": {k: e[k] for k in ERROR_FIELDS if k in e}}
+
+
+def run_round(rid, opener=None, env_on=True, extra_argv=(), w=None, holder=None,
+              proxy_res=None, clock=None, screen=None):
     """经唯一 harness.run 跑一轮完整 dispatch，读双产物；返回观察项 dict。
     posted 收集每次 POST 的 (请求体字节, proxies)。notify_bytes 为 None 表示文件不存在。
     holder 给定时填入 ld（loop 目录），供 opener 在 POST 时刻定位通知文件断言落盘顺序。"""
@@ -125,12 +130,9 @@ def run_round(rid, ext=None, opener=None, env_on=True, extra_argv=(), w=None, ho
                 return FakeResp()
         env = {"LOOP_WEBHOOK_URL": URL if env_on else None,
                "LOOP_WEBHOOK_SECRET": SECRET if env_on else None}
-        if backend is not None:
-            env["LOOP_EXTRACT_BACKEND"] = backend
         r = harness.run(
-            argv, world=w if w is not None else _world(),
+            argv, world=w if w is not None else _world(screen),
             env=env,
-            extract=lambda deps, request, turn_path, injection: extraction(ext if ext is not None else EXT),
             http_open=opener,
             proxy_resolution=proxy_res if proxy_res is not None else (lambda url: ({}, "none")),
             clock=clock)
@@ -153,60 +155,59 @@ def main():
     assert o["posted"] == [], o["posted"]
     assert o["notify_bytes"] is not None, "webhook 关闭也须生成通知记录"
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
-    assert set(notify) == notify_fields(o["res"]), notify
-    assert ALWAYS <= set(notify), notify
-    assert "run_record" not in notify, notify
+    assert set(notify) == notify_fields(o["res"]) == ALWAYS, notify
     assert o["notify_files"] == ["nf-off-1.notify.json"], o["notify_files"]
-    print("1 webhook off: notify projection still written, no POST ok")
+    print("1 webhook off: two-key projection still written, no POST ok")
 
-    # 2 纯成功与 needs_user=true：恒带 7＋有内容的条件字段（字面钉死，ADR-0026）
-    for tag, ext, w, want in (
-            ("pure", EXT, None, ALWAYS | {"conclusion", "next_skill"}),
-            ("needs", EXT_NEEDS_USER, _world(question=True),
-             ALWAYS | {"questions", "conclusion", "next_skill"})):
-        o = run_round("nf-11-" + tag, ext=ext, w=w)
+    # 2 纯成功与折叠标记：成功两键；仅异常条件另带 complete:false＋complete_reason
+    for tag, screen, want in (
+            ("pure", CLEAN_SCREEN, ALWAYS),
+            ("fold", FOLD_SCREEN, ALWAYS | ABNORMAL)):
+        o = run_round("nf-11-" + tag, screen=screen)
         assert o["rc"] == 0 and o["res"]["ok"], o["res"]
         notify = json.loads(o["notify_bytes"].decode("utf-8"))
         assert set(notify) == want, (tag, notify)
-        assert notify["needs_user"] is ext["needs_user"], (tag, notify)
-        # 空值缺席（want 集已钉）：rewritten {}、complete_reason [] 恒不带；run_record 移出
-        assert "rewritten" not in notify and "complete_reason" not in notify, (tag, notify)
-        assert "run_record" not in notify, (tag, notify)
-    print("2 pure success and needs_user=true: always-7 + non-empty content fields ok")
+        assert notify["reply"] == o["res"]["reply"], (tag, notify)
+        if tag == "pure":
+            assert "complete" not in notify and "complete_reason" not in notify, (tag, notify)
+        else:
+            assert notify["complete"] is False, (tag, notify)
+            assert notify["complete_reason"] == ["fold_markers"], (tag, notify)
+    print("2 pure success and fold marker: two keys + conditional complete ok")
 
-    # 3 判读字段逐字来自本轮结果
-    o = run_round("nf-verbatim-1", ext=EXT_NEEDS_USER, w=_world(question=True))
+    # 3 reply 逐字来自本轮结果；寻址/计时/完整性字段不再随成功通知交付
+    o = run_round("nf-verbatim-1", screen=CLEAN_SCREEN)
     assert o["rc"] == 0 and o["res"]["ok"], o["res"]
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
     res = o["res"]
-    for k in ("ok", "release_id", "target", "needs_user", "questions", "conclusion",
-              "elapsed_s", "next_skill", "complete", "extract_backend"):
-        assert notify[k] == res[k], (k, notify[k], res[k])
-    assert notify["questions"] == [QUESTION], notify
-    assert notify["conclusion"] == CONCLUSION, notify
-    assert notify["next_skill"] == "implement", notify
-    # 空值缺席（rewritten {}、blocked ""、complete_reason []）；run_record 移出通知
-    for k in ("rewritten", "blocked", "complete_reason", "run_record"):
+    assert notify == {"ok": True, "reply": CONCLUSION}, notify
+    for k in ("release_id", "target", "elapsed_s", "complete", "run_record",
+              "complete_reason", "next_skill", "rewritten"):
         assert k not in notify, (k, notify)
-    assert res["run_record"].endswith(".md"), "result 恒全量，run_record 仍在 result"
-    print("3 decision fields verbatim from this round's result ok")
+    assert "run_record" not in res, "result 封闭白名单，run_record 归台账"
+    print("3 reply verbatim; addressing/timing fields not in success notify ok")
 
-    # 4 error 通知保留完整对象与部分状态，不套白名单
+    # 4 error 通知只三键，部分状态只归全量结果
     w = _world()
-    w.fail("send", "error", kind="status_mismatch", nth=1)   # 第 1 次 send 拒发＝重置前置（旧桩同款 kind）
+    w.fail("send", "error", kind="status_mismatch", nth=1)   # 第 1 次 send 拒发＝重置前置
     o = run_round("nf-err-1", w=w, extra_argv=("--reset", "clear"))
     assert o["rc"] == 1 and not o["res"]["ok"], o["res"]
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
-    assert notify["error"]["kind"] and notify["error"]["message"], notify
+    assert notify == error_projection(o["res"]), (notify, o["res"])
+    assert set(notify) == {"ok", "error"}, notify
+    assert set(notify["error"]) == set(ERROR_FIELDS), notify
+    assert notify["error"]["kind"] == "send_refused" and notify["error"]["message"], notify
     assert isinstance(notify["error"]["hints"], list), notify
-    assert notify["error"]["reset_sent"] is False, notify   # 前置已发？refuse 第 1 次＝重置前置
-    assert "task_name" in notify and "reset" in notify, notify  # 非白名单字段仍在
-    assert set(notify) != set(dispatch.NOTIFY_CANDIDATE_FIELDS), notify
-    # error 通知＝发送前完整对象（去掉 POST 后才加的 webhook 诊断）
-    expect = {k: v for k, v in o["res"].items()
-              if k not in ("webhook", "webhook_error", "webhook_error_detail")}
-    assert notify == expect, (notify, expect)
-    print("4 error notification: full kind/message/hints + partial state, no whitelist ok")
+    # 通知不含部分状态；result 也收窄成封闭白名单（过程细节归台账，不再随 result 交付）。
+    for k in ("release_id", "target", "task_name", "reset", "reset_sent"):
+        assert k not in notify, (k, notify)
+    assert "release_id" in o["res"], o["res"]
+    for k in ("target", "task_name", "reset"):
+        assert k not in o["res"], (k, o["res"])
+    assert "reset_sent" not in o["res"]["error"], o["res"]
+    assert set(o["res"]["error"]) == set(ERROR_FIELDS), o["res"]
+    assert set(o["res"]) - RESULT_DELIVERY_FIELDS == result_fields(o["res"]), o["res"]
+    print("4 error notify: ok:false + error{kind,message,hints} only, result closed whitelist ok")
 
     # 5 发送诊断只在全量结果；通知投影不含 webhook 诊断
     def fail_open(req, timeout, proxies):
@@ -290,9 +291,8 @@ def main():
     assert o["res"]["notify_record_error"] == "OSError", o["res"]
     assert o["notify_bytes"] is None, "写失败则通知记录不存在"
     assert "通知记录写入失败" in o["err"] and "OSError" in o["err"], o["err"]
-    assert "notify_record_error" in o["res"], o["res"]
     # 投影字节仍正常 POST（写失败不影响发送内容）
-    assert json.loads(posted9[0][0].decode("utf-8"))["release_id"] == "nf-wfail-1"
+    assert json.loads(posted9[0][0].decode("utf-8")) == {"ok": True, "reply": CONCLUSION}
     print("9 notify write failure: still POST, ok/rc unchanged, diagnostic, no 2nd error ok")
 
     # 9b 全量结果也不可写：stderr/stdout 不声称记录完整
@@ -310,7 +310,7 @@ def main():
     assert "notify_record_error" in o["stdout"], "stdout 须带写失败诊断、不声称完整"
     print("9b result also unwritable: stderr/stdout do not claim complete record ok")
 
-    # 10 早期 error（bad_release_id）：不构造通知路径，既有发送与 stdout 不回归
+    # 10 早期 error（bad_release_id）：不构造通知路径，POST 正文仍是 error 三键投影
     posted10 = []
     def ok_open10(req, timeout, proxies):
         posted10.append((req.data, proxies))
@@ -322,9 +322,9 @@ def main():
     assert o["result_text"] is None, "早期 error 无可安全落盘的结果文件名"
     assert len(posted10) == 1, posted10                       # 仍发 webhook
     body = json.loads(posted10[0][0].decode("utf-8"))
-    assert body["release_id"] == "_bad-id" and body["ok"] is False, body
-    assert body["error"]["kind"] == "bad_release_id", body
-    print("10 early error (bad_release_id): no unsafe notify path, send/stdout unchanged ok")
+    assert body == error_projection(o["res"]), (body, o["res"])
+    assert set(body) == {"ok", "error"} and "release_id" not in body, body
+    print("10 early error (bad_release_id): no unsafe notify path, error projection posted ok")
 
     # 11 脱敏：URL/密钥/头/代理/敏感消息不进通知/结果/stderr（失败 webhook 场景）
     def leak_open(req, timeout, proxies):
@@ -335,57 +335,60 @@ def main():
                  o["notify_bytes"].decode("utf-8"))
     print("11 redaction: no URL/secret/header/proxy/sensitive msg in notify/result/stderr ok")
 
-    # 附：webhook 开/关生成相同通知投影（除 elapsed_s 计时外逐字一致）
+    # 附：webhook 开/关生成相同通知投影（成功两键逐字一致）
     off = run_round("nf-parity-off", env_on=False)
     on = run_round("nf-parity-on", env_on=True)
     noff = json.loads(off["notify_bytes"].decode("utf-8"))
     non = json.loads(on["notify_bytes"].decode("utf-8"))
-    for k in ("elapsed_s", "release_id"):  # 计时/放行 id 逐轮不同
-        noff.pop(k); non.pop(k)
-    assert noff == non, (noff, non)
-    print("extra: webhook on/off produce identical projection (modulo timing/id) ok")
+    assert noff == non == {"ok": True, "reply": CONCLUSION}, (noff, non)
+    print("extra: webhook on/off produce identical two-key projection ok")
 
-    # 12 空值缺席（ADR-0026）：全空选段的成功通知只剩恒带 7 字段
-    ext_empty = {"needs_user": False, "questions": [], "conclusion": "",
-                 "blocked": "", "reply": SCREEN, "next_skill": ""}
-    o = run_round("nf-empty-1", ext=ext_empty)
+    # 12 干净全回声：成功通知只剩 ok＋reply 两键
+    o = run_round("nf-empty-1", screen=CLEAN_SCREEN)
     assert o["rc"] == 0 and o["res"]["ok"], o["res"]
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
     assert set(notify) == ALWAYS, notify
-    assert "run_record" not in notify and o["res"]["run_record"].endswith(".md")
-    print("12 empty content fields absent: only always-7 remain ok")
+    assert "run_record" not in o["res"]
+    print("12 clean echo: only ok+reply remain ok")
 
-    # 13 caller 档投影（ADR-0026）：turn_text 内联＋warning 条件携带＋选段缺席
-    clean_screen = "❯ " + PROMPT + "\n" + CONCLUSION   # 完整回声（含第二行）＋回复
-    o = run_round("nf-caller-clean", backend="caller", w=_world(screen=clean_screen))
+    # 13 回复全文投递：干净／whole_segment／echo_degraded／truncated 四态
+    o = run_round("nf-reply-clean", screen=CLEAN_SCREEN)
     assert o["rc"] == 0 and o["res"]["ok"], o["res"]
     res = o["res"]
-    assert res["extract_backend"] == "caller", res
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
-    assert set(notify) == ALWAYS | {"turn_text"}, notify
-    assert notify["turn_text"] == CONCLUSION, notify
-    assert notify["turn_text"] == res["turn_text"], "投影不变量：通知字段先是 result 字段"
-    assert "turn_text_warning" not in notify and "turn_text_warning" not in res
-    assert res["run_record"].endswith(".turn.md"), "caller 档 run_record 指本轮原料"
-    assert not (o["ld"] / "runs" / "nf-caller-clean.md").exists(), "caller 不写干净全文"
-    # whole_segment：锚点完全未命中→内联整段＋标记（绝不交白卷）
+    assert set(notify) == ALWAYS, notify
+    assert notify["reply"] == CONCLUSION == res["reply"], notify
+    # 干净成功：result 不带 complete/complete_reason（缺席＝完整且干净）。
+    assert "complete" not in res and "complete_reason" not in res
+    assert "run_record" not in res, "run_record 归台账"
+    # whole_segment：锚点完全未命中→整段投递＋标记（绝不交白卷）
     no_echo = "旧轮回复\n" + CONCLUSION
-    o = run_round("nf-caller-whole", backend="caller", w=_world(screen=no_echo))
+    o = run_round("nf-reply-whole", screen=no_echo)
     res = o["res"]
     assert o["rc"] == 0 and res["ok"], res
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
-    assert set(notify) == ALWAYS | {"turn_text", "turn_text_warning"}, notify
-    assert notify["turn_text_warning"] == res["turn_text_warning"] == "whole_segment"
-    assert notify["turn_text"] == no_echo, "整段内联（回读全文）"
+    assert set(notify) == ALWAYS | ABNORMAL, notify
+    assert notify["complete"] is False
+    assert notify["complete_reason"] == res["complete_reason"] == ["whole_segment"]
+    assert notify["reply"] == no_echo, "整段投递（回读全文）"
     # echo_degraded：TUI 折叠回声（首行＋…）→不猜，退回首行起整段＋标记
     folded = "❯ " + PROMPT.splitlines()[0] + " … +1 line\n" + CONCLUSION
-    o = run_round("nf-caller-degraded", backend="caller", w=_world(screen=folded))
+    o = run_round("nf-reply-degraded", screen=folded)
     res = o["res"]
     assert o["rc"] == 0 and res["ok"], res
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
-    assert notify["turn_text_warning"] == res["turn_text_warning"] == "echo_degraded"
-    assert notify["turn_text"] == folded, "降级退回含回声行的段全文"
-    print("13 caller projection: turn_text inline, conditional warning, empty fields absent ok")
+    assert notify["complete"] is False
+    assert notify["complete_reason"] == res["complete_reason"] == ["echo_degraded"]
+    assert notify["reply"] == folded, "降级退回含回声行的段全文"
+    # truncated：回读触及 1000 行上限→保守标记；reply 照常投递、不阻断
+    o = run_round("nf-reply-trunc", screen=TRUNC_SCREEN)
+    res = o["res"]
+    assert o["rc"] == 0 and res["ok"], res
+    notify = json.loads(o["notify_bytes"].decode("utf-8"))
+    assert notify["complete"] is False
+    assert notify["complete_reason"] == res["complete_reason"] == ["truncated"]
+    assert notify["reply"].startswith(CONCLUSION), "截断只标记、reply 照常投递"
+    print("13 reply projection: clean/whole/degraded/truncated conditional markers ok")
 
     print("all notify dual-artifact tests passed")
 

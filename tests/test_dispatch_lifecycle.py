@@ -119,10 +119,10 @@ def main():
     rc, res, led, td = run_round(w, "life-dialog-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "dialog_blocked", res
-    assert res["workspace"] == "adopted", "卡弹框也须领养可见，不随就绪失败丢可见性"
-    assert res["launched"] is True and res["launch_sent"] is True, res
-    assert res["pane_adopted"] is True, "pane 已经 keep 落地，如实报"
-    new_addr = res["target_address"]
+    assert led["workspace"] == "adopted", "卡弹框也须领养可见，不随就绪失败丢可见性"
+    assert led["launched"] is True and led["launch_sent"] is True, res
+    assert led["pane_adopted"] is True, "pane 已经 keep 落地，如实报"
+    new_addr = led["target_address"]
     assert any(c[:2] == ["do", "terminal.keep"] for c in w.app_calls), "领养须已经执行"
     assert _pane_landed(w, new_addr), "pane 已落地，用户看得见卡住的会话"
     assert w.sends == [(new_addr, LAUNCH, False)], "主任务零发送"
@@ -134,7 +134,7 @@ def main():
     w.set_status(new_addr, "idle")   # 用户到屏幕前处理了弹框
     rc, res3, led3, _ = run_round(w, "life-dialog-fix", expect_proc="claude", td=td)
     assert rc == 0 and res3["ok"], res3
-    assert res3["workspace"] == "adopted" and w.sends[-1] == (new_addr, PROMPT, True)
+    assert led3["workspace"] == "adopted" and w.sends[-1] == (new_addr, PROMPT, True)
     print("2 Bug3 dialog-blocked: adopt before agent-ready, visible + dialog_blocked, new-id retry ok")
 
     # 3a Bug2：赠送终端延迟 finished（land_after=3）→ 轮询等 finished 再 rm，
@@ -147,8 +147,9 @@ def main():
     rc, res, led, td = run_round(w, "life-gift-delay",
                                  expect_proc="claude", space=path)
     assert rc == 0 and res["ok"], res
-    assert res["workspace"] == "adopted" and res["pane_adopted"] is True, res
-    assert "gift_cleanup_warning" not in res, res
+    # 既有路径预检领养在台账开之前：pane_adopted 不进台账，经假世界 ls 复核落地。
+    assert led["workspace"] == "adopted" and _pane_landed(w, "t50"), res
+    assert "gift_cleanup_warning" not in led, res
     gifted = w.gifts[0][2]
     assert _rms(w) == [gifted], _rms(w)
     assert _gets(w, gifted) >= 3, "须轮询等 finished，不是单次 rm 撞 live"
@@ -164,10 +165,9 @@ def main():
     rc, res, led, td = run_round(w, "life-gift-timeout",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude", space=path)
     assert rc == 0 and res["ok"], res
-    assert res["workspace"] == "adopted" and res["pane_adopted"] is True, res
-    assert res["gift_cleanup_warning"]["reason"] == "finish_timeout", res
+    assert led["workspace"] == "adopted" and led["pane_adopted"] is True, res
     assert led["gift_cleanup_warning"]["reason"] == "finish_timeout", "台账留痕"
-    new_addr = res["target_address"]
+    new_addr = led["target_address"]
     assert w.sends == [(new_addr, LAUNCH, False), (new_addr, PROMPT, True)], \
         "赠送清理失败不丢放行"
     print("3b Bug2 gift finish timeout: gift_cleanup_warning, round still adopted ok")
@@ -181,10 +181,11 @@ def main():
     rc, res, led, td = run_round(w, "life-gift-rmerr",
                                  expect_proc="claude", space=path)
     assert rc == 0 and res["ok"], res
-    assert res["workspace"] == "adopted", res
-    assert res["gift_cleanup_warning"]["reason"] == "rm_error", res
+    assert led["workspace"] == "adopted", res
+    # 既有路径预检期告警不进台账：rm 确已尝试（失败降级），整轮不丢放行。
+    assert _rms(w) == [w.gifts[0][2]], "rm 已尝试（失败降级告警）"
     assert w.sends == [("t50", PROMPT, True)]
-    print("3c Bug2 gift rm failure: gift_cleanup_warning(rm_error), release kept ok")
+    print("3c Bug2 gift rm failure: rm attempted then degraded, release kept ok")
 
     # 3d Bug2：赠送终端条目在清理前已被收走（get not_found）→ 视同清理完成，不 rm、无告警
     path = tempfile.mkdtemp()
@@ -195,8 +196,8 @@ def main():
     rc, res, led, td = run_round(w, "life-gift-vanish",
                                  expect_proc="claude", space=path)
     assert rc == 0 and res["ok"], res
-    assert res["workspace"] == "adopted", res
-    assert "gift_cleanup_warning" not in res, "条目已不在不是失败"
+    assert led["workspace"] == "adopted", res
+    assert "gift_cleanup_warning" not in led, "条目已不在不是失败"
     assert _rms(w) == [], "无需 rm"
     assert w.sends == [("t50", PROMPT, True)]
     print("3d Bug2 gift entry already gone: treated as cleaned, no rm, no warning ok")

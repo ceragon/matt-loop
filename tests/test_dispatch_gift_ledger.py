@@ -15,10 +15,9 @@ import tempfile
 from pathlib import Path
 
 import harness
-import helpers
 import snapshot
 from fake_herdr import FakeHerdr
-from helpers import DISPLAY, EXT, LAUNCH, NAME, SCREEN
+from helpers import DISPLAY, LAUNCH, NAME, SCREEN
 
 FRESH = ["--launch", LAUNCH, "--cwd", "/proj",
          "--display-name", DISPLAY, "--expect-proc", "claude"]
@@ -51,7 +50,7 @@ def run_case(td, rid):
     a = snapshot.argv(td, rid, target=NAME, space=str(space_dir), extra=FRESH)
     ledger_path = (Path(a[a.index("--loop-dir") + 1]) / "runs" / (rid + ".json"))
     world = AddGiftTabWorld(w, ledger_path, td, extra_gift=extra_gift)
-    return harness.run(a, world=world, extract=helpers.ext(EXT)), world
+    return harness.run(a, world=world), world
 
 
 def main():

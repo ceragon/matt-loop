@@ -1,9 +1,9 @@
 {
  "scenario": "native_kind_branching",
  "rc": 1,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"target\": \"t99\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"task_name\": \"loop-801426d6\", \"extract_backend\": \"pi\", \"space\": \"main\", \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"target\": \"t99\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"task_name\": \"loop-801426d6\", \"extract_backend\": \"pi\", \"space\": \"main\", \"webhook\": \"off\"}\n",
- "notify_file": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"target\": \"t99\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"task_name\": \"loop-801426d6\", \"extract_backend\": \"pi\", \"space\": \"main\"}",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"webhook\": \"off\"}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"webhook\": \"off\"}\n",
+ "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}}",
  "ledger_final": null,
  "phase_sequence": [],
  "commands": [

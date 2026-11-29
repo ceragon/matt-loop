@@ -17,7 +17,7 @@ from pathlib import Path
 import harness
 import helpers
 import snapshot
-from helpers import EXT, PROMPT
+from helpers import PROMPT
 
 ADDR = "t99"
 FIRST_REFUSAL = {"kind": "status_mismatch", "returncode": 1}
@@ -47,7 +47,7 @@ def run_case(td, rid, world, *, flip_after_get=0):
     a = helpers.argv(td, rid)
     ledger_path = Path(a[a.index("--loop-dir") + 1]) / "runs" / (rid + ".json")
     world = FlipOnGetWorld(world, ledger_path, td, flip_after_get=flip_after_get)
-    result = harness.run(a, world=world, extract=helpers.ext(EXT))
+    result = harness.run(a, world=world)
     return result, world
 
 

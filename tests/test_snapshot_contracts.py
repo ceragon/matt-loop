@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_snapshot_contracts.py — S 片特征化快照：次序契约与两态学习（ADR-0021 决定 2/5）。
+"""test_snapshot_contracts.py — S 片特征化快照：次序契约（ADR-0021 决定 2/5）。
 
 跑法：python3 tests/test_snapshot_contracts.py            # 与金样逐字比对
       python3 tests/test_snapshot_contracts.py --update   # 首次生成/显式更新基线
@@ -16,7 +16,7 @@
   7 原生 kind 穿透之二：wait_for_result 的未包装 get（check-in 兜底）
   8 split_required 先于 reset_required（同一 prompt 双命中先报 split）
   9 reset_required 单命中（对照：无 split 形态时纪律闸照常拦）
-  10/11 LOOP_LEARNING off/on 两态（存储目录经 harness 作用域 env 指向临时目录）
+    （10/11 LOOP_LEARNING off/on 两态快照已随学习整线退役删除，ADR-0027 决定 1）
 """
 import tempfile
 from pathlib import Path
@@ -24,7 +24,7 @@ from pathlib import Path
 import helpers
 import snapshot
 from fake_herdr import FakeHerdr
-from helpers import EXT, LAUNCH, NAME, DISPLAY, SCREEN
+from helpers import LAUNCH, NAME, DISPLAY, SCREEN
 
 UPDATE = snapshot.update_requested()
 
@@ -34,7 +34,7 @@ def case(name, world, td, *, rid, target="t99", extra=(), prompt=helpers.PROMPT,
          wait_reason=None):
     """装配 argv、经 SnapshotWorld 跑一轮、比对快照；返回 harness 结果。"""
     a = snapshot.argv(td, rid, target=target, prompt=prompt, space=space, extra=extra)
-    kw = {"extract": helpers.ext(EXT)}
+    kw = {}
     if env is not None:
         kw["env"] = env
     if locate is not None:
@@ -146,19 +146,6 @@ def main():
                  prompt="/wayfinder #7")
         assert r.rc == 2 and r.result["error"]["kind"] == "reset_required"
     print("9 reset_required snapshot ok")
-
-    # 10/11 LOOP_LEARNING 两态：同一世界与 argv，仅开关不同
-    w_off = helpers.world()
-    with tempfile.TemporaryDirectory() as td:
-        r = case("learning_off", w_off, td, rid="snap-learning-1")
-        assert r.rc == 0, r.result
-    w_on = helpers.world()
-    with tempfile.TemporaryDirectory() as td:
-        r = case("learning_on", w_on, td, rid="snap-learning-1",
-                 env={"LOOP_LEARNING": "on",
-                      "LOOP_LEARNING_DIR": str(Path(td) / "learn")})
-        assert r.rc == 0, r.result
-    print("10/11 LOOP_LEARNING off/on snapshots ok")
 
     print("ALL SNAPSHOT CONTRACT TESTS PASSED")
 

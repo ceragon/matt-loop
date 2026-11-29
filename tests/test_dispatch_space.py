@@ -20,7 +20,7 @@
   9 目标==当前 shown：不 select、不还原（not_needed）。
   10 还原失败降级：restore_error/restore_noop → space_restore_warning 不丢放行。
   11 用户切走不还原（user_switched），领养照常成功。
-  12 pane 已在：adopt 提前返回，不 select、不挪 pane，result 回显 space。
+  12 pane 已在：adopt 提前返回，不 select、不挪 pane，台账回显 space。
   13 零空间统一走 --space：路径→space.new（name=目录名）＋清理；名→space_not_found
     不自动建。
   14 keep 失败（keep_error/no_pane）也还原选中（finally 护栏）。
@@ -150,7 +150,7 @@ def main():
     _main_space(w, panes=("t50",))
     rc, res, led, td = run_round(w, "space-empty-1", expect_proc="claude", space="")
     assert rc == 2 and res["error"]["kind"] == "bad_args", res
-    assert res["space"] == "", "请求值回显（传了就带，error 也带）"
+    assert "space" not in res, "预检拒发台账未开，请求值不再随 result 交付"
     assert w.sends == [] and led is None, "空串拒发、id 不消耗"
     for bad_path in ("/no/such/dir/xyz", str(Path(td) / "prompt.md")):
         w = FakeHerdr()
@@ -177,9 +177,11 @@ def main():
     assert json.loads(w.app_calls[7][2]) == {"id": "sp1"}, "还原到原选中空间"
     assert _entry_spaces(w, "t50") == ["sp2"], "keep 应落进选中的目标空间"
     assert _shown(w) == "sp1", "选中还原"
-    assert res["space"] == "proj" and res["space_selected"] == "sp2", res
-    assert res["space_restore"] == "restored" and res["workspace"] == "adopted", res
-    assert res["space_landed"] == "sp2" and "space_target_warning" not in res, res
+    assert led["space"] == "proj" and led["workspace"] == "adopted", res
+    # 预检领养 facts 开账时全量补写进台账（ADR-0022 决定 2 改判）；result 仍不交付。
+    assert led["pane_adopted"] is True and led["space_selected"] == "sp2", res
+    assert led["space_landed"] == "sp2" and led["space_restore"] == "restored", res
+    assert "space_selected" not in res and "space_landed" not in res and "space_restore" not in res, res
     assert w.sends == [("t50", PROMPT, True)], w.sends
     print("2 unique name: select->keep->restore, pane in target space ok")
 
@@ -190,14 +192,15 @@ def main():
     rc, res, led, td = run_round(w, "space-id-1", expect_proc="claude", space="sp2")
     assert rc == 0 and res["ok"], res
     assert json.loads(w.app_calls[2][2]) == {"id": "sp2"}
-    assert res["space_selected"] == "sp2" and res["space_restore"] == "restored", res
+    assert _shown(w) == "sp1" and "space_selected" not in res and "space_restore" not in res, res
+    assert led["space_selected"] == "sp2" and led["space_restore"] == "restored", res
     # id 不存在 → space_not_found
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w)
     rc, res, led, td = run_round(w, "space-id-miss", expect_proc="claude", space="sp999")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "space_not_found", res
+    assert "adopt_reason" not in res and "sp999" in res["error"]["message"], res
     assert _kinds(w) == [("status", None), ("ls", None)] and w.sends == [] and led is None
     print("3 id direct match; missing id -> space_not_found ok")
 
@@ -210,7 +213,9 @@ def main():
     assert rc == 0 and res["ok"], res
     assert not any(c[0] == "do" and c[1] == "space.new" for c in w.app_calls), "唯一匹配复用不建"
     assert json.loads(w.app_calls[2][2]) == {"id": "sp2"}
-    assert res["space_selected"] == "sp2" and res["space_landed"] == "sp2", res
+    assert _entry_spaces(w, "t50") == ["sp2"], res
+    assert "space_selected" not in res and "space_landed" not in res, res
+    assert led["space_selected"] == "sp2" and led["space_landed"] == "sp2", res
     print("4 path unique folder match: reuse, no space.new ok")
 
     # 5 路径零匹配：space.new{name:目录名,folder,focus:false}＋select→keep→还原＋赠送清理
@@ -228,12 +233,16 @@ def main():
                          ("do", "tab.close")], _kinds(w)
     sp_new = json.loads(w.app_calls[2][2])
     assert sp_new == {"name": Path(path).name, "folder": path, "focus": False}, sp_new
-    assert res["space_created"] is True and res["pane_adopted"] is True, res
+    assert "space_created" not in res and "pane_adopted" not in res, res
     sp_new_id, gift_tab, gifted = w.gifts[0]
     assert json.loads(w.app_calls[11][2]) == {"id": gift_tab, "confirmed": True}
     assert _rms(w) == [gifted], _rms(w)
-    assert _shown(w) == "sp1" and res["space_restore"] == "restored", res
-    assert res["space_landed"] == sp_new_id, res
+    assert _shown(w) == "sp1" and "space_restore" not in res, res
+    assert _entry_spaces(w, "t50") == [sp_new_id], "pane 落进新建目标空间"
+    # 预检建空间/落地/还原全量补写进台账（ADR-0022 决定 2 改判）。
+    assert led["space_created"] is True and led["pane_adopted"] is True, res
+    assert led["space_selected"] == sp_new_id and led["space_landed"] == sp_new_id, res
+    assert led["space_restore"] == "restored", res
     print("5 path zero match: space.new(dirname)+select->keep->restore+gift cleanup ok")
 
     # 6 路径多匹配 space_ambiguous：零 select/keep、id 不消耗
@@ -243,7 +252,7 @@ def main():
     _two_spaces(w, sp1_folder=path, sp2_folder=path)
     rc, res, led, td = run_round(w, "space-path-ambig", expect_proc="claude", space=path)
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "space_ambiguous", res
+    assert "adopt_reason" not in res and "无法定夺" in res["error"]["message"], res
     assert _kinds(w) == [("status", None), ("ls", None)] and w.sends == [] and led is None
     print("6 path multi folder match: space_ambiguous, zero writes, id unconsumed ok")
 
@@ -254,8 +263,8 @@ def main():
     rc, res, led, td = run_round(w, "space-name-miss", expect_proc="claude",
                                  space="no-such-space")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "space_not_found" and res["workspace"] == "failed", res
-    assert res["space"] == "no-such-space", "请求值回显"
+    assert "adopt_reason" not in res and "workspace" not in res and "space" not in res, res
+    assert "no-such-space" in res["error"]["message"], "请求值见 error message"
     assert _kinds(w) == [("status", None), ("ls", None)] and w.sends == [] and led is None
     print("7 name not found: space_not_found, zero writes, id unconsumed ok")
 
@@ -277,8 +286,10 @@ def main():
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None),
                          ("do", "terminal.keep"), ("ls", None)], _kinds(w)
-    assert res["space_restore"] == "not_needed" and res["space_selected"] == "sp2", res
+    assert "space_restore" not in res and "space_selected" not in res, res
     assert _shown(w) == "sp2"
+    assert led["space_restore"] == "not_needed" and led["space_selected"] == "sp2", res
+    assert led["pane_adopted"] is True, res
     print("9 target==shown: no select, no restore (not_needed) ok")
 
     # 10 还原失败降级：restore_error/restore_noop → space_restore_warning 不丢放行
@@ -290,9 +301,12 @@ def main():
         rc, res, led, td = run_round(w, "space-restore-%s" % mode, expect_proc="claude",
                                      space="proj")
         assert rc == 0 and res["ok"], (mode, res)
-        assert res["space_restore"] == "failed", (mode, res)
-        assert res["space_restore_warning"]["reason"] == reason, (mode, res)
-        assert res["workspace"] == "adopted", "pane 落地仍是硬闸，还原失败不丢放行"
+        # 还原失败：焦点滞留目标空间 sp2（_shown 复核）；告警 facts 开账时补写进台账。
+        assert _shown(w) == "sp2", (mode, res)
+        assert "space_restore" not in res and "space_restore_warning" not in res, (mode, res)
+        assert led["workspace"] == "adopted", "pane 落地仍是硬闸，还原失败不丢放行"
+        assert led["space_restore"] == "failed", (mode, led)
+        assert led["space_restore_warning"]["reason"] == reason, (mode, led)
         assert w.sends == [("t50", PROMPT, True)], mode
     print("10 restore failure degrades to warning, release not lost ok")
 
@@ -304,12 +318,12 @@ def main():
     rc, res, led, td = run_round(w, "space-userswitch-1", expect_proc="claude",
                                  space="proj")
     assert rc == 0 and res["ok"], res
-    assert res["space_restore"] == "user_switched", res
-    assert "space_restore_warning" not in res, "用户接管不是告警"
+    assert "space_restore" not in res and "space_restore_warning" not in res, res
     assert _shown(w) == "sp1", "不抢回用户的视图"
     assert not any(c[0] == "do" and c[1] == "space.select"
                    and json.loads(c[2]) == {"id": "sp1"} for c in w.app_calls), "不发还原 select"
-    assert res["workspace"] == "adopted" and w.sends == [("t50", PROMPT, True)]
+    assert led["workspace"] == "adopted" and w.sends == [("t50", PROMPT, True)]
+    assert led["space_restore"] == "user_switched" and "space_restore_warning" not in led, res
     print("11 user took over: skip restore, adopt succeeds ok")
 
     # 12 pane 已在：adopt 提前返回，不 select、不挪 pane，result 回显 space
@@ -319,7 +333,9 @@ def main():
     rc, res, led, td = run_round(w, "space-noop-1", expect_proc="claude", space="proj")
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None)], "pane 已在只读探测"
-    assert res["space"] == "proj" and "space_selected" not in res and "space_restore" not in res
+    assert led["space"] == "proj" and "space_selected" not in res and "space_restore" not in res
+    # pane 已在提前返回：没发生的步骤不补造键（补写只取已进 ctx 的 facts）。
+    assert "space_selected" not in led and "space_restore" not in led, led
     assert _shown(w) == "sp1", "选中不动"
     assert w.sends == [("t50", PROMPT, True)]
     print("12 pane present: early return, no select, request echoed ok")
@@ -337,14 +353,16 @@ def main():
                          ("do", "tab.close")], _kinds(w)
     sp_new = json.loads(w.app_calls[2][2])
     assert sp_new == {"name": Path(path).name, "folder": path, "focus": False}, sp_new
-    assert res["space_created"] is True and res["pane_adopted"] is True, res
+    assert "space_created" not in res and "pane_adopted" not in res, res
     assert _rms(w) == [w.gifts[0][2]]
-    assert res["space_restore"] == "not_needed", "零空间建后 shown 即目标，不 select 不还原"
+    assert "space_restore" not in res, "零空间建后 shown 即目标，不 select 不还原"
+    assert led["space_created"] is True and led["pane_adopted"] is True, res
+    assert led["space_restore"] == "not_needed", res
     w = FakeHerdr()
     _existing(w)
     rc, res, led, td = run_round(w, "space-zero-name", expect_proc="claude", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "space_not_found", res
+    assert "adopt_reason" not in res, res
     assert not any(c[0] == "do" and c[1] == "space.new" for c in w.app_calls), "名不自动建空间"
     assert w.sends == [] and led is None
     print("13 zero-space unified: path creates(dirname)+cleanup; name -> space_not_found ok")
@@ -358,8 +376,7 @@ def main():
         rc, res, led, td = run_round(w, "space-%s-restore" % reason,
                                      expect_proc="claude", space="proj")
         assert rc == 1 and res["error"]["kind"] == "adopt_failed", (mode, res)
-        assert res["adopt_reason"] == reason, (mode, res)
-        assert res["space_restore"] == "restored", (mode, res)
+        assert "adopt_reason" not in res and "space_restore" not in res, (mode, res)
         assert _shown(w) == "sp1", "失败路径也还原选中"
         assert w.sends == [] and led is None, mode
     print("14 keep failure paths restore selection (finally guardrail) ok")
@@ -371,9 +388,9 @@ def main():
     w.delay("space.select", "land_after", after=2, nth=1)   # 只首次 select 复核抖动
     rc, res, led, td = run_round(w, "space-flaky-1", expect_proc="claude", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "select_error", res
+    assert "adopt_reason" not in res, res
     assert not any(c[0] == "do" and c[1] == "terminal.keep" for c in w.app_calls), "keep 未发"
-    assert res["space_restore"] == "restored", "select 已生效，护栏把焦点还原"
+    assert "space_restore" not in res, "select 已生效，护栏把焦点还原"
     assert _shown(w) == "sp1", "焦点不被留在目标空间"
     assert w.sends == [] and led is None
     # select 命令失败：select_error，选中未动
@@ -382,7 +399,8 @@ def main():
     _two_spaces(w)
     w.fail("space.select", "error")
     rc, res, led, td = run_round(w, "space-selerr-1", expect_proc="claude", space="proj")
-    assert rc == 1 and res["adopt_reason"] == "select_error", res
+    assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
+    assert "adopt_reason" not in res, res
     assert _shown(w) == "sp1" and w.sends == [] and led is None
     print("15 select verify mismatch: restore guardrail then select_error; command error ok")
 
@@ -394,10 +412,13 @@ def main():
     w.pane_lands_elsewhere()
     rc, res, led, td = run_round(w, "space-drift-1", expect_proc="claude", space="proj")
     assert rc == 0 and res["ok"], res
-    assert res["space_landed"] == "sp1", res
-    assert res["space_target_warning"]["reason"] == "landed_elsewhere", res
-    assert res["space_target_warning"]["actual"] == "sp1", res
-    assert res["space_restore"] == "user_switched" and res["workspace"] == "adopted", res
+    # pane 落进用户空间 sp1（≠目标 sp2）＝drift，经假世界复核；告警 facts 开账时补写进台账。
+    assert _entry_spaces(w, "t50") == ["sp1"], res
+    assert "space_landed" not in res and "space_target_warning" not in res, res
+    assert "space_restore" not in res and led["workspace"] == "adopted", res
+    assert led["space_landed"] == "sp1" and led["space_restore"] == "user_switched", res
+    assert led["space_target_warning"]["reason"] == "landed_elsewhere", res
+    assert led["space_target_warning"]["actual"] == "sp1", res
     assert w.sends == [("t50", PROMPT, True)], "pane 已落地，恒可见满足，不丢放行"
     print("16 landing recheck: pane landed elsewhere -> warning, release kept ok")
 
@@ -410,8 +431,11 @@ def main():
     rc, res, led, td = run_round(w, "space-revive-1", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", space="proj")
     assert rc == 0 and res["ok"], res
-    assert res["space_selected"] == "sp2" and res["space_restore"] == "restored", res
+    assert "space_selected" not in res and "space_restore" not in res, res
+    assert _shown(w) == "sp1", "复活补领养后还原选中"
     assert "sp2" in _entry_spaces(w, "t50"), "复活补领养也落进目标空间"
+    assert led["space_selected"] == "sp2" and led["space_landed"] == "sp2", res
+    assert led["space_restore"] == "restored" and led["pane_adopted"] is True, res
     assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
     print("17 revive path --space: re-adopt targets space before launch ok")
 
@@ -422,10 +446,10 @@ def main():
     rc, res, led, td = run_round(w, "space-create-1", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", space="proj")
     assert rc == 0 and res["ok"], res
-    addr = res["target_address"]
+    addr = led["target_address"]
     assert "sp2" in _entry_spaces(w, addr), "创建路径 keep 也落进目标空间"
-    assert _shown(w) == "sp1" and res["space_restore"] == "restored", res
-    assert res["space"] == "proj" and res["space_selected"] == "sp2"
+    assert _shown(w) == "sp1" and led["space_restore"] == "restored", res
+    assert "space" not in res and "space_selected" not in res
     assert led["space"] == "proj" and led["space_selected"] == "sp2", "台账留痕"
     assert led["space_restore"] == "restored"
     path = tempfile.mkdtemp()
@@ -436,7 +460,7 @@ def main():
     assert rc == 0 and res["ok"], res
     sp_new = next(json.loads(c[2]) for c in w.app_calls if c[0] == "do" and c[1] == "space.new")
     assert sp_new == {"name": Path(path).name, "folder": path, "focus": False}, sp_new
-    assert res["space_created"] is True and led["space_created"] is True
+    assert "space_created" not in res and led["space_created"] is True
     assert _rms(w) == [w.gifts[0][2]], "赠送 shell 清理绑 space_created"
     # 创建路径空间解析失败：保留已建终端、id 消耗
     w = FakeHerdr()
@@ -445,9 +469,9 @@ def main():
     rc, res, led, td = run_round(w, "space-create-miss", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", space="no-such")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "space_not_found", res
-    assert res["launched"] is True and res["launch_sent"] is True, res
-    assert w.hc_json(None, ["get", res["target_address"]], 30)["state"] == "live", "保留已建终端"
+    assert led["adopt_reason"] == "space_not_found", res
+    assert led["launched"] is True and led["launch_sent"] is True, res
+    assert w.hc_json(None, ["get", led["target_address"]], 30)["state"] == "live", "保留已建终端"
     assert led["phase"] == "error:adopt_failed", "id 消耗"
     print("18 create path --space: lands in target, ledger; zero-space path creates(dirname) ok")
 
@@ -458,7 +482,7 @@ def main():
     w.hide_space_ids()
     rc, res, led, td = run_round(w, "space-noid-1", expect_proc="claude", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "space_not_found", res
+    assert "adopt_reason" not in res, res
     assert not any(c[0] == "do" and c[1] == "terminal.keep" for c in w.app_calls)
     print("19 matched space without id: space_not_found, no silent fallback ok")
 

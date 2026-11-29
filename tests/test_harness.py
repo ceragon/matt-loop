@@ -6,8 +6,9 @@
 整理成可断言的东西；全局副作用作用域内替换并恢复；时钟虚拟不真睡。
 不解释业务含义（不断言业务分支）。
 P2 收口后 harness 不再赋值任何 dispatch 模块全局：命令层、时钟、locate、
-http_open/run_cmd、proxy_resolution 全经 Deps 注入；P3/⑤ 起学习环境也走
-deps.env，harness 不再作用域改写 os.environ。
+http_open/run_cmd、proxy_resolution 全经 Deps 注入；环境映射也走 deps.env，
+harness 不再作用域改写 os.environ。
+ADR-0027 切片②：抽取整线退役，harness 不再有 extract 注入面。
 """
 import json
 import os
@@ -18,7 +19,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, ANCHOR, EXT, extraction
+from helpers import PROMPT, SCREEN
 
 
 def world_with_terminal():
@@ -26,12 +27,8 @@ def world_with_terminal():
     w.add_terminal(address="t99", name="claude-test", labels={"loop": "1"})
     sp = w.add_space(name="main")
     w.add_tab(sp, terminals=["t99"])   # pane 已在：领养提前返回
-    w.screen("t99", ANCHOR + "\n已完成该功能。")
+    w.screen("t99", SCREEN)
     return w
-
-
-def stub_ext(deps, request, turn_path, injection):
-    return extraction(EXT)
 
 
 def base_argv(td, rid, extra=()):
@@ -44,11 +41,32 @@ def base_argv(td, rid, extra=()):
             "--settle-seconds", "0.01", "--settle-checks", "2", *extra]
 
 
+class FakeResp:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self):
+        return b"ok"
+
+
+class BoomWorld:
+    """命令层入口直接抛非 DispatchError：验证 harness 不吞异常、全局原样。"""
+
+    def hc_json(self, hc_bin, args, timeout_s):
+        raise RuntimeError("probe boom")
+
+    def app_json(self, app_bin, args, timeout_s):
+        raise AssertionError("unreachable")
+
+
 def main():
     # 1 跑一轮：返回码与产物（stdout JSON、台账、result 文件）整理齐全
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-1"), world=w, extract=stub_ext)
+        r = harness.run(base_argv(td, "harness-1"), world=w)
         assert r.rc == 0, r.result          # 装配正确：一轮跑通（不断言业务分支）
         assert json.loads(r.stdout.strip()) == r.result
         assert isinstance(r.ledger, dict)   # 台账产物被整理出来
@@ -63,7 +81,7 @@ def main():
              dispatch.webhook_proxy_resolution)
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        harness.run(base_argv(td, "harness-2"), world=w, extract=stub_ext)
+        harness.run(base_argv(td, "harness-2"), world=w)
     assert (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
             dispatch.webhook_open, dispatch.run_cmd,
             dispatch.webhook_proxy_resolution) == saved
@@ -77,7 +95,7 @@ def main():
         argv = base_argv(td, "harness-3",
                          extra=["--settle-seconds", "5"])
         t0 = time.monotonic()
-        r = harness.run(argv, world=w, clock=clock, extract=stub_ext)
+        r = harness.run(argv, world=w, clock=clock)
         elapsed = time.monotonic() - t0
         assert r.rc == 0, r.result
         assert clock.t >= 10, clock.t     # 2 次静置 × 5 秒全记在虚拟时钟上
@@ -88,91 +106,61 @@ def main():
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(base_argv(td, "harness-4", extra=["--reset", "clear"]),
-                        world=w, extract=stub_ext)
+                        world=w)
         assert r.rc == 0, r.result
     print("4 reset prestep runs entirely through Deps injection")
 
-    # 5 env 注入到达分发脚本（Deps.env）：backend=api 缺配置必在启动预检停轮。
+    # 5 env 注入到达分发脚本（Deps.env）：配 webhook env 后 http_open 被调用。
+    calls = []
+    def marker_open(req, timeout, proxies):
+        calls.append(req.full_url)
+        return FakeResp()
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(base_argv(td, "harness-5"), world=w,
-                        env={"LOOP_EXTRACT_BACKEND": "api"},   # 缺 API 配置
-                        extract=stub_ext)
-        assert r.rc == 2, r.result
+                        env={"LOOP_WEBHOOK_URL": "https://example.invalid/hook",
+                             "LOOP_WEBHOOK_SECRET": "s3cret"},
+                        http_open=marker_open,
+                        proxy_resolution=lambda url: ({}, "none"))
+        assert r.rc == 0 and r.result["webhook"] == "sent", r.result
+    assert calls == ["https://example.invalid/hook"], calls
     assert dict(os.environ) == before_env
     print("5 env mapping reaches dispatch via Deps.env, os.environ restored")
 
-    # 6 学习 env 经 Deps.env 到达 learning（⑤ 收口后不再作用域改写 os.environ）：
-    #   LOOP_LEARNING_DIR 指到临时目录，一轮开启学习后该目录出现学习落盘即证 env 到位。
-    before_env = dict(os.environ)
-    w = world_with_terminal()
-    with tempfile.TemporaryDirectory() as td:
-        ldir = Path(td) / "learn"
-        r = harness.run(base_argv(td, "harness-6"), world=w,
-                        env={"LOOP_LEARNING": "on", "LOOP_LEARNING_DIR": str(ldir)},
-                        extract=stub_ext)
-        assert r.rc == 0, r.result
-        assert ldir.is_dir() and (ldir / "pending.json").is_file(), \
-            "学习存储落盘在 env 指定的目录"
-    assert dict(os.environ) == before_env
-    print("6 learning env reaches learning_dir via Deps.env, os.environ untouched")
+    # 6 已随学习整线退役删除（ADR-0027 决定 1）：LOOP_LEARNING/LOOP_LEARNING_DIR
+    #   不再有任何读取点，原「学习 env 到达 learning_dir」用例失去被测对象。
 
-    # 7 http_open/run_cmd 经 Deps 注入（不再替换模块全局）；探针在抽取里各调一次。
+    # 7 http_open/run_cmd 经 Deps 注入（不再替换模块全局）：直接读注入面。
     saved_open, saved_cmd = dispatch.webhook_open, dispatch.run_cmd
-    calls = []
-    marker_open = lambda req, timeout, proxies: calls.append(("open", req, proxies))
-    marker_cmd = lambda argv, timeout_s: calls.append(("cmd", list(argv), timeout_s))
-
-    def probe_extract2(deps, request, turn_path, injection):
-        deps.run_cmd(["probe-cmd"], 7)
-        deps.http_open("probe-req", 5, {"https": "p"})
-        return extraction(EXT)
-
-    w = world_with_terminal()
-    with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-7"), world=w,
-                        http_open=marker_open, run_cmd=marker_cmd,
-                        extract=probe_extract2)
-        assert r.rc == 0, r.result
-    assert ("cmd", ["probe-cmd"], 7) in calls, calls
-    assert ("open", "probe-req", {"https": "p"}) in calls, calls
+    calls7 = []
+    marker_open7 = lambda req, timeout, proxies: calls7.append(("open", req, proxies))
+    marker_cmd7 = lambda argv, timeout_s: calls7.append(("cmd", list(argv), timeout_s))
+    deps = dispatch.Deps(http_open=marker_open7, run_cmd=marker_cmd7)
+    deps.run_cmd(["probe-cmd"], 7)
+    deps.http_open("probe-req", 5, {"https": "p"})
+    assert ("cmd", ["probe-cmd"], 7) in calls7, calls7
+    assert ("open", "probe-req", {"https": "p"}) in calls7, calls7
     assert dispatch.webhook_open is saved_open and dispatch.run_cmd is saved_cmd
     print("7 injected http_open/run_cmd reach Deps surface, module globals untouched")
 
-    # 9 proxy_resolution 经 Deps 注入（不再替换模块全局）；探针在抽取里调一次。
+    # 9 proxy_resolution 经 Deps 注入（不再替换模块全局）：直接读注入面。
     saved_proxy = dispatch.webhook_proxy_resolution
     marker_proxy = lambda url: ({"https": "http://proxy.invalid:1"}, "env")
-    proxy_seen = []
-
-    def probe_extract4(deps, request, turn_path, injection):
-        proxy_seen.append(deps.proxy_resolution("https://example.invalid/x"))
-        return extraction(EXT)
-
-    w = world_with_terminal()
-    with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-9"), world=w,
-                        proxy_resolution=marker_proxy, extract=probe_extract4)
-        assert r.rc == 0, r.result
-    assert proxy_seen == [({"https": "http://proxy.invalid:1"}, "env")], proxy_seen
+    deps = dispatch.Deps(proxy_resolution=marker_proxy)
+    assert deps.proxy_resolution("https://example.invalid/x") == (
+        {"https": "http://proxy.invalid:1"}, "env")
     assert dispatch.webhook_proxy_resolution is saved_proxy
     print("9 injected proxy_resolution reaches Deps surface, module global untouched")
 
-    # 9c 异常退出也无条件恢复：轮内抛异常（extract 探针炸）时模块全局与 os.environ
-    #   仍恢复原样（harness 已不写 os.environ，这里顺带守住），异常原样外抛。
+    # 9c 异常退出也无条件恢复：轮内抛非预期异常时模块全局与 os.environ 仍原样，
+    #    异常原样外抛（harness 已不写 os.environ，这里顺带守住）。
     before_env = dict(os.environ)
     saved_all = (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
                  dispatch.webhook_open, dispatch.run_cmd,
                  dispatch.webhook_proxy_resolution)
-
-    def boom_extract(deps, request, turn_path, injection):
-        raise RuntimeError("probe boom")
-
-    w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
         try:
-            harness.run(base_argv(td, "harness-9c"), world=w,
-                        http_open=marker_open, run_cmd=marker_cmd,
-                        proxy_resolution=marker_proxy, extract=boom_extract)
+            harness.run(base_argv(td, "harness-9c"), world=BoomWorld())
             raise AssertionError("异常须原样外抛")
         except RuntimeError as e:
             assert str(e) == "probe boom", e

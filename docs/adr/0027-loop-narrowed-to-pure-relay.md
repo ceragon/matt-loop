@@ -52,12 +52,22 @@ loop 从传话工具长成了「抽取＋预测＋学习」的复杂形态：三
      （ADR-0025）新建放行；
    - 字节一致、序列化一次、落盘先于 POST、唤醒优先、早期 error 路径安全、
      先 notify 后 result 等 ADR-0014 其余契约不动。
-5. **result.json 十键**（Q4=B）：`ok`、`release_id`、`target`、`elapsed_s`、
-   `complete`、`complete_reason`、`raw_record`、`turn_record`、`run_record`
-   （＝`.turn.md`）、`reply`。`anchor_found` 砍——回声是否命中统一看
+5. **result.json 封闭白名单**（Q4=B；#141 收尾改判，替代票面「十键」措辞）：
+   成功只 `ok`、`reply`、`release_id` 三键，仅异常条件加 `complete:false`＋
+   `complete_reason`（缺席＝完整且干净）；error 只 `ok:false`、`release_id`、
+   `error{kind,message,hints}`，已知完整性标记时加 `complete`/`complete_reason`。
+   其余字段一律不进 result——`raw_record`/`turn_record`/`run_record`/`phase`/
+   `task_name`/`turn`/`status`/`chars`/`prompt_sha256`/`target`/`elapsed_s`/`reset`/
+   `target_model` 及全部 facts 投影；过程细节看台账（路径可由 `release_id` 推导：
+   `runs/<id>.json`/`.raw.md`/`.turn.md`）。`anchor_found` 砍——回声是否命中统一看
    `complete_reason`；`extract_backend`、`rewritten`、选段字段与全部学习键退役。
-   error 的 result.json 仍全量（诊断、部分状态、`message/hints`），只去掉退役键。
-   台账（重复放行闸）原样不动，`echo_found` 等过程键仍在台账。
+   交付层发送诊断（`webhook`/`webhook_error`/`webhook_error_detail`/
+   `notify_record_error`）由 `emit_result` 追加进 result，不在封闭投影内、也不进
+   通知。台账（重复放行闸）原样不动，`echo_found` 等过程键仍在台账。
+   > 补记（#141 预检期 facts 补写）：「台账原样不动」仅指重复放行闸与写入时序；
+   > 台账内容契约配套改判——open 那一刻把预检期已进 ctx 的 facts 全量补写进首版
+   > 台账（键序稳定），预检领养产物与空间／清理告警必须在台账可查（ADR-0022
+   > 决定 2 改判，见其顶部注记）。预检失败仍零写入、id 不消耗，不变。
 6. **退役清单**：env `LOOP_API_BASE/KEY/MODEL/MAX_TOKENS`、
    `LOOP_EXTRACT_BACKEND`、`LOOP_LEARNING`、`LOOP_LEARNING_DIR`；flag
    `--extract-timeout`、`--pi-model`；受理里的「抽取后端配置」静态闸；error kind
@@ -111,6 +121,10 @@ loop 从传话工具长成了「抽取＋预测＋学习」的复杂形态：三
 ## Consequences
 
 - 零配置地板成为唯一路径：装齐 Herdr＋Python 即可跑，不再有抽取 endpoint 配置面。
+- result 收成封闭白名单（决定 5 改判）：交付事实（ok/reply/release_id＋异常条件
+  完整性标记）与发送诊断之外的过程细节一律读台账，路径由 release_id 推导；调用方
+  判读路径不变（先 notify、需要细节再 result、需要过程审计/回看读台账）。台账成为
+  过程审计的唯一事实源，result 不再兼任「全量过程快照」。
 - 识别责任全在调用方：传话助手读 reply 自行判断是否需拍板、结论为何；选项卡／
   一句话交回纪律不变。
 - 「新任务」三件套变两件套（换显示名＋推荐重置）：「已编辑：新任务，上轮预测

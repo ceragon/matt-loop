@@ -10,7 +10,7 @@
   T2 复活/重建缺参 → 同 T1。
   T3 校验边界：空/65 字/含换行/含控制字符 → bad_args、exit 2、零发送；
      64 字中文含空格通过；任何分流都校验。
-  T4 创建成功 → 调用序 领养→tab.rename→ls 复核→主发送；result display_name；
+  T4 创建成功 → 调用序 领养→tab.rename→ls 复核→主发送；台账 display_name；
      台账 naming phase。
   T5 rename 命令失败 → ok:true、主任务照发、display_name_warning.reason=rename_error。
   T6 复核名不符 → warning rename_mismatch（带实际名）、ok:true。
@@ -112,7 +112,7 @@ def main():
     rc, res, led, _ = run_round(w, "dn-create-req", launch=LAUNCH, cwd="/proj",
                                 expect_proc="claude", display_name=DISPLAY, td=td)
     assert rc == 0 and res["ok"], res
-    assert res["display_name"] == DISPLAY, res
+    assert led["display_name"] == DISPLAY, res
     print("T1 create display_name_required: rc2 id unconsumed, same-id retry ok")
 
     # T2 复活/重建缺 --display-name：同 T1（rc2、零发送/零 kill、id 不消耗、补参同 id 重试）
@@ -138,7 +138,7 @@ def main():
         rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
                                     cwd="/proj", expect_proc="claude", display_name=DISPLAY,
                                     td=td, **kw)
-        assert rc == 0 and res["ok"] and res["display_name"] == DISPLAY, (scenario, res)
+        assert rc == 0 and res["ok"] and led["display_name"] == DISPLAY, (scenario, res)
     print("T2 revive/rebuild display_name_required: rc2 id unconsumed, same-id retry ok")
 
     # T3 机械校验边界：空/65 字/含换行/含控制字符 → bad_args rc2、零发送、id 不消耗；
@@ -167,7 +167,7 @@ def main():
         rc, res, led, td = run_round(w, "dn-good-%d" % len(good),
                                      launch=LAUNCH, cwd="/proj", expect_proc="claude",
                                      display_name=good)
-        assert rc == 0 and res["ok"] and res["display_name"] == good, (repr(good), res)
+        assert rc == 0 and res["ok"] and led["display_name"] == good, (repr(good), res)
     print("T3 validation boundaries: empty/65/newline/control -> bad_args rc2 any branch; 64-CJK+space ok")
 
     # T4 创建成功：调用序 领养→tab.rename→ls 复核→主发送；result display_name；台账 naming 痕迹。
@@ -178,8 +178,9 @@ def main():
     rc, res, led, td = run_round(w, "dn-create-ok", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
-    assert res["display_name"] == DISPLAY and "display_name_warning" not in res, res
+    assert "display_name" not in res and "display_name_warning" not in res, res
     assert led["display_name"] == DISPLAY and led.get("naming_done_at"), led
+    assert "display_name_warning" not in led, led
     # tab.rename 载荷 {id, name}，name 是放行原文
     renames = [c for c in w.app_calls if c[0] == "do" and c[1] == "tab.rename"]
     assert len(renames) == 1, w.app_calls
@@ -202,10 +203,9 @@ def main():
     rc, res, led, td = run_round(w, "dn-rename-err", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
-    assert res["display_name"] == DISPLAY, res
-    assert res["display_name_warning"]["reason"] == "rename_error", res
+    assert led["display_name"] == DISPLAY, res
     assert led["display_name_warning"]["reason"] == "rename_error", led
-    new_addr = res["target_address"]
+    new_addr = led["target_address"]
     assert w.sends[-1] == (new_addr, PROMPT, True), "主任务照发"
     print("T5 rename command failure: ok, main sent, warning rename_error ok")
 
@@ -219,7 +219,7 @@ def main():
     rc, res, led, td = run_round(w, "dn-mismatch", expect_proc="claude",
                                  display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
-    warn = res["display_name_warning"]
+    warn = led["display_name_warning"]
     assert warn["reason"] == "rename_mismatch" and warn["actual"] == "旧名", warn
     assert w.sends[-1] == ("t50", PROMPT, True), "主任务照发"
     print("T6 recheck mismatch: ok, warning rename_mismatch with actual name ok")
@@ -232,9 +232,9 @@ def main():
     rc, res, led, td = run_round(w, "dn-no-tab", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
-    assert res["display_name_warning"]["reason"] == "no_tab", res
-    assert res["display_name"] == DISPLAY, res
-    new_addr = res["target_address"]
+    assert led["display_name_warning"]["reason"] == "no_tab", res
+    assert led["display_name"] == DISPLAY, res
+    new_addr = led["target_address"]
     assert w.sends[-1] == (new_addr, PROMPT, True), "主流程继续"
     print("T9 tab not locatable: ok, warning no_tab, main flow continues ok")
 
@@ -262,7 +262,7 @@ def main():
         renames = [c for c in w.app_calls if c[0] == "do" and c[1] == "tab.rename"]
         assert len(renames) == 1, (preset, w.app_calls)
         assert json.loads(renames[0][2])["name"] == DISPLAY, renames
-        assert res["display_name"] == DISPLAY and "display_name_warning" not in res, res
+        assert led["display_name"] == DISPLAY and "display_name_warning" not in led, res
     print("T8 reuse with display-name: exactly one tab.rename (overwrite, no compare/skip) ok")
 
     # T11 两参同缺（launch＋display_name）：launch_required 先报（预检顺序，Decision 3）
@@ -273,7 +273,7 @@ def main():
     assert _runs(w) == [] and led is None
     print("T11 both launch+display missing: launch_required reported first ok")
 
-    # T12 error 也回显 display_name＋warning（US17）：既有路径 rename 告警后主任务发送失败
+    # T12 error 台账也回显 display_name＋warning（US17）：既有路径 rename 告警后主任务发送失败
     w = FakeHerdr()
     _existing(w)
     _main_space(w, panes=("t50",))
@@ -282,9 +282,9 @@ def main():
     rc, res, led, td = run_round(w, "dn-err-echo", expect_proc="claude",
                                  display_name=DISPLAY)
     assert rc == 1 and res["error"]["kind"] == "hc_failed", res
-    assert res["display_name"] == DISPLAY, res
-    assert res["display_name_warning"]["reason"] == "rename_error", res
-    print("T12 error result echoes display_name + warning (rename attempted) ok")
+    assert led["display_name"] == DISPLAY, res
+    assert led["display_name_warning"]["reason"] == "rename_error", res
+    print("T12 error ledger echoes display_name + warning (rename attempted) ok")
 
     # T13 未尝试 rename 不回显（Decision 8）：创建启动失败（naming 未跑），传了 display_name
     #     但 result 无 display_name 字段（尝试过 rename 才带）。

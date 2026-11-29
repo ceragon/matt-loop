@@ -29,7 +29,7 @@ from pathlib import Path
 import helpers
 import snapshot
 from fake_herdr import FakeHerdr
-from helpers import EXT, LAUNCH, NAME, DISPLAY, SCREEN
+from helpers import LAUNCH, NAME, DISPLAY, SCREEN
 
 UPDATE = snapshot.update_requested()
 
@@ -39,8 +39,7 @@ def case(name, world, td, *, rid, target="t99", extra=(),
     """装配 argv、经 SnapshotWorld 跑一轮、比对快照；返回 harness 结果。"""
     a = snapshot.argv(td, rid, target=target, extra=extra, wall_clock=wall_clock)
     return snapshot.run_case(
-        name, world, td, a, update=UPDATE,
-        extract=helpers.ext(EXT), screen_after_run=screen_after_run)
+        name, world, td, a, update=UPDATE, screen_after_run=screen_after_run)
 
 
 def _create_world(effect="agent"):
@@ -149,7 +148,8 @@ def main():
         r = case("create_launch_send_failure", w, td, rid="snap-launch-err-1",
                  target=NAME, extra=_fresh_extra(), screen_after_run=SCREEN)
         assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed"
-        assert r.result["launched"] is True and "launch_sent" not in r.result
+        assert "launched" not in r.result and "launch_sent" not in r.result
+        assert r.ledger["launched"] is True and "launch_sent" not in r.ledger
     print("10 launch send failure snapshot ok")
 
     # 11 等 agent 就绪超时（前台一直 shell）：launch_failed，启动已发
@@ -159,7 +159,7 @@ def main():
                  target=NAME, extra=_fresh_extra(), wall_clock="0.3",
                  screen_after_run=SCREEN)
         assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed"
-        assert r.result["launch_sent"] is True
+        assert "launch_sent" not in r.result and r.ledger["launch_sent"] is True
     print("11 agent-ready timeout snapshot ok")
 
     # 12 rebuild_busy：working 占位者拒杀
