@@ -11,6 +11,7 @@ ADR-0027 切片②：抽取与逐字校验（`verify_extraction`/`verify_reply`/
 
 import hashlib
 import re
+import unicodedata
 
 
 def _strip_ws(s):
@@ -61,64 +62,134 @@ def verbatim_present(value, text):
     return _strip_ws(value) in _strip_ws(text)
 
 
-def cut_turn(text, anchor):
-    """断轮（Turn Cut，ADR-0013）：从回读全文里机械切出本轮段，确定性、不用模型。
+# 行首装饰归一字符上限（ADR-0028 决定 2）：纯常量，不按 kind 配置。
+# 字符类才是真闸（跳过的装饰不得含字母），32 只防无限扫。
+ALIGN_DECOR_MAX = 32
 
-    优先取「去前导空白后以 ❯ 开头且含锚点」的最后一行（提示词回声形态），从该行
-    切到全文末尾——回复正文引用锚点但无 ❯ 前缀时不会误切回复开头。无 ❯ 形态回声
-    时退化为含锚点的最后一行；锚点完全找不到则整段使用（诊断不因断轮失败再丢失）。
-    锚点匹配沿用 verbatim_present（字面＋去空白折叠容错）。选中的回声行保留在段内。
-    返回 (turn_text, echo_found, cut_line)：cut_line 是 1 起切点行号；整段使用时
-    echo_found=False、cut_line=1、turn_text 逐字等于全文。
+
+def _is_letter(ch):
+    """Unicode L* 类（含汉字与英文字母）：行首装饰的硬闸判据。"""
+    return unicodedata.category(ch).startswith("L")
+
+
+def _first_letter_norm_index(norm):
+    """归一文本里首个字母的下标；无字母时返回长度（所有位置都可作起点）。"""
+    for i, ch in enumerate(norm):
+        if _is_letter(ch):
+            return i
+    return len(norm)
+
+
+def _raw_index_after_norm(line, n):
+    """原文里跳过 n 个归一（非空白）字符、再跳过紧随空白后的下标。
+    n=0 不跳（返回 0），供「无装饰」起点用。"""
+    if n <= 0:
+        return 0
+    count = 0
+    idx = 0
+    while idx < len(line) and count < n:
+        if not line[idx].isspace():
+            count += 1
+        idx += 1
+    while idx < len(line) and line[idx].isspace():
+        idx += 1
+    return idx
+
+
+def align_echo(lines, prompt_norm):
+    """原文对齐（Prompt-Original Alignment，ADR-0028 决定 2）：断轮干净层与剥回声共用。
+
+    以提示词归一文本为锚，从段首逐行消耗：每行在「0…首个字母位置（含）且 ≤32 归一
+    字符」的起点范围内找可对齐起点，跳过不含字母（Unicode L*，含汉字与英文字母）
+    的行首装饰；跳过装饰后该行剩余全部归一文本须为提示词剩余部分的前缀（行粒度，
+    不允许行中间对齐、行尾剩正文）。首行与续行同一规则，无首行特判。
+    返回 (consumed, skipped)：consumed＝被完整消耗、恰好拼出整条提示词的整行数，
+    对齐失败（含未完整消耗、空输入）为 0；skipped＝逐行实际跳过的行首装饰原文
+    （按消耗次序，只记非空装饰），供断轮台账诊断（决定 5）。不认任何渲染符号。
+    """
+    consumed = 0
+    skipped = []
+    pos = 0
+    for raw in lines:
+        rest = prompt_norm[pos:]
+        if not rest:
+            break
+        norm = _strip_ws(raw)
+        first_letter = _first_letter_norm_index(norm)
+        chosen = None
+        for p in range(min(first_letter, ALIGN_DECOR_MAX) + 1):
+            raw_idx = _raw_index_after_norm(raw, p)
+            body = _strip_ws(raw[raw_idx:])
+            if rest.startswith(body):
+                chosen = (p, raw_idx, body)
+                break
+        if chosen is None:
+            return 0, []
+        p, raw_idx, body = chosen
+        if p:
+            skipped.append(raw[:raw_idx])
+        pos += len(body)
+        consumed += 1
+    if consumed == 0 or pos != len(prompt_norm):
+        return 0, []
+    return consumed, skipped
+
+
+def cut_turn(text, anchor, prompt_text):
+    """断轮（Turn Cut，ADR-0013；两层与原文对齐判据 ADR-0028 决定 1）。
+
+    干净层：在含锚点（预过滤）的行里从末行向前扫，取最后一个「从该行起原文对齐能
+    完整消耗整条提示词」的位置为切点——回复正文只引用锚点、不含全文时对齐失败，
+    不会误切回复开头。干净层全不命中退降级层：含锚点的最后一行（剥回声判
+    echo_degraded，折叠回声仍能切到本轮）；锚点完全找不到则整段使用。`❯` 等符号
+    枚举已删，诊断走返回值（台账，决定 5）。锚点匹配沿用 verbatim_present。
+    选中的回声行保留在段内。返回 (turn_text, echo_found, cut_line, layer, skipped)：
+    cut_line 是 1 起切点行号；layer ∈ aligned／anchor_fallback／whole；skipped 是
+    干净层实际跳过的行首装饰原文（非干净层为空）。整段使用时 echo_found=False、
+    cut_line=1、turn_text 逐字等于全文。
     """
     lines = text.splitlines(keepends=True)
+    prompt_norm = _strip_ws(prompt_text)
     cut = None
-    for i in range(len(lines) - 1, -1, -1):
-        if lines[i].lstrip().startswith("❯") and verbatim_present(anchor, lines[i]):
-            cut = i
-            break
+    layer = "whole"
+    skipped = []
+    if prompt_norm:
+        for i in range(len(lines) - 1, -1, -1):
+            if not verbatim_present(anchor, lines[i]):
+                continue
+            consumed, aligned_skipped = align_echo(lines[i:], prompt_norm)
+            if consumed:
+                cut, layer, skipped = i, "aligned", aligned_skipped
+                break
     if cut is None:
         for i in range(len(lines) - 1, -1, -1):
             if verbatim_present(anchor, lines[i]):
-                cut = i
+                cut, layer = i, "anchor_fallback"
                 break
     if cut is None:
-        return text, False, 1
-    return "".join(lines[cut:]), True, cut + 1
+        return text, False, 1, "whole", []
+    return "".join(lines[cut:]), True, cut + 1, layer, skipped
 
 
 def strip_echo(turn_text, prompt_text):
-    """回声剥离（ADR-0026 决定 3，ADR-0027 转正为核心投递步）：确定性机械步，不用模型。
+    """回声剥离（ADR-0026 决定 3，ADR-0027 转正，ADR-0028 原文对齐）：确定性机械步。
 
-    脚本手里有发送提示词原文：从断轮切点（回声行）起，把段首逐行去空白归一后与
-    提示词归一文本做前缀匹配，消耗掉回声及其软换行续行（首行先剥回声标记与前导
-    空白——标记按 target kind 归一：claude「❯」、agy「>」，只认这两种实证形态，
-    不猜其他；ADR-0027 决定 2 注记）；提示词归一文本被**完整消耗**且仍有剩余行时，
-    首个不匹配行即回复首行。
+    脚本手里有发送提示词原文：从断轮切点（回声行）起，用与断轮共用的 align_echo
+    消耗回声及其软换行续行——首行与续行同规则跳过不含字母且 ≤32 归一字符的行首
+    装饰，不认任何渲染符号（`❯`／`>` 枚举已删）。提示词被**完整消耗**且仍有剩余行
+    时，首个不匹配行即回复首行。
     返回 (body, warning)：干净剥离 warning=None。
     不猜（echo_degraded）：首行即不匹配、提示词未消耗完（TUI 折叠回声「首行＋…」
-    等匹配发散）、或消耗完无剩余行（空回复）——退回含回声行的段全文，交调用方
-    自识别。锚点完全未命中（whole_segment）由调用方按 echo_found 判定，不进本函数。
+    等发散）、或消耗完无剩余行（空回复）——退回含回声行的段全文，交调用方自识别。
+    行尾装饰（右边框等）scope 外，遇到即诚实降级（ADR-0028 决定 4）。锚点完全未命中
+    （whole_segment）由调用方按 echo_found 判定，不进本函数。
     """
     prompt_norm = _strip_ws(prompt_text)
     lines = turn_text.splitlines(keepends=True)
-    consumed = ""
-    i = 0
-    while i < len(lines):
-        ln = lines[i]
-        if i == 0:
-            ln = ln.lstrip()
-            if ln.startswith(("❯", ">")):
-                ln = ln[1:]
-        cand = consumed + _strip_ws(ln)
-        if cand and prompt_norm.startswith(cand):
-            consumed = cand
-            i += 1
-        else:
-            break
-    if i == 0 or consumed != prompt_norm or i >= len(lines):
-        return turn_text, "echo_degraded"
-    return "".join(lines[i:]), None
+    consumed, _skipped = align_echo(lines, prompt_norm)
+    if consumed and consumed < len(lines):
+        return "".join(lines[consumed:]), None
+    return turn_text, "echo_degraded"
 
 
 # 折叠判据（ADR-0019，#79）：只认 claude 实证形态，两独立分支。

@@ -55,6 +55,10 @@
   "echo_found": true,
   "turn_cut_line": 1,
   "turn_chars": 23,
+  "turn_cut_layer": "aligned",
+  "turn_cut_skipped": [
+   "❯ "
+  ],
   "hc_read": {
    "complete": true,
    "how": "screen",

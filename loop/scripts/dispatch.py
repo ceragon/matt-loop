@@ -215,8 +215,8 @@ from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零�
     RESERVED_ID_RE, SESSION_NAME_RE,
 )
 from turn import (  # noqa: E402,F401
-    FOLD_COUNT_RE, FOLD_HINT, SESSION_START_RE,
-    cut_turn, find_session_start_trigger, fold_hits,
+    ALIGN_DECOR_MAX, FOLD_COUNT_RE, FOLD_HINT, SESSION_START_RE,
+    align_echo, cut_turn, find_session_start_trigger, fold_hits,
     generate_short_task_name, normalize_paste, strip_echo, utf16_units,
     verbatim_present,
 )
