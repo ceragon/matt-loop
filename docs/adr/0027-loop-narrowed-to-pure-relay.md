@@ -46,7 +46,8 @@ loop 从传话工具长成了「抽取＋预测＋学习」的复杂形态：三
 3. **异常统一 `complete:false`＋`complete_reason`**（Q2=B、Q3=B）：不设
    `reply_warning`/`turn_text_warning`，异常只有一条可判别通道。值域沿用列表形态、
    可多值并存：
-   - `fold_markers`：折叠判据（ADR-0019）照旧；
+   - ~~`fold_markers`：折叠判据（ADR-0019）照旧；~~（#149 修订：折叠命中退出
+     `complete_reason` 值域，降为台账诊断键 `turn_fold_hits`，不进 result／通知。）
    - `echo_degraded`：剥离发散（部分消耗／消耗完无剩余行），reply 退回首行起
      整段（含回声行）；
    - `whole_segment`：回声完全没命中，reply 退回整段回读（可能混旧轮）；

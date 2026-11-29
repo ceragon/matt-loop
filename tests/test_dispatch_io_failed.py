@@ -216,9 +216,10 @@ def main():
 
     # 6 回读后台账写失败（世界组合：read 命令后把台账换成目录）→ 已开态 io_failed，
     #   且已知完整性标记随 error 带出（ADR-0027 决定 5：error 已知 complete 时另带
-    #   complete/complete_reason）。屏幕含折叠判据 → readback 记 complete:false＋
-    #   fold_markers；Journal.get 读内存 _data，磁盘台账虽坏标记仍可投影。
-    w = world(screen="❯ " + PROMPT + "\n… +5 lines\n已完成该功能。")
+    #   complete/complete_reason）。屏幕触及 1000 行回读上限 → readback 当场记
+    #   truncated（#149 后折叠命中不再产标记，回声类标记要等剥回声阶段，此时尚未到）；
+    #   Journal.get 读内存 _data，磁盘台账虽坏标记仍可投影。
+    w = world(screen="\n".join("补足行 %d" % i for i in range(1004)))
     holder = {}
 
     def setup_read(td):
@@ -232,7 +233,7 @@ def main():
     o = run_round("io-read-1", BreakingWorld(w, "read", break_read), setup=setup_read)
     assert_delivered(o, "io_failed", opened=True)
     res = o["res"]
-    assert res["complete"] is False and res["complete_reason"] == ["fold_markers"], res
+    assert res["complete"] is False and res["complete_reason"] == ["truncated"], res
     # 封闭白名单＋完整性标记：投影键集恰好 result_fields，error 子对象恰好三键。
     assert set(res) - RESULT_DELIVERY_FIELDS == result_fields(res), res
     assert set(res["error"]) == set(ERROR_FIELDS), res

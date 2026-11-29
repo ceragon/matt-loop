@@ -205,14 +205,15 @@ FOLD_HINT = "ctrl+o to expand"
 
 
 def fold_hits(turn_text, prompt_text):
-    """折叠判据（ADR-0019）：返回命中行列表（空＝完整）。命中不阻断，只标记 complete:false。
+    """折叠判据（ADR-0019）：返回命中行列表（空＝完整）。命中只写台账诊断。
 
     两独立分支：去前导空白后行首匹配 … +N lines；行内含 ctrl+o to expand。
     回声排除：本轮段里与提示词某行（去首尾空白后）精确相同的行不参与——
     自己发出去的已知文本不是 TUI 渲染证据。.turn.md 本身不动（逐字校验语料维持 ADR-0013）。
+    命中结果只进台账键 turn_fold_hits（#149），不进 result/complete_reason、不进通知：
+    判据抓到的是工具块折叠（不可恢复、不影响回复正文），原设计目标已由 1000 行回读覆盖。
     残余（降级吸收）：回声首行带 ❯ 前缀、超宽行软换行碎段无法精确匹配；
     其他 kind 与键位重映射形态可能漏检（ADR-0019 缺口声明）。
-    返回值目前只取真值（是否命中）；行文本保留供人工复核对照，不进 result。
     """
     prompt_lines = {ln.strip() for ln in prompt_text.splitlines() if ln.strip()}
     hits = []
