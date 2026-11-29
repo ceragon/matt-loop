@@ -210,8 +210,6 @@ class RunState:
         # 回答全文投递步（ADR-0027 决定 2/3）：断轮段剥回声后的回复全文，与
         # turn_text（含回声的本轮原料）不再逐字相同；异常经 complete_reason 判别。
         self.reply = None
-        # 折叠判据命中行（#149）：只进台账 turn_fold_hits 作诊断，不进 result/通知。
-        self.fold_hits = []
         self.truncated = False
         # 完整性标记（readback/deliver_reply 填）：成功投影仅异常条件带出。
         self.complete = None
@@ -271,7 +269,9 @@ class RunState:
             "release_id": self.request.release_id,
             "error": {"kind": e.kind, "message": e.message, "hints": e.hints},
         }
-        # 完整性标记（ADR-0019）：回读后发生的错误（如投递阶段的本地 IO 失败）不丢折叠标记。
+        # 完整性标记（ADR-0027 决定 3）：回读后发生的错误（如投递阶段的本地 IO 失败）
+        # 不丢已判定的 echo_degraded／whole_segment／truncated 标记（折叠命中已退出值域，
+        # #149）。
         # 判据是「键存在」：complete=False 是合法值（哨兵区分缺键）；未知则不带。
         complete = self.journal.get("complete", _MISSING)
         if complete is not _MISSING:
@@ -1516,7 +1516,6 @@ def readback(state, herdr, admitted):
     anchor_found = verbatim_present(admitted.anchor, screen)
     turn_text, echo_found, cut_line, cut_layer, cut_skipped = cut_turn(
         screen, admitted.anchor, admitted.text)
-    fold_hit_lines = fold_hits(turn_text, admitted.text)
     # 触及上限＝返回行数达到请求的 1000 行；保守标 truncated（ADR-0027 决定 3）。
     truncated = len(screen.splitlines()) >= READ_LINES
     reasons = _complete_reasons(truncated=truncated)
@@ -1526,7 +1525,6 @@ def readback(state, herdr, admitted):
     admitted.turn_path.write_text(turn_text, encoding="utf-8", newline="")
     state.turn_text = turn_text
     state.echo_found = echo_found
-    state.fold_hits = fold_hit_lines
     state.truncated = truncated
     state.complete = complete
     state.complete_reason = reasons
@@ -1536,7 +1534,7 @@ def readback(state, herdr, admitted):
         elapsed_s=elapsed, chars=len(screen),
         echo_found=echo_found, turn_cut_line=cut_line, turn_chars=len(turn_text),
         turn_cut_layer=cut_layer, turn_cut_skipped=cut_skipped,
-        turn_fold_hits=fold_hit_lines,
+        turn_fold_hits=fold_hits(turn_text, admitted.text),
         hc_read={"complete": read.raw.get("complete"), "how": read.raw.get("how"),
                  "why": read.raw.get("why")},
         complete=complete, complete_reason=reasons, anchor_found=anchor_found,
