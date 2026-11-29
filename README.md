@@ -65,8 +65,10 @@ caller agent (any LLM agent that can run shell commands) uses it to:
    prompt to produce the **verbatim reply** (the script filters nothing and
    calls no model; figuring out what the reply means is the caller's job),
 4. optionally POST a notification projection (`notify.json`, byte-identical to the
-   request body) to a webhook so the caller can be woken up. The full `result.json`
-   stays the audit/review source of truth; callers read the narrow projection first.
+   request body) to a webhook so the caller can be woken up. `result.json` is a
+   closed whitelist (delivery facts plus webhook diagnostics); the ledger is the
+   process audit/review source of truth (paths derive from the release id).
+   Callers read the notification projection first.
 
 The script does **mechanics only**. Every workflow decision lives in the
 caller's prompts; the main program only controls the loop. No wrappers, no

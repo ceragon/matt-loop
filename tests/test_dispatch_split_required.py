@@ -215,7 +215,8 @@ def main():
         w = _world(turn=5)
         rc, res, lp, _ = run_case("/wayfinder #7\n请绘图", td, w, "split-12", reset="clear")
         assert rc == 2 and res["error"]["kind"] == "split_required", res
-        assert res["reset"] == "clear" and res["error"]["reset_sent"] is False, res
+        # 静态闸台账未开：reset/reset_sent 不再随 result 交付（封闭白名单），零发送。
+        assert "reset" not in res and "reset_sent" not in res["error"], res
         assert w.hc_calls == [] and not lp.exists()
         print("12 --reset clear + multiline: still refused (reset does not exempt)")
 

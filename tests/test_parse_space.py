@@ -150,7 +150,8 @@ def test_caller_zero_match_policies():
             r = harness.run(_cli_argv(td, "ps-adopt-zero", NAME, path,
                                       ("--expect-proc", "claude")), world=w)
             assert r.rc == 0 and r.result["ok"], r.result
-            assert r.result["space_created"] is True, r.result
+            # 既有路径预检领养：space_created 不进 result/台账，建空间经 app_calls 复核。
+            assert "space_created" not in r.result, r.result
             news = [json.loads(c[2]) for c in w.app_calls
                     if c[0] == "do" and c[1] == "space.new"]
             assert news == [{"name": Path(path).name, "folder": path,

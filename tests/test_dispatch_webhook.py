@@ -12,7 +12,7 @@ proxy_resolution / clock 注入，断言只认 rc、stdout JSON、result.json �
   5 只配 URL 或只配密钥：仍 off。
   6 HTTP 401：不重试不兜底（attempts=1），webhook=failed＋webhook_error="HTTP 401"，密钥/URL 不进 stdout/结果/stderr。
   7 URLError：只记类名，不记 str(e)。
-  8 早停 error（bad_release_id，未算 task_name）：正文同样只三键投影；全量结果仍带 release_id/target，传 --expect-proc 也不进通知。
+  8 早停 error（bad_release_id，未算 task_name）：正文同样只三键投影；result 仍带 release_id（target 归台账），传 --expect-proc 也不进通知。
   9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功）：退避 (0.5, 1.0)，webhook=sent。
   10 HTTP 502 可重试：第 1 次 502、第 2 次成功 → webhook=sent。
   11 走代理时 HTTP 401 不重试也不直连兜底：仅 1 次、无 fallback_direct。
@@ -36,7 +36,8 @@ from unittest import mock
 
 import harness
 from harness import dispatch
-from helpers import ERROR_FIELDS, PROMPT, world, notify_fields
+from helpers import (ERROR_FIELDS, PROMPT, world, notify_fields, result_fields,
+                     RESULT_DELIVERY_FIELDS)
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -123,14 +124,17 @@ def main():
     assert req.get_header("Authorization") == "Bearer " + SECRET, req.headers
     assert req.get_header("X-loop-secret") is None, req.headers  # 旧头不再发送
     body = json.loads(req.data.decode("utf-8"))
-    # 成功通知只 ok＋reply 两键（ADR-0027 决定 4）：寻址/审计字段只在全量结果。
+    # 成功通知只 ok＋reply 两键（ADR-0027 决定 4）：寻址/过程字段归台账。
     assert body["ok"] is True and "reply" in body, body
     assert "release_id" not in body and "target" not in body, body
-    assert res["release_id"] == "wh-sent-1" and res["target"] == "t99", res
-    # 成功通知是瘦身投影（ADR-0027 决定 4）：task_name 等审计字段只在全量结果，不进 POST 正文
+    assert res["release_id"] == "wh-sent-1" and "target" not in res, res
+    assert r.ledger["target"] == "t99", r.ledger
+    # 成功通知是瘦身投影（ADR-0027 决定 4）：task_name 等过程字段归台账，不进 POST 正文/result
     assert set(body) == notify_fields(res), body
+    assert set(res) - RESULT_DELIVERY_FIELDS == result_fields(res), res
     assert "run_record" not in body, body
-    assert "task_name" not in body and res["task_name"] == dispatch.generate_short_task_name("wh-sent-1"), body
+    assert "task_name" not in body and "task_name" not in res, body
+    assert r.ledger["task_name"] == dispatch.generate_short_task_name("wh-sent-1"), r.ledger
     assert "expect_proc" not in body and "expect_proc" not in res, body
     assert "webhook" not in body  # POST 发生在记 webhook 字段之前
     assert SECRET not in json.dumps(res, ensure_ascii=False)  # 密钥不进 stdout
@@ -165,8 +169,9 @@ def main():
     assert set(body["error"]) == set(ERROR_FIELDS), body
     assert "release_id" not in body and "target" not in body, body
     assert "task_name" not in body and "prompt_sha256" not in body, body
-    assert res["release_id"] == "wh-err-1" and res["target"] == "t99", res
-    assert res["task_name"] == dispatch.generate_short_task_name("wh-err-1"), res
+    assert res["release_id"] == "wh-err-1" and "target" not in res, res
+    assert r.ledger["target"] == "t99", r.ledger
+    assert r.ledger["task_name"] == dispatch.generate_short_task_name("wh-err-1"), r.ledger
     print("4 error path notifies webhook with error three-key projection ok")
 
     # 5 只配一半：仍 off
@@ -222,10 +227,10 @@ def main():
     assert set(body["error"]) == set(ERROR_FIELDS), body
     assert "release_id" not in body and "target" not in body, body
     assert "task_name" not in body and "expect_proc" not in body, body
-    # 早期 error 的全量结果（stdout，无安全落盘文件名）仍带 release_id/target
-    assert res["release_id"] == "_bad-id" and res["target"] == "t99", res
+    # 早期 error 的结果（stdout，无安全落盘文件名）仍带 release_id；target 归台账（此处未开）
+    assert res["release_id"] == "_bad-id" and "target" not in res, res
     assert "task_name" not in res and "expect_proc" not in res, res
-    print("8 early error (bad_release_id): error projection posted, full result keeps ids ok")
+    print("8 early error (bad_release_id): error projection posted, result keeps release_id ok")
 
     # 9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功），退避 (0.5, 1.0)
     #   （T5c 上移 CLI 缝：完整轮＋flaky http_open＋clock= 记录退避）

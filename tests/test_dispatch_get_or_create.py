@@ -13,7 +13,7 @@ Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局
     --exit-keys 已移除（argparse 拒）。
   2 创建快乐路径：not_found → hc run --bg --keep --name --cwd -- zsh -l → 打 loop 标签
     → 等 shell → 裸 send 启动命令 → 等 agent 就绪 → 核身份 → 领养 → 主任务；
-    result target=名字、target_address=解析 t 号、launched、workspace=adopted。
+    台账 target=名字、target_address=解析 t 号、launched、workspace=adopted。
   2b 创建＋新鲜豁免：reset_skipped、切模型照跑、起始 skill 豁免、三次发送上限。
   3 复活快乐路径（不 run/不重写标签/终端级 turn 保留）；3b 复活新鲜豁免（turn>0 不看）；
     3c 复活 launch_required 同 id 重试。
@@ -135,7 +135,7 @@ def main():
     labels = _labels(w)
     assert labels and labels[0][2:] == ["loop=1", "loop-agent=claude"], labels
     # 发送：启动命令裸 send（shell 不报 idle、不带 --if）＋主任务 --if idle，共两条
-    new_addr = res["target_address"]
+    new_addr = led["target_address"]
     assert w.sends == [(new_addr, LAUNCH, False), (new_addr, PROMPT, True)], w.sends
     # 领养：status 探测 → ls 核 pane → keep → ls 复核；绝不用裸 herdr-app
     # 显示名落地（ADR-0010，run_round 自动注入 DISPLAY）：ls 定位 tab → tab.rename → ls 复核名
@@ -144,9 +144,9 @@ def main():
     assert json.loads(w.app_calls[2][2]) == {"terminal": new_addr}
     assert w.app_calls[5][1] == "tab.rename"
     assert all(c for c in w.app_calls), "不许裸 herdr-app 探针"
-    # result 契约：target 恒传入名字、target_address 解析 t 号、launched、workspace
-    assert res["target"] == NAME and res["target_address"] == new_addr, res
-    assert res["launched"] is True and res["workspace"] == "adopted", res
+    # 台账契约：target 恒传入名字、target_address 解析 t 号、launched、workspace
+    assert led["target"] == NAME and led["target_address"] == new_addr, res
+    assert led["launched"] is True and led["workspace"] == "adopted", res
     assert led["target_address"] == new_addr and led["launched"] is True
     assert led["launch"] == LAUNCH and led["cwd"] == "/proj"
     assert led["phase"] == "done"
@@ -161,7 +161,7 @@ def main():
     rc, res, led, td = run_round(w, "adopt-delay-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 0 and res["ok"], res
-    assert res["workspace"] == "adopted" and led["phase"] == "done", res
+    assert led["workspace"] == "adopted" and led["phase"] == "done", res
     keep_idx = next(i for i, c in enumerate(w.app_calls)
                     if c[:2] == ["do", "terminal.keep"])
     post_keep_ls = [c for c in w.app_calls[keep_idx + 1:] if c[0] == "ls"]
@@ -177,8 +177,8 @@ def main():
     rc, res, led, td = run_round(w, "adopt-no-pane-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    assert res["adopt_reason"] == "no_pane", res
-    assert res["workspace"] == "failed" and res["launched"] is True, res
+    assert led["adopt_reason"] == "no_pane", res
+    assert led["workspace"] == "failed" and led["launched"] is True, res
     assert led["phase"] == "error:adopt_failed"
     print("2d #40 adopt poll: keep no_pane -> window exhausted -> adopt_failed/no_pane ok")
 
@@ -190,16 +190,16 @@ def main():
                                  expect_proc="claude", reset="clear", model="opus",
                                  prompt="/wayfinder #7")
     assert rc == 0 and res["ok"], res
-    new_addr = res["target_address"]
+    new_addr = led["target_address"]
     assert w.sends == [(new_addr, LAUNCH, False), (new_addr, "/model opus", True),
                        (new_addr, "/wayfinder #7", True)], w.sends
-    assert res["reset_skipped"] == "fresh_launch" and res["reset"] == "clear", res
+    assert led["reset_skipped"] == "fresh_launch" and led["reset"] == "clear", res
     assert led["reset_skipped"] == "fresh_launch" and "reset_send" not in led
     assert len(w.sends) == 3, "一轮至多发送成功三次（启动＋切模型＋主任务）"
     print("2b create fresh exemption: reset skipped, model runs, start-skill exempt, 3-send cap ok")
 
     # 3 复活快乐路径：live＋空闲 shell＋loop 标签符 → 原地重发启动命令；不 run、不重写标签、
-    #   名字/cwd/终端级历史不动（turn 保留）；result 无 launched（终端不是本轮建的）
+    #   名字/cwd/终端级历史不动（turn 保留）；台账无 launched（终端不是本轮建的）
     w = FakeHerdr()
     w.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
                    labels={"loop": "1", "loop-agent": "claude"})
@@ -211,8 +211,8 @@ def main():
     assert rc == 0 and res["ok"], res
     assert _runs(w) == [] and _labels(w) == [] and _kills(w) == [], "复活不 run/不重写标签/不 kill"
     assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
-    assert res["target"] == NAME and res["target_address"] == "t50", res
-    assert "launched" not in res and res["turn"] == 8, res
+    assert led["target"] == NAME and led["target_address"] == "t50", res
+    assert "launched" not in led and led["turn"] == 8, res
     g = w.hc_json(None, ["get", "t50"], 30)   # 跑后核终端级历史保留（cwd/turn）
     assert g["cwd"] == "/proj" and g["turn"] == 8
     assert led["phase"] == "done"
@@ -232,7 +232,7 @@ def main():
     assert rc == 0 and res["ok"], res
     assert w.sends == [("t50", LAUNCH, False), ("t50", "/model opus", True),
                        ("t50", "/implement #38", True)], w.sends
-    assert res["reset_skipped"] == "fresh_launch", res
+    assert led["reset_skipped"] == "fresh_launch", res
     print("3b revive fresh exemption: turn>0 ignored, reset skipped, model runs ok")
 
     # 3c 复活缺 --launch：launch_required rc2、零发送、id 不消耗；补参同 id 重试成功
@@ -276,7 +276,7 @@ def main():
     print("4b occupied (label mismatch): session_occupied ok")
 
     # 4c 强制重建 idle 占位者：kill 旧→同名创建→打标签→启动→领养→主任务；
-    #    result rebuilt:true＋旧 t 号；台账 rebuild phase
+    #    台账 rebuilt:true＋旧 t 号；台账 rebuild phase
     w = FakeHerdr()
     w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3, labels={})
     w.add_space(name="main")
@@ -287,10 +287,10 @@ def main():
     assert _kills(w) == [NAME], _kills(w)
     runs = _runs(w)
     assert len(runs) == 1 and runs[0][runs[0].index("--name") + 1] == NAME
-    new_addr = res["target_address"]
-    assert res["rebuilt"] is True and res["rebuilt_old_target"] == "t60", res
-    assert res["target_address"] == new_addr and res["launched"] is True, res
-    assert res["target"] == NAME and res["workspace"] == "adopted"
+    new_addr = led["target_address"]
+    assert led["rebuilt"] is True and led["rebuilt_old_target"] == "t60", res
+    assert led["target_address"] == new_addr and led["launched"] is True, res
+    assert led["target"] == NAME and led["workspace"] == "adopted"
     assert led["rebuilt"] is True and led["rebuilt_old_target"] == "t60"
     assert w.sends[-1] == (new_addr, PROMPT, True), w.sends
     print("4c rebuild idle occupant: kill->create->launch->adopt->main, rebuilt+old t reported ok")
@@ -349,8 +349,8 @@ def main():
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert "name_taken" in res["error"]["message"], res
     assert _kills(w) == [NAME] and len(_runs(w)) == 1
-    assert res["rebuilt"] is True and res["rebuilt_old_target"] == "t60", res
-    assert "launched" not in res, "新会话未成"
+    assert led["rebuilt"] is True and led["rebuilt_old_target"] == "t60", res
+    assert "launched" not in led, "新会话未成"
     assert led["phase"] == "error:launch_failed" and led["rebuilt"] is True
     print("4g kill-then-create name_taken race: launch_failed with rebuilt partial state ok")
 
@@ -369,7 +369,7 @@ def main():
     rc, res, led, td = run_round(w, "occ-fg-rebuild", expect_proc="claude",
                                  launch=LAUNCH, cwd="/proj", rebuild=True)
     assert rc == 0 and res["ok"], res
-    assert _kills(w) == [NAME] and res["rebuilt"] is True and res["launched"] is True
+    assert _kills(w) == [NAME] and led["rebuilt"] is True and led["launched"] is True
     print("4h occupied (labeled, foreign foreground): reported; --rebuild works ok")
 
     # 5 finished→同名创建：旧条目按 t 号留审计，名字解析到新 live
@@ -380,8 +380,8 @@ def main():
     rc, res, led, td = run_round(w, "finished-create-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 0 and res["ok"], res
-    new_addr = res["target_address"]
-    assert new_addr != "t40" and res["launched"] is True
+    new_addr = led["target_address"]
+    assert new_addr != "t40" and led["launched"] is True
     assert w.sends == [(new_addr, LAUNCH, False), (new_addr, PROMPT, True)]
     assert w.hc_json(None, ["get", "t40"], 30)["state"] == "finished", "旧条目留审计"
     print("5 finished -> same-name create: old entry kept for audit, name resolves to new ok")
@@ -395,7 +395,7 @@ def main():
     assert rc == 2 and res["error"]["kind"] == "launch_required", res
     assert _runs(w) == [] and led is None
     rc, res, led, _ = run_round(w, "create-req-1", launch=LAUNCH, cwd="/proj", td=td)
-    assert rc == 0 and res["ok"] and res["launched"] is True, res
+    assert rc == 0 and res["ok"] and led["launched"] is True, res
     print("5b create launch_required: rc2 id unconsumed, same-id retry ok")
 
     # 5c 非法会话名创建：bad_args rc2（t 号保留、大写非法），id 不消耗
@@ -415,7 +415,7 @@ def main():
     rc, res, led, td = run_round(w, "launch-senderr-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
-    assert res["launched"] is True and "launch_sent" not in res, res
+    assert led["launched"] is True and "launch_sent" not in led, res
     assert led["phase"] == "error:launch_failed"
     print("5d launch send failure: launch_failed with launched partial state ok")
 
@@ -426,7 +426,7 @@ def main():
     rc, res, led, td = run_round(w, "launch-stuck-1", launch=LAUNCH, cwd="/proj",
                                  expect_proc="claude", wall_clock="0.3")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
-    assert res["launched"] is True and res["launch_sent"] is True, res
+    assert led["launched"] is True and led["launch_sent"] is True, res
     print("5e agent-ready timeout: launch_failed, launch_sent partial state ok")
 
     # 5f agent 启动期间终端死亡：launch_failed
@@ -436,7 +436,7 @@ def main():
     rc, res, led, td = run_round(w, "launch-die-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
-    assert res["launch_sent"] is True
+    assert led["launch_sent"] is True
     print("5f terminal dies during agent start: launch_failed ok")
 
     # 5g 新 agent 身份不符：identity_mismatch（创建与复活同）
@@ -451,7 +451,7 @@ def main():
         rc, res, led, td = run_round(w, "launch-wrong-%s" % scenario,
                                      launch=LAUNCH, cwd="/proj", expect_proc="claude")
         assert rc == 1 and res["error"]["kind"] == "identity_mismatch", (scenario, res)
-        assert res["launch_sent"] is True
+        assert led["launch_sent"] is True
     print("5g new agent identity mismatch (create/revive): identity_mismatch ok")
 
     # 5h 打标签失败：launch_failed，终端已建
@@ -461,7 +461,7 @@ def main():
     rc, res, led, td = run_round(w, "launch-labelerr-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
-    assert res["launched"] is True and "launch_sent" not in res
+    assert led["launched"] is True and "launch_sent" not in led
     print("5h label failure: launch_failed with launched partial state ok")
 
     # 5i duplicate_release 优先于一切新 kind（含 launch_required）
@@ -489,9 +489,9 @@ def main():
                                      launch=LAUNCH, cwd="/proj", expect_proc="claude",
                                      wall_clock=wc)
         assert rc == 1 and res["error"]["kind"] == "launch_failed", (effect, res)
-        assert "launched" not in res, "复活不建终端"
+        assert "launched" not in led, "复活不建终端"
         if effect != "send_error":
-            assert res["launch_sent"] is True, effect
+            assert led["launch_sent"] is True, effect
         assert led["phase"] == "error:launch_failed"
     print("5j revive launch_failed variants: send error / timeout / death partial state ok")
 

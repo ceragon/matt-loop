@@ -59,11 +59,11 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     不传不碰。落地时序：领养复核 pane 落地后、前置/主任务发送前，ls 定位 tab id→tab.rename
     →ls 复核 tab.name==显示名（命令成功不算数）；台账 naming phase。失败降级告警不丢放行：
     rename 失败/复核不符/无 tab→display_name_warning（rename_error/rename_mismatch/no_tab），
-    主流程继续；pane 落地仍是硬闸（adopt_failed 不变）。result display_name 回显本轮传入值
-    （落地步骤一跑就带，含 no_tab/ls 失败等降级情形，成功与 error 都带）。不写 summary 标签
+    主流程继续；pane 落地仍是硬闸（adopt_failed 不变）。台账 display_name 回显本轮传入值
+    （落地步骤一跑就带，含 no_tab/ls 失败等降级情形）。不写 summary 标签
     （机器可读靠自动跟随 tab 名的 where 标签）；space.new 的 name 按 ADR-0011 为目录名。
   - 一个放行至多发送成功三次（重置或启动前置＋切模型前置＋主任务，各一次；刚创建/复活的
-    新鲜会话自动跳过重置，result 记 reset_skipped:"fresh_launch"，切模型前置照跑）：先写台账
+    新鲜会话自动跳过重置，台账记 reset_skipped:"fresh_launch"，切模型前置照跑）：先写台账
     $TMPDIR/loop/runs/<放行id>.json 再发送；台账存在即拒绝。
   - 会话起始 skill 纪律（ADR-0004）：提示词行首出现 /wayfinder、/grill-with-docs、
     /implement、/implement-spec、/prototype 之一且 --reset=none 时，在 hc get ＋
@@ -79,7 +79,7 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     永不 --force，不碰 hc keys。
   - 发送前核对目标身份（--expect-proc，认 foreground.argv[0]/status.app，可选但强烈建议传；
     foreground.name 不可靠——claude 实测为版本号，不作判据，ADR-0009）。
-  - 台账记录实际发出内容的 sha256，成功输出也带 prompt_sha256。
+  - 台账记录实际发出内容的 sha256（prompt_sha256 只进台账，不再随 result 交付）。
   - 完整性判据（ADR-0019/ADR-0027）：折叠判据只查本轮段（与提示词行精确相同的回声行不参与），
     只认实证形态（行首 … +N lines／行内 ctrl+o to expand）；命中只标记 complete:false，
     照常投递、照常出 result。回读触及 1000 行上限→complete:false＋truncated（保守标记）。
@@ -93,28 +93,30 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     记录、releases/ 放放行提示词；随 OS 临时清理、不留持久审计，台账拒重发保护止于
     重启（放行 id 每次唯一）。PATH 由 find_tool 兜底，不需手写包装脚本。
 
-交付（双产物，ADR-0014，#52 阶段一）：stdout 一行 JSON，同一字符串同时写
-$TMPDIR/loop/runs/<放行id>.result.json（全量结果，成功与 error 都写，审计与回看对象）；
-另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。通知契约
-（ADR-0027 决定 4）：成功恒带只 ok＋reply 两键；仅异常条件带 complete:false＋
-complete_reason（列表、可多值并存，缺席＝完整且干净）；error 只 ok:false＋
-error{kind,message,hints} 三键。target 不再随通知交付（调用方用恒加载配置里写死的
-会话名字面量，ADR-0025）。调用方（DS Bot/Grok Bot）统一先读 notify.json、需要完整
-诊断/审计/回看再读 result.json。
-run_record 指本轮原料 .turn.md（reply 的回看对象），raw_record 指回读全文 .raw.md
-（审计，含旧轮），turn_record 指本轮原料 .turn.md；<id>.md 不再写。台账记过程，结果
-文件记最终交付，重发拒绝仍以台账为准。
+交付（双产物，ADR-0014，#52 阶段一；ADR-0027 决定 5 改判收窄 result）：stdout 一行
+JSON，同一字符串同时写 $TMPDIR/loop/runs/<放行id>.result.json（成功与 error 都写）；
+另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。result 封闭
+白名单：成功只 ok/reply/release_id，仅异常条件加 complete:false＋complete_reason
+（缺席＝完整且干净）；error 只 ok:false/release_id/error{kind,message,hints}，已知
+完整性标记时加 complete/complete_reason。过程细节（phase、轮次标量、facts 部分状态、
+记录路径、前置部分状态）只进台账，路径可由 release_id 推导（runs/<放行id>.json、
+.raw.md 回读全文、.turn.md 本轮原料）；<id>.md 不再写。通知契约（ADR-0027 决定 4）
+不变：成功恒带只 ok＋reply 两键；仅异常条件带 complete:false＋complete_reason（列表、
+可多值并存）；error 只 ok:false＋error{kind,message,hints} 三键；target 不再随通知
+交付（调用方用恒加载配置里写死的会话名字面量，ADR-0025）。调用方（DS Bot/Grok Bot）
+统一先读 notify.json、需要交付诊断再读 result.json、需要过程审计/回看读台账。台账记
+过程，结果文件记最终交付，重发拒绝仍以台账为准。
 中途本地 IO 失败（OSError）由顶层兜底映射 io_failed（退出码恒 1），走同一 error 出口；
 hints 按台账已开与否分两态（未开→同 id 重试；已开→新放行 id），有现成语义的读取点
 逐点包既有 kind（sha 复核→prompt_unreadable，ADR-0024）。
 可选 webhook 完成通知：env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，
 成功/报错都 POST 通知投影字节（与 notify.json 完全相同，只序列化一次、重试复用；
 鉴权走 Authorization: Bearer），发失败不连累整轮。顺序：构造投影→序列化→写通知记录→
-首次 POST→重试→写全量结果＋stdout；通知记录写失败仍唤醒，全量结果记 notify_record_error
+首次 POST→重试→写结果＋stdout；通知记录写失败仍唤醒，result 记 notify_record_error
 （类名）＋stderr 诊断，不改退出码/ok、不递归第二条 error 通知。结果记 webhook:
 off/sent/failed，失败另记 webhook_error（HTTP 状态码或异常类名）与 webhook_error_detail
 （脱敏诊断：异常类名、reason 类名、errno/errno_name、是否超时、SSL 验证错误码、HTTP
-状态码、代理是否配置/是否命中）；这些发送诊断只归全量结果、不进通知投影。不收
+状态码、代理是否配置/是否命中）；这些发送诊断由交付层追加进 result、不进通知投影。不收
 str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、头内容。stderr 打印同一份诊断。
 出网默认跟随本机系统代理：标准 http_proxy/https_proxy 显式配置时优先，否则读
 系统代理（macOS），系统例外表或 no_proxy 命中则直连；只作用于 webhook POST，
@@ -225,7 +227,7 @@ from turn import (  # noqa: E402,F401
 # error 通知只 `ok:false`＋`error{kind,message,hints}` 三键。
 # `target` 不再随通知交付——传话助手用自己恒加载配置里写死的会话名字面量新建放行
 # （ADR-0025）。webhook/webhook_error/webhook_error_detail 是 POST 后才产生的发送
-# 诊断，只归全量结果，绝不进投影。
+# 诊断，由交付层追加进 result，绝不进投影。
 NOTIFY_SUCCESS_FIELDS = ("ok", "reply")
 # error 投影裁的是 error 子对象的键（外层恒 ok:false＋error），命名带上 OBJECT 防误读。
 NOTIFY_ERROR_OBJECT_FIELDS = ("kind", "message", "hints")
@@ -488,8 +490,8 @@ def notify_projection(result):
     成功（ok=True）恒带只 `ok`＋`reply` 两键（结果缺某字段则不带，不补造）；仅异常
     条件（complete is False）另带 `complete:false`＋`complete_reason`——列表形态、
     可多值并存（fold_markers/echo_degraded/whole_segment/truncated），缺席＝完整且
-    干净。error 通知只 `ok:false`＋`error{kind,message,hints}` 三键，部分状态与发送
-    诊断只归全量结果。`target` 不再随通知交付（ADR-0025）。投影在 POST 前构造，
+    干净。error 通知只 `ok:false`＋`error{kind,message,hints}` 三键，部分状态只进
+    台账、发送诊断只归 result。`target` 不再随通知交付（ADR-0025）。投影在 POST 前构造，
     故不含 webhook/webhook_error/webhook_error_detail 等发送后才产生的诊断。"""
     if not result.get("ok"):
         err = result.get("error") or {}
@@ -568,12 +570,12 @@ def send_webhook(body, deps=None):
 
 def emit_result(deps, obj, result_path, notify_path):
     """双产物交付（ADR-0014，#52 阶段一）。顺序：构造通知投影 → 只序列化一次 →
-    写通知记录 notify.json → 首次 POST → 必要重试（复用同一组字节）→ 写全量结果
+    写通知记录 notify.json → 首次 POST → 必要重试（复用同一组字节）→ 写结果
     result.json 并输出 stdout。通知记录字节与实际请求体完全相同（不追加换行），
-    无论 webhook 是否启用都生成。通知记录写失败仍尝试 POST，全量结果记
+    无论 webhook 是否启用都生成。通知记录写失败仍尝试 POST，result 记
     notify_record_error（异常类名）、stderr 打印诊断；不改退出码与 ok，不递归
-    生成第二条 error 通知。webhook: off/sent/failed 等发送诊断只记全量结果，
-    不进通知投影。stdout 一行 JSON，与全量结果文件逐字一致。尚未建立安全运行
+    生成第二条 error 通知。webhook: off/sent/failed 等发送诊断由本交付层追加进
+    result（封闭白名单投影之外），不进通知投影。stdout 一行 JSON，与结果文件逐字一致。尚未建立安全运行
     路径的早期 error（result_path/notify_path 为 None）不构造通知记录，保留既有
     error 输出与发送行为。"""
     body = json.dumps(notify_projection(obj), ensure_ascii=False).encode("utf-8")

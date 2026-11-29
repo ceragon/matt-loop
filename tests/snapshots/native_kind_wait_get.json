@@ -1,8 +1,8 @@
 {
  "scenario": "native_kind_wait_get",
  "rc": 1,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-native-wait-1\", \"target\": \"t99\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": [], \"elapsed_s\": 0.0}, \"task_name\": \"loop-6110c52c\", \"target_address\": \"t99\", \"workspace\": \"adopted\", \"space\": \"main\", \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-native-wait-1\", \"target\": \"t99\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": [], \"elapsed_s\": 0.0}, \"task_name\": \"loop-6110c52c\", \"target_address\": \"t99\", \"workspace\": \"adopted\", \"space\": \"main\", \"webhook\": \"off\"}\n",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-native-wait-1\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"webhook\": \"off\"}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-native-wait-1\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}, \"webhook\": \"off\"}\n",
  "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}}",
  "ledger_final": {
   "release_id": "snap-native-wait-1",

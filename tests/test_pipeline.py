@@ -13,13 +13,14 @@
 ADR-0027 切片②：抽取整线退役，Deps 不再有 extract 注入面；reply 由剥回声核心路径产出。
 """
 import dataclasses
+import json
 import tempfile
 from pathlib import Path
 
 import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
 import pipeline
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, world
+from helpers import PROMPT, SCREEN, world, result_fields
 
 
 def make_deps(fake_world, *, env=None):
@@ -62,15 +63,19 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         out = pipeline.run(make_request(td, "pipe-ok-1"), make_deps(w))
         assert out.returncode == 0, out.payload
-        assert out.payload["ok"] is True and out.payload["phase"] == "done", out.payload
+        # 封闭白名单投影（ADR-0027 决定 5 改判）：干净成功只 ok/reply/release_id。
+        assert out.payload["ok"] is True and "phase" not in out.payload, out.payload
         assert out.payload["reply"] == "已完成该功能。", out.payload
-        assert out.payload["run_record"].endswith("pipe-ok-1.turn.md"), out.payload
+        assert set(out.payload) == result_fields(out.payload) == {"ok", "reply", "release_id"}, out.payload
+        assert out.payload["release_id"] == "pipe-ok-1", out.payload
         assert "next_skill" not in out.payload, out.payload
-        assert "extract_backend" not in out.payload, out.payload
+        assert "extract_backend" not in out.payload and "run_record" not in out.payload
         assert out.result_path == Path(td) / ".loop/runs/pipe-ok-1.result.json"
         assert out.notify_path == Path(td) / ".loop/runs/pipe-ok-1.notify.json"
         ledger = Path(td) / ".loop/runs/pipe-ok-1.json"
         assert ledger.is_file(), "run 仍写台账"
+        led = json.loads(ledger.read_text(encoding="utf-8"))
+        assert led["phase"] == "done" and led["run_record"].endswith("pipe-ok-1.turn.md"), led
         assert not out.result_path.exists() and not out.notify_path.exists(), \
             "交付层归 main：run 不写 result/notify"
     print("1 run success: Outcome payload + reply + paths, delivery left to main OK")

@@ -19,6 +19,10 @@ AST 核对备注（实施时实测）：
   - notify_fields：通知投影的期望字段集按 ADR-0027 决定 4 字面重述（成功 ok+reply
     两键，仅异常条件另带 complete/complete_reason），不 import dispatch 常量——
     契约漂移即红。
+  - result_fields：result.json 管线投影的期望键集按 ADR-0027 决定 5 改判字面重述
+    （成功 ok/reply/release_id，error ok/release_id/error，异常条件另带
+    complete/complete_reason）；交付层发送诊断见 RESULT_DELIVERY_FIELDS，断言
+    封闭性时先扣除。不 import dispatch 常量——契约漂移即红。
 """
 from pathlib import Path
 
@@ -56,6 +60,32 @@ def argv(td, rid, extra=()):
 # error 通知里 error 子对象的键（ADR-0027 决定 4）：测试侧字面重述、不 import
 # dispatch 常量——契约漂移即红。
 ERROR_FIELDS = ("kind", "message", "hints")
+
+# result.json 封闭白名单之外、由交付层 emit_result 追加的发送诊断（ADR-0014/0027）：
+# 断言投影封闭性时先扣除这些键。测试侧字面重述、不 import dispatch 常量。
+RESULT_DELIVERY_FIELDS = frozenset(
+    {"webhook", "webhook_error", "webhook_error_detail", "notify_record_error"})
+
+
+def result_fields(res):
+    """result.json 管线投影的期望键集（ADR-0027 决定 5 改判；测试侧字面重述、不
+    import dispatch 常量——契约漂移即红）。
+
+    成功只 `ok`＋`reply`＋`release_id`，仅异常条件（complete is False）另带
+    `complete:false`＋`complete_reason`（缺席＝完整且干净）。error 只
+    `ok:false`＋`release_id`＋`error{kind,message,hints}`，已知完整性标记时另带
+    `complete`＋`complete_reason`。过程细节（phase/轮次标量/facts/记录路径/前置
+    部分状态）只进台账，不再随 result 交付。交付层发送诊断（webhook 等）由
+    emit_result 追加，断言封闭性时先扣除 RESULT_DELIVERY_FIELDS。"""
+    if not res.get("ok"):
+        fields = {"ok", "release_id", "error"}
+        if "complete" in res:
+            fields |= {"complete", "complete_reason"}
+        return fields
+    fields = {"ok", "reply", "release_id"}
+    if res.get("complete") is False:
+        fields |= {"complete", "complete_reason"}
+    return fields
 
 
 def notify_fields(res):

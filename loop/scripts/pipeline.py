@@ -15,8 +15,11 @@ pipeline → {herdr, turn, errors}。
     台账未开（预检期）时不写——预检期领养沿用基线 `ledger=None` 语义。
   - fact(key, value, *, ledger=True)：写 facts（即 ctx）；ledger=True 时立即镜像进
     台账并原子落盘（ADR-0022 决定 5：基线约 5 处延后落盘改为立即落盘，只改中间态）。
-  - project(ok)：把 facts 与轮次标量投影成交付载荷（成功为全量结果去掉退役键、
-    新增 reply；error 仍全量，只去掉退役键）。纯函数式投影，留在 RunState。
+  - project(ok)：把本轮交付投影成封闭白名单载荷（ADR-0027 决定 5 改判）：成功只
+    ok/reply/release_id，异常条件加 complete/complete_reason；error 只
+    ok:false/release_id/error{kind,message,hints}，已知完整性标记时加
+    complete/complete_reason。过程细节（facts、轮次标量、路径）只进台账。
+    纯函数式投影，留在 RunState。
 
 台账未开时不做通用缓冲（ADR-0022 决定 2 订正）：facts 本身就是预检期缓冲；
 首版台账只取 target_address 与 workspace 两个键。`run` 永不外抛 DispatchError：
@@ -173,17 +176,6 @@ class Outcome:
 
 # ---------------------------------------------------------------- RunState
 
-# 结果载荷里的 ctx 键段：一张有序表 19 键（ADR-0022 决定 4）。
-# `launch_sent` 与 `adopt_reason` 仅 error 带出；成功投影过滤它们后是 17 键，
-# 且键序恰为 error 键序的子序列——输出键序与现状逐字一致（快照逐字比对）。
-_ERROR_ONLY_FACT_KEYS = frozenset({"launch_sent", "adopt_reason"})
-_FACT_KEYS = (
-    "target_address", "launched", "launch_sent", "rebuilt", "rebuilt_old_target",
-    "workspace", "adopt_reason", "space_created", "pane_adopted",
-    "gift_cleanup_warning", "reset_skipped", "display_name", "display_name_warning",
-    "space", "space_selected", "space_landed", "space_target_warning",
-    "space_restore", "space_restore_warning",
-)
 # 台账缺键哨兵：`complete=False` 是合法值，判据是「键存在」而非真值（ADR-0022 决定 4）。
 _MISSING = object()
 
@@ -198,17 +190,14 @@ class RunState:
     def __init__(self, request, deps):
         self.request = request
         self.deps = deps
-        self.facts = {}          # ctx：本轮部分状态（成功与 error 都带适用字段）
+        self.facts = {}          # ctx：本轮部分状态（镜像进台账；不再投影进 result）
         self.ledger_path = Path(request.loop_dir) / "runs" / f"{request.release_id}.json"
         # 墙钟经 Deps 注入（ADR-0022 决定 7）；只有 Journal.fail 自盖 failed_at。
         self.journal = Journal(self.ledger_path, now=deps.now)
         self.result_path = None
         self.notify_path = None
-        self.original_target = request.target
         self.task_name = None
         self.started = None
-        self.reset_sent = False
-        self.model_sent = False
         self.error = None        # 顶层捕获的 DispatchError，供 project(False) 取
         # 阶段间传递（ADR-0020 决定 5）：分流结果、落定会话、主任务 turn 基线、回读文本。
         self.route = None
@@ -222,17 +211,9 @@ class RunState:
         self.reply = None
         self.fold_reasons = []
         self.truncated = False
-        # 成功载荷里的轮次标量（run 在 finish 前填）
-        self.final_turn = None
-        self.final_status = None
+        # 完整性标记（readback/deliver_reply 填）：成功投影仅异常条件带出。
         self.complete = None
         self.complete_reason = None
-        self.anchor_found = None
-        self.elapsed = None
-        self.chars = None
-        self.raw_path = None
-        self.turn_path = None
-        self.prompt_sha = None
 
     @property
     def ledger_opened(self):
@@ -261,71 +242,35 @@ class RunState:
             self.journal.fact(key, value)
 
     def project(self, ok):
-        """把 facts 与轮次标量投影成交付载荷（成功/error 两份固定头部）。
+        """封闭白名单投影（ADR-0027 决定 5 改判）：成功/error 两份固定头部。
 
-        键序与现状逐字一致（快照逐字比对）；error 额外经 Journal.get 读台账的
-        run_record/complete/complete_reason（缺键哨兵区分 `complete=False`）。
+        过程细节（facts、轮次标量、记录路径、前置部分状态）只进台账，路径可由
+        release_id 推导；交付层诊断（webhook 等）由 emit_result 追加，不在投影内。
+        error 的完整性标记经 Journal.get 读台账（缺键哨兵区分 `complete=False`）。
         """
         return self._success_payload() if ok else self._error_payload()
 
     def _success_payload(self):
-        request = self.request
         payload = {
             "ok": True,
-            "phase": "done",
-            "release_id": request.release_id,
-            "task_name": self.task_name,
-            "target": self.original_target,
-            "reset": request.reset,
-            "turn": self.final_turn,
-            "status": self.final_status,
-            "complete": self.complete,
-            "complete_reason": self.complete_reason,
-            "elapsed_s": self.elapsed,
-            "chars": self.chars,
-            "run_record": str(self.turn_path),
-            "raw_record": str(self.raw_path),
-            "turn_record": str(self.turn_path),
             "reply": self.reply,
-            "prompt_sha256": self.prompt_sha,
+            "release_id": self.request.release_id,
         }
-        # target_model 仅传了才出现：语义是「本轮请求切换到的名字」，非「已验证生效」。
-        if request.target_model:
-            payload["target_model"] = request.target_model
-        for k in _FACT_KEYS:
-            if k in _ERROR_ONLY_FACT_KEYS:
-                continue
-            if k in self.facts:
-                payload[k] = self.facts[k]
+        # 仅异常条件带 complete/complete_reason（缺席＝完整且干净），与通知投影同判据。
+        if self.complete is False:
+            payload["complete"] = False
+            payload["complete_reason"] = self.complete_reason
         return payload
 
     def _error_payload(self):
         e = self.error
-        request = self.request
         out = {
             "ok": False,
-            "release_id": request.release_id,
-            "target": self.original_target,
+            "release_id": self.request.release_id,
             "error": {"kind": e.kind, "message": e.message, "hints": e.hints},
         }
-        if self.task_name is not None:
-            out["task_name"] = self.task_name
-        if request.reset != "none":
-            out["reset"] = request.reset
-            out["error"]["reset_sent"] = self.reset_sent
-        if request.target_model:
-            out["target_model"] = request.target_model
-            out["error"]["model_sent"] = self.model_sent
-        for k in _FACT_KEYS:
-            if k in self.facts:
-                out[k] = self.facts[k]
-        if self.started is not None:
-            out["error"]["elapsed_s"] = round(self.deps.monotonic() - self.started, 1)
-        run_record = self.journal.get("run_record")
-        if run_record:
-            out["error"]["run_record"] = run_record
         # 完整性标记（ADR-0019）：回读后发生的错误（如投递阶段的本地 IO 失败）不丢折叠标记。
-        # 判据是「键存在」：complete=False 是合法值（哨兵区分缺键）。
+        # 判据是「键存在」：complete=False 是合法值（哨兵区分缺键）；未知则不带。
         complete = self.journal.get("complete", _MISSING)
         if complete is not _MISSING:
             out["complete"] = complete
@@ -1500,7 +1445,6 @@ def send_prestep(state, herdr):
         if spec.kind == "reset":
             state.phase("reset_sending")
             pre_send, pre_resent = do_send(state, herdr, request, spec.command)
-            state.reset_sent = True
             state.phase("reset_waiting", reset_send=pre_send, reset_resent=pre_resent)
             wait_for_reset(deps, herdr, request,
                            deps.monotonic() + request.timing.wall_clock)
@@ -1508,7 +1452,6 @@ def send_prestep(state, herdr):
         else:
             state.phase("model_sending")
             pre_send, pre_resent = do_send(state, herdr, request, spec.command)
-            state.model_sent = True
             state.phase("model_waiting", model_send=pre_send, model_resent=pre_resent)
             wait_for_reset(deps, herdr, request,
                            deps.monotonic() + request.timing.wall_clock)
@@ -1573,11 +1516,6 @@ def readback(state, herdr, admitted):
     state.truncated = truncated
     state.complete = complete
     state.complete_reason = reasons
-    state.anchor_found = anchor_found
-    state.elapsed = elapsed
-    state.chars = len(screen)
-    state.raw_path = admitted.raw_path
-    state.turn_path = admitted.turn_path
     state.phase(
         "read", read_at=now_iso(),
         turn=state.final.turn, status=state.final.status_state,
@@ -1612,11 +1550,8 @@ def deliver_reply(state, admitted):
                 run_record=str(admitted.turn_path))
 
 
-def finish(state, admitted):
-    """阶段 13 finish：投影出 Outcome（raw_path/turn_path 已由 readback 落定）。"""
-    state.final_turn = state.final.turn
-    state.final_status = state.final.status_state
-    state.prompt_sha = admitted.sha
+def finish(state):
+    """阶段 13 finish：记 done 终态并投影出 Outcome（过程细节已由 readback 进台账）。"""
     state.phase("done", done_at=now_iso())
     return Outcome(0, state.project(True), state.result_path, state.notify_path)
 
@@ -1661,4 +1596,4 @@ def _run(state):
     await_result(state, herdr)
     readback(state, herdr, admitted)
     deliver_reply(state, admitted)
-    return finish(state, admitted)
+    return finish(state)

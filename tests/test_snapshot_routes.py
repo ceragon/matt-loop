@@ -148,7 +148,8 @@ def main():
         r = case("create_launch_send_failure", w, td, rid="snap-launch-err-1",
                  target=NAME, extra=_fresh_extra(), screen_after_run=SCREEN)
         assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed"
-        assert r.result["launched"] is True and "launch_sent" not in r.result
+        assert "launched" not in r.result and "launch_sent" not in r.result
+        assert r.ledger["launched"] is True and "launch_sent" not in r.ledger
     print("10 launch send failure snapshot ok")
 
     # 11 等 agent 就绪超时（前台一直 shell）：launch_failed，启动已发
@@ -158,7 +159,7 @@ def main():
                  target=NAME, extra=_fresh_extra(), wall_clock="0.3",
                  screen_after_run=SCREEN)
         assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed"
-        assert r.result["launch_sent"] is True
+        assert "launch_sent" not in r.result and r.ledger["launch_sent"] is True
     print("11 agent-ready timeout snapshot ok")
 
     # 12 rebuild_busy：working 占位者拒杀

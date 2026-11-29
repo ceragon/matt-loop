@@ -22,6 +22,7 @@ harness.run（唯一 CLI 缝）。turn 缺失/非整数场景经假世界 turn=N
 （test_fake_herdr 例 25）。R（#104）：SCREEN/ANCHOR_SRC 迁 helpers 单一出处；ADR-0027 后不再有抽取桩；
 _world(turn/status) 变体留本地。
 """
+import json
 import tempfile
 from pathlib import Path
 
@@ -112,7 +113,7 @@ def main():
         rc, res, lp, rp = run_case("/wayfinder #7", "clear", "disc-1", td, w2)
         assert rc == 0 and res["ok"], res
         assert w2.sends == [("t99", "/clear", True), ("t99", "/wayfinder #7", True)], w2.sends
-        assert res["reset"] == "clear"
+        assert "reset" not in res and json.loads(lp.read_text(encoding="utf-8"))["reset"] == "clear"
         assert lp.exists()
         print("3 same release id retry with --reset clear: ok")
 
@@ -151,17 +152,17 @@ def main():
         rc, res, lp, _ = run_case("/wayfinder #7", None, "disc-7", td, w)
         assert rc == 0 and res["ok"], res
         assert w.sends == [("t99", "/wayfinder #7", True)], w.sends
-        assert res["reset"] == "none"
+        assert "reset" not in res and json.loads(lp.read_text(encoding="utf-8"))["reset"] == "none"
         assert lp.exists()
     print("7 turn==0 + none: exempted, single send ok")
 
     # 8 turn == 0 但显式传 --reset new：仍按显式参数执行前置
     with tempfile.TemporaryDirectory() as td:
         w = _world(turn=0)
-        rc, res, _, _ = run_case("/wayfinder #7", "new", "disc-8", td, w)
+        rc, res, lp, _ = run_case("/wayfinder #7", "new", "disc-8", td, w)
         assert rc == 0 and res["ok"], res
         assert w.sends == [("t99", "/new", True), ("t99", "/wayfinder #7", True)], w.sends
-        assert res["reset"] == "new"
+        assert "reset" not in res and json.loads(lp.read_text(encoding="utf-8"))["reset"] == "new"
     print("8 turn==0 + explicit --reset new: still sends /new first")
 
     # 9 turn 缺失或布尔 False：不豁免，仍拒发 reset_required（turn 未知）

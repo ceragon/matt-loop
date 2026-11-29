@@ -1,8 +1,8 @@
 {
  "scenario": "create_agent_timeout",
  "rc": 1,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-agent-timeout-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"等 agent 就绪超时（启动命令已发）\", \"hints\": [\"主任务未发送；本轮已停止，可经用户放行后另起一轮\"]}, \"task_name\": \"loop-46a86328\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-agent-timeout-1\", \"target\": \"claude-matt-loop\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"等 agent 就绪超时（启动命令已发）\", \"hints\": [\"主任务未发送；本轮已停止，可经用户放行后另起一轮\"]}, \"task_name\": \"loop-46a86328\", \"target_address\": \"t100\", \"launched\": true, \"launch_sent\": true, \"workspace\": \"adopted\", \"pane_adopted\": true, \"space\": \"main\", \"space_selected\": \"sp1\", \"space_landed\": \"sp1\", \"space_restore\": \"not_needed\", \"webhook\": \"off\"}\n",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-agent-timeout-1\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"等 agent 就绪超时（启动命令已发）\", \"hints\": [\"主任务未发送；本轮已停止，可经用户放行后另起一轮\"]}, \"webhook\": \"off\"}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-agent-timeout-1\", \"error\": {\"kind\": \"launch_failed\", \"message\": \"等 agent 就绪超时（启动命令已发）\", \"hints\": [\"主任务未发送；本轮已停止，可经用户放行后另起一轮\"]}, \"webhook\": \"off\"}\n",
  "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"launch_failed\", \"message\": \"等 agent 就绪超时（启动命令已发）\", \"hints\": [\"主任务未发送；本轮已停止，可经用户放行后另起一轮\"]}}",
  "ledger_final": {
   "release_id": "snap-agent-timeout-1",

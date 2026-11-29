@@ -11,7 +11,7 @@
 覆盖：
   1 断轮：❯ 回声优先／回复引用锚点不误切／无 ❯ 退化锚点最后出现行／无锚点整段。
   2 作用域：折叠只对本轮段；命中只标记 complete:false 不阻断投递（ADR-0019）。
-  3 三产物与结果：raw/turn 两件落盘、run_record 指 .turn.md、.md 不再写；台账
+  3 三产物与结果：raw/turn 两件落盘、台账 run_record 指 .turn.md、.md 不再写；台账
     echo_found/切点/段字符数；reply 逐字为该轮正文。
   4 折叠判据（ADR-0019）：实证形态两分支、U+2026 码位、回声排除、降级契约全链。
   5 回声剥离（ADR-0027）：归一前缀匹配、软换行续行、降级不猜、main 级干净/降级。
@@ -66,12 +66,15 @@ def slice1_echo_cut():
     assert files[".turn.md"] == turn, "本轮原料须逐字只含断轮段（含回声行）"
     assert ".md" not in files, "<id>.md 不再写（ADR-0027）"
     assert res["reply"] == NEW, res["reply"]
-    assert res["raw_record"].endswith("tc-echo-1.raw.md"), res
-    assert res["turn_record"].endswith("tc-echo-1.turn.md"), res
-    assert res["run_record"].endswith("tc-echo-1.turn.md"), "run_record 指本轮原料"
+    assert led["raw_record"].endswith("tc-echo-1.raw.md"), led
+    assert led["turn_record"].endswith("tc-echo-1.turn.md"), led
+    assert led["run_record"].endswith("tc-echo-1.turn.md"), "run_record 指本轮原料（归台账）"
+    assert "raw_record" not in res and "turn_record" not in res and "run_record" not in res, res
     assert "anchor_found" not in res and "extract_backend" not in res, res
     assert "rewritten" not in res and "needs_user" not in res, res
-    assert res["complete"] is True and res["complete_reason"] == [], res
+    # 干净成功：result 不带 complete/complete_reason（缺席＝干净），台账仍记。
+    assert "complete" not in res and "complete_reason" not in res, res
+    assert led["complete"] is True and led["complete_reason"] == [], led
     assert led["echo_found"] is True and led["anchor_found"] is True, led
     assert led["turn_cut_line"] == 3, led
     assert led["turn_chars"] == len(turn), led
@@ -129,7 +132,8 @@ def slice5_fold_scope():
     # a 旧轮含折叠、本轮干净 → complete:true
     screen = "旧轮\n… +36 lines\n" + ECHO + "\n" + NEW
     rc, res, led, files, w = run_round(screen, "tc-fold-old")
-    assert rc == 0 and res["ok"] and res["complete"], res
+    assert rc == 0 and res["ok"] and "complete" not in res, res
+    assert led["complete"] is True, led
     assert "… +36 lines" in files[".raw.md"] and "… +36 lines" not in files[".turn.md"]
     # b 本轮含折叠 → 标记不阻断，reply 照常投递，result/台账带标记
     screen = ECHO + "\n" + NEW + "\n… +25 lines (~2 KB)"
@@ -225,9 +229,9 @@ def slice12_echo_strip():
     screen = OLD + "\n" + wrapped
     rc, res, led, files, w = run_round(screen, "tc-strip-1", prompt=long_prompt)
     assert rc == 0 and res["ok"], res
-    assert res["reply"] == NEW and res["complete_reason"] == [], res
+    assert res["reply"] == NEW and "complete_reason" not in res, res
     assert files[".turn.md"] == wrapped, "本轮原料仍含回声行"
-    assert res["run_record"].endswith("tc-strip-1.turn.md"), res
+    assert led["run_record"].endswith("tc-strip-1.turn.md"), led
     assert led["echo_found"] is True and led["turn_cut_line"] == 3, led
     # main 级降级：TUI 折叠回声→整段＋echo_degraded
     folded_screen = "❯ " + PROMPT.splitlines()[0] + " … +1 line\n" + NEW
@@ -255,8 +259,8 @@ def slice13_truncated():
     screen_999 = "\n".join(head + ["填充行%d" % i for i in range(996)] + tail)
     assert len(screen_999.splitlines()) == 999
     rc, res, led, files, w = run_round(screen_999, "tc-trunc-0")
-    assert rc == 0 and res["ok"] and res["complete"] is True, res
-    assert res["complete_reason"] == [], res
+    assert rc == 0 and res["ok"] and "complete" not in res, res
+    assert "complete_reason" not in res and led["complete"] is True, res
     print("13 truncated: 1000-line cap flagged, 999 clean, reply uncut ok")
 
 

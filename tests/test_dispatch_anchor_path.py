@@ -4,7 +4,7 @@
 跑法：python3 tests/test_dispatch_anchor_path.py
 覆盖（ADR-0027：result 的 anchor_found 退役，回声命中统一看 complete_reason；
 台账 anchor_found/echo_found 不动）：
-  1 锚点在屏、无折叠 → ok，complete:true，reply 为剥回声后正文。
+  1 锚点在屏、无折叠 → ok，result 不带 complete（缺席＝干净），reply 为剥回声后正文。
   2 锚点滚出屏、无折叠 → ok，complete:false＋whole_segment（整段投递，不再静默判完整）。
   3 折叠命中 → complete:false＋fold_markers（标记不阻断，ADR-0019）。
   4 锚点缺失＋折叠 → fold_markers 与 whole_segment 并存。
@@ -36,8 +36,10 @@ def run_round(screen, rid):
 def main():
     # 1 锚点在屏、无折叠：干净剥离
     rc, res, led = run_round("❯ " + PROMPT + "\n功能已完成。", "ap-anchor-present")
-    assert rc == 0 and res["ok"] and res["complete"], res
-    assert res["reply"] == "功能已完成。" and res["complete_reason"] == [], res
+    # 干净成功：result 封闭白名单不带 complete/complete_reason（缺席＝完整且干净）。
+    assert rc == 0 and res["ok"] and "complete" not in res, res
+    assert res["reply"] == "功能已完成。" and "complete_reason" not in res, res
+    assert led["complete"] is True and led["complete_reason"] == []
     assert led["anchor_found"] is True and led["echo_found"] is True
     print("1 anchor present, no fold: ok, clean reply, ledger anchor_found=True ok")
 

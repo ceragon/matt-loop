@@ -20,7 +20,8 @@ import tempfile
 from pathlib import Path
 
 import harness
-from helpers import ERROR_FIELDS, PROMPT, world, argv
+from helpers import (ERROR_FIELDS, PROMPT, RESULT_DELIVERY_FIELDS, argv,
+                     result_fields, world)
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -170,8 +171,8 @@ def main():
     print("2 ledger open write failure: io_failed delivered, unopened hints ok")
 
     # 3 中途台账写失败（世界组合：主任务 send 后把台账换成目录）→ 已开态：
-    #   id 已消耗、修复后新放行 id；部分状态（target_address/elapsed_s）机械带出；
-    #   只停本轮——主任务恰好发一次、不 kill 不重发（US15）。
+    #   id 已消耗、修复后新放行 id；result 封闭白名单不再带 target_address/elapsed_s
+    #   （过程细节归台账，此处台账不可读）；只停本轮——主任务恰好发一次、不 kill 不重发（US15）。
     w = world()
     holder = {}
 
@@ -188,8 +189,9 @@ def main():
     assert w.sends == [("t99", PROMPT, True)], "主任务恰好发一次，不重发"
     assert not any(c[0] == "kill" for c in w.hc_calls), "IO 失败不杀目标会话"
     res = o["res"]
-    assert res["target_address"] == "t99", res
-    assert "elapsed_s" in res["error"], res
+    # 封闭白名单：error 子对象恰好 kind/message/hints，过程键不再随 result 交付。
+    assert set(res["error"]) == set(ERROR_FIELDS), res
+    assert "target_address" not in res and "elapsed_s" not in res["error"], res
     assert o["ledger"] is None and o["result_text"] is not None
     print("3 mid-run ledger write failure: opened hints, partial state, no kill/resend ok")
 
@@ -211,6 +213,31 @@ def main():
     assert w.sends == [], "sha 复核失败须零发送"
     assert o["result_text"] is not None and o["notify_bytes"] is not None
     print("5 sha recheck read failure: existing prompt_unreadable semantics ok")
+
+    # 6 回读后台账写失败（世界组合：read 命令后把台账换成目录）→ 已开态 io_failed，
+    #   且已知完整性标记随 error 带出（ADR-0027 决定 5：error 已知 complete 时另带
+    #   complete/complete_reason）。屏幕含折叠判据 → readback 记 complete:false＋
+    #   fold_markers；Journal.get 读内存 _data，磁盘台账虽坏标记仍可投影。
+    w = world(screen="❯ " + PROMPT + "\n… +5 lines\n已完成该功能。")
+    holder = {}
+
+    def setup_read(td):
+        holder["runs"] = td / ".loop" / "runs"
+
+    def break_read():
+        lp = holder["runs"] / "io-read-1.json"
+        lp.unlink()
+        lp.mkdir()
+
+    o = run_round("io-read-1", BreakingWorld(w, "read", break_read), setup=setup_read)
+    assert_delivered(o, "io_failed", opened=True)
+    res = o["res"]
+    assert res["complete"] is False and res["complete_reason"] == ["fold_markers"], res
+    # 封闭白名单＋完整性标记：投影键集恰好 result_fields，error 子对象恰好三键。
+    assert set(res) - RESULT_DELIVERY_FIELDS == result_fields(res), res
+    assert set(res["error"]) == set(ERROR_FIELDS), res
+    assert o["ledger"] is None, "磁盘台账是目录，不可读"
+    print("6 post-readback ledger write failure: completeness marker carried on error ok")
 
     print("all io_failed delivery tests passed")
 

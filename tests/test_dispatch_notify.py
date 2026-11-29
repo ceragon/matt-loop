@@ -9,8 +9,8 @@ result.json / notify.json 落盘产物与 POST 请求体字节。覆盖：
   2 纯成功与折叠标记的成功通知字段集（成功恒带只 ok＋reply 两键；仅异常条件
     另带 complete:false＋complete_reason，字面钉死）。
   3 reply 逐字来自本轮结果；target/release_id/elapsed_s/complete 不再随成功通知交付。
-  4 error 通知只 ok:false＋error{kind,message,hints} 三键；部分状态只归全量结果。
-  5 全量结果保留既有字段；webhook/webhook_error/webhook_error_detail 只在全量结果。
+  4 error 通知只 ok:false＋error{kind,message,hints} 三键；部分状态只归台账。
+  5 result 封闭白名单＋发送诊断；webhook/webhook_error/webhook_error_detail 只在 result。
   6 首次 POST 前通知记录已存在。
   7 通知文件与所有 POST 尝试的请求体字节完全相同（含重试与直连兜底）。
   8 代理重试与直连兜底遵守现有次数/退避矩阵（3+1、退避 0.5/1.0，经 clock= 记录）。
@@ -39,7 +39,8 @@ from unittest import mock
 
 import harness
 from fake_herdr import FakeHerdr
-from helpers import ERROR_FIELDS, PROMPT, SCREEN, notify_fields
+from helpers import (ERROR_FIELDS, PROMPT, SCREEN, notify_fields, result_fields,
+                     RESULT_DELIVERY_FIELDS)
 
 # 成功恒带两键（ADR-0027 决定 4）；异常条件另加 complete:false＋complete_reason。
 # 测试侧字面钉死，不 import dispatch 常量——契约漂移即红。
@@ -183,7 +184,7 @@ def main():
     for k in ("release_id", "target", "elapsed_s", "complete", "run_record",
               "complete_reason", "next_skill", "rewritten"):
         assert k not in notify, (k, notify)
-    assert res["run_record"].endswith(".turn.md"), "result 恒全量，run_record 指本轮原料"
+    assert "run_record" not in res, "result 封闭白名单，run_record 归台账"
     print("3 reply verbatim; addressing/timing fields not in success notify ok")
 
     # 4 error 通知只三键，部分状态只归全量结果
@@ -197,13 +198,16 @@ def main():
     assert set(notify["error"]) == set(ERROR_FIELDS), notify
     assert notify["error"]["kind"] == "send_refused" and notify["error"]["message"], notify
     assert isinstance(notify["error"]["hints"], list), notify
-    # 部分状态（release_id/target/task_name/reset/reset_sent 等）只在结果文件
+    # 通知不含部分状态；result 也收窄成封闭白名单（过程细节归台账，不再随 result 交付）。
     for k in ("release_id", "target", "task_name", "reset", "reset_sent"):
         assert k not in notify, (k, notify)
-        if k in ("release_id", "target", "reset"):
-            assert k in o["res"], (k, o["res"])
-    assert "reset_sent" in o["res"]["error"], o["res"]
-    print("4 error notify: ok:false + error{kind,message,hints} only, partial state in result ok")
+    assert "release_id" in o["res"], o["res"]
+    for k in ("target", "task_name", "reset"):
+        assert k not in o["res"], (k, o["res"])
+    assert "reset_sent" not in o["res"]["error"], o["res"]
+    assert set(o["res"]["error"]) == set(ERROR_FIELDS), o["res"]
+    assert set(o["res"]) - RESULT_DELIVERY_FIELDS == result_fields(o["res"]), o["res"]
+    print("4 error notify: ok:false + error{kind,message,hints} only, result closed whitelist ok")
 
     # 5 发送诊断只在全量结果；通知投影不含 webhook 诊断
     def fail_open(req, timeout, proxies):
@@ -344,7 +348,7 @@ def main():
     assert o["rc"] == 0 and o["res"]["ok"], o["res"]
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
     assert set(notify) == ALWAYS, notify
-    assert o["res"]["run_record"].endswith(".turn.md")
+    assert "run_record" not in o["res"]
     print("12 clean echo: only ok+reply remain ok")
 
     # 13 回复全文投递：干净／whole_segment／echo_degraded／truncated 四态
@@ -354,9 +358,9 @@ def main():
     notify = json.loads(o["notify_bytes"].decode("utf-8"))
     assert set(notify) == ALWAYS, notify
     assert notify["reply"] == CONCLUSION == res["reply"], notify
-    assert res["complete"] is True and res["complete_reason"] == []
-    assert res["run_record"].endswith(".turn.md"), "run_record 指本轮原料"
-    assert not (o["ld"] / "runs" / "nf-reply-clean.md").exists(), "<id>.md 不再写"
+    # 干净成功：result 不带 complete/complete_reason（缺席＝完整且干净）。
+    assert "complete" not in res and "complete_reason" not in res
+    assert "run_record" not in res, "run_record 归台账"
     # whole_segment：锚点完全未命中→整段投递＋标记（绝不交白卷）
     no_echo = "旧轮回复\n" + CONCLUSION
     o = run_round("nf-reply-whole", screen=no_echo)
