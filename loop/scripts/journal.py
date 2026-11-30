@@ -4,7 +4,7 @@
 `Journal` 只管磁盘上的过程记录（`runs/<放行id>.json`）：五个方法
 `open(initial)`、`phase(name, **fields)`、`fact(key, value)`、`get(key, default)`、
 `fail(kind, message)`。不 import 任何兄弟模块、不认识 herdr／学习／结果载荷；
-墙钟经构造注入（`Deps.now`），只有 `fail` 自己盖 `failed_at`。
+墙钟经构造注入（管线传 `now_iso`），只有 `fail` 自己盖 `failed_at`。
 
 语义（ADR-0022）：
   - `open` 是消耗放行 id 的唯一动作：`runs` 目录在 open 里建、首版落盘、只调一次；

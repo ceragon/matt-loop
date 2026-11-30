@@ -6,7 +6,7 @@
      台账再委派——照出「先记账后发送」的时序（ADR-0022 决定 5）。不给 Deps 加字段，
      不改分发脚本行为；harness 只取 world.hc_json/app_json 两属性，包装对象合法。
   2. 归一化：把临时目录路径洗成 <TMP>、ISO 时间戳洗成 <TS>，让快照跨机器稳定，
-     同时不洗掉任何业务字段（stdout/result/notify/台账四面仍是逐字契约）。
+     同时不洗掉任何业务字段（stdout/result/台账三面仍是逐字契约）。
   3. 金样读写与逐字比对：金样缺失或漂移都报断言失败；只有显式 --update 才写盘，
      CI 永不自作主张「更新基线」。
 
@@ -14,7 +14,6 @@
   rc             退出码
   stdout         归一化后的 stdout 原文（一行 JSON）
   result_file    归一化后的 .result.json 原文（与 stdout 逐字一致）
-  notify_file    归一化后的 .notify.json 原文
   ledger_final   归一化后的终态台账（解析后 JSON）
   phase_sequence 命令收口处观察到的 phase 转移（去连续重复）＋终态 phase
   commands       逐命令观察：command / phase（收到命令时盘上 phase）/ changes
@@ -174,7 +173,6 @@ def _build(name, result, world, tmp_dir):
         "rc": result.rc,
         "stdout": normalize_text(result.stdout, tmp_dir),
         "result_file": normalize_text(_read_text(result.result_path), tmp_dir),
-        "notify_file": normalize_text(_read_text(result.notify_path), tmp_dir),
         "ledger_final": normalize_obj(result.ledger, tmp_dir),
         "phase_sequence": _phase_sequence(world.trace, result.ledger),
         "commands": world.trace,

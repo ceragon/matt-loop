@@ -75,13 +75,13 @@ def main():
     before_env = dict(os.environ)
     saved = (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
              dispatch.webhook_open, dispatch.run_cmd,
-             dispatch.webhook_proxy_resolution)
+             dispatch.proxy_for)
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
         harness.run(base_argv(td, "harness-2"), world=w, env=tmp_env(td))
     assert (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
             dispatch.webhook_open, dispatch.run_cmd,
-            dispatch.webhook_proxy_resolution) == saved
+            dispatch.proxy_for) == saved
     assert dict(os.environ) == before_env
     print("2 module globals untouched, os.environ restored")
 
@@ -98,13 +98,13 @@ def main():
         assert elapsed < 2, elapsed       # 真实时间没睡
     print("3 virtual clock advances without real sleeping")
 
-    # 4 前置路径全部经 Deps（不再有模块级 hc_json/time 残留）：--reset 跑通即证。
+    # 4 前置路径全部经 Deps（不再有模块级 hc_json/time 残留）：--prestep 跑通即证。
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-4", extra=["--reset", "clear"]),
+        r = harness.run(base_argv(td, "harness-4", extra=["--prestep", "/clear"]),
                         world=w, env=tmp_env(td))
         assert r.rc == 0, r.result
-    print("4 reset prestep runs entirely through Deps injection")
+    print("4 prestep runs entirely through Deps injection")
 
     # 5 env 注入到达分发脚本（Deps.env）：配 webhook env 后 http_open 被调用。
     calls = []
@@ -117,8 +117,8 @@ def main():
                         env=tmp_env(td, LOOP_WEBHOOK_URL="https://example.invalid/hook",
                                     LOOP_WEBHOOK_SECRET="s3cret"),
                         http_open=marker_open,
-                        proxy_resolution=lambda url: ({}, "none"))
-        assert r.rc == 0 and r.result["webhook"] == "sent", r.result
+                        proxy_resolution=lambda url: {})
+        assert r.rc == 0 and "webhook_error" not in r.result, r.result
     assert calls == ["https://example.invalid/hook"], calls
     assert dict(os.environ) == before_env
     print("5 env mapping reaches dispatch via Deps.env, os.environ restored")
@@ -140,12 +140,12 @@ def main():
     print("7 injected http_open/run_cmd reach Deps surface, module globals untouched")
 
     # 9 proxy_resolution 经 Deps 注入（不再替换模块全局）：直接读注入面。
-    saved_proxy = dispatch.webhook_proxy_resolution
-    marker_proxy = lambda url: ({"https": "http://proxy.invalid:1"}, "env")
+    saved_proxy = dispatch.proxy_for
+    marker_proxy = lambda url: {"https": "http://proxy.invalid:1"}
     deps = dispatch.Deps(proxy_resolution=marker_proxy)
-    assert deps.proxy_resolution("https://example.invalid/x") == (
-        {"https": "http://proxy.invalid:1"}, "env")
-    assert dispatch.webhook_proxy_resolution is saved_proxy
+    assert deps.proxy_resolution("https://example.invalid/x") == {
+        "https": "http://proxy.invalid:1"}
+    assert dispatch.proxy_for is saved_proxy
     print("9 injected proxy_resolution reaches Deps surface, module global untouched")
 
     # 9c 异常退出也无条件恢复：轮内抛非预期异常时模块全局与 os.environ 仍原样，
@@ -153,7 +153,7 @@ def main():
     before_env = dict(os.environ)
     saved_all = (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
                  dispatch.webhook_open, dispatch.run_cmd,
-                 dispatch.webhook_proxy_resolution)
+                 dispatch.proxy_for)
     with tempfile.TemporaryDirectory() as td:
         try:
             harness.run(base_argv(td, "harness-9c"), world=BoomWorld(),
@@ -163,7 +163,7 @@ def main():
             assert str(e) == "probe boom", e
     assert (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
             dispatch.webhook_open, dispatch.run_cmd,
-            dispatch.webhook_proxy_resolution) == saved_all
+            dispatch.proxy_for) == saved_all
     assert dict(os.environ) == before_env
     print("9c module globals and os.environ restored on exception exit")
 

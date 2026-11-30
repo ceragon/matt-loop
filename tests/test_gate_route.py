@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""test_gate_route.py — 分流后闸纯函数 gate_route(route, session, request)（P1，ADR-0020 决定 4）。
+"""test_gate_route.py — 分流后闸纯函数 gate_route(route, session, request)（P1，ADR-0020 决定 4；ADR-0029 S4）。
 
 跑法：python3 tests/test_gate_route.py
 缝：dispatch.gate_route 纯函数直调（无 I/O、不碰 ctx/台账）。表驱动覆盖原次序：
-占位四后缀文案 → launch_required → display_name_required → 非法会话名 →
-rebuild_busy，并逐个钉相邻双命中（占位先于新鲜闸、launch 先于 display_name、
-display_name 先于非法名、非法名/display_name 先于 rebuild_busy）。
+占位三后缀文案 → launch_required → display_name_required → 非法会话名，
+并逐个钉相邻双命中（占位先于新鲜闸、launch 先于 display_name、
+display_name 先于非法名）。
 """
 from types import SimpleNamespace
 
@@ -16,7 +16,7 @@ from herdr import Session
 
 def sess(**over):
     raw = {"address": "t1", "state": "live", "turn": 5,
-           "labels": {"loop": "1", "loop-agent": "claude"},
+           "labels": {"loop": "1"},
            "foreground": {"name": "2.1.331", "argv": ["claude"]},
            "status": {"app": "claude-code", "state": "idle"}}
     raw.update(over)
@@ -24,20 +24,20 @@ def sess(**over):
 
 
 SHELL_FG = {"name": "zsh", "argv": ["/bin/zsh", "-l"]}
-WRONG_FG = {"name": "grok", "argv": ["grok"]}
-WRONG_STATUS = {"app": "grok", "state": "idle"}
+GROK_FG = {"name": "grok", "argv": ["grok"]}
+GROK_STATUS = {"app": "grok", "state": "idle"}
 
 
 def req(**over):
-    kw = {"target": "claude-test", "expect_proc": "claude", "rebuild": False,
-          "launch": "zsh -l", "display_name": "Test Tab"}
+    kw = {"target": "claude-test", "launch": "zsh -l",
+          "display_name": "Test Tab"}
     kw.update(over)
     return SimpleNamespace(**kw)
 
 
 R = dispatch.Route
 OCCUPIED_HINTS = [
-    "呈报占位者给用户；确需重建须经用户显式授权后带 --rebuild（只杀 idle/done）",
+    "呈报占位者给用户；请用户在 herdr-app 手动关 tab 后重试（换 kind／cwd 同一做法）",
     "或换 --target 到另一命名会话；不建不 kill、零发送、id 不消耗",
 ]
 LAUNCH_HINTS = [
@@ -51,7 +51,6 @@ DISPLAY_HINTS = [
 NAME_HINTS = [
     "--target 推荐传会话名（<kind>-<repo> 或 bot slug）；t 号是保留地址、不能作名字",
 ]
-BUSY_HINTS = ["等占位者落定或请用户到屏幕前处理；kill 只在 idle/done 时执行"]
 
 
 def err(kind, message, hints, returncode):
@@ -61,41 +60,34 @@ def err(kind, message, hints, returncode):
 
 # (用例名, route, session, request, 期望 None 或 期望错误 dict)
 CASES = [
-    # —— 占位四后缀文案（首个闸，先于全部新鲜闸）——
+    # —— 占位三后缀文案（首个闸，先于全部新鲜闸）——
     ("占位：无 loop 标签 → 拒收编",
      R.occupied,
-     sess(address="t60", turn=3, labels={}, foreground=WRONG_FG,
-          status=WRONG_STATUS),
+     sess(address="t60", turn=3, labels={}, foreground=GROK_FG,
+          status=GROK_STATUS),
      req(launch=None, display_name=None),
      err("session_occupied",
          "会话名 claude-test 被占用：t60 前台=grok turn=3 状态=idle（无 loop 标签，拒收编）",
          OCCUPIED_HINTS, 1)),
-    ("占位：loop 标签与 --expect-proc 不符",
+    ("占位：有 loop 标签但 herdr 认不出前台（status.app 为空）→ 明文报错",
      R.occupied,
-     sess(address="t61", turn=4, labels={"loop": "1", "loop-agent": "grok"}),
+     sess(address="t61", turn=4, status={"state": "idle"}),
      req(),
      err("session_occupied",
-         "会话名 claude-test 被占用：t61 前台=claude turn=4 状态=idle（loop 标签与 --expect-proc 不符）",
-         OCCUPIED_HINTS, 1)),
+         "会话名 claude-test 被占用：t61 前台=claude turn=4 状态=idle"
+         "（herdr 认不出这个前台程序）", OCCUPIED_HINTS, 1)),
     ("占位：前台 shell 但 status 非 null（异常态）",
      R.occupied,
      sess(address="t62", turn=0, foreground=SHELL_FG,
           status={"app": "x", "state": "idle"}),
      req(),
      err("session_occupied",
-         "会话名 claude-test 被占用：t62 前台=/bin/zsh turn=0 状态=idle（前台 shell 但 status 非 null，异常态）",
-         OCCUPIED_HINTS, 1)),
-    ("占位：前台与 --expect-proc 不符",
-     R.occupied,
-     sess(address="t63", turn=5, foreground=WRONG_FG, status=WRONG_STATUS),
-     req(),
-     err("session_occupied",
-         "会话名 claude-test 被占用：t63 前台=grok turn=5 状态=idle（前台与 --expect-proc 不符）",
-         OCCUPIED_HINTS, 1)),
+         "会话名 claude-test 被占用：t62 前台=/bin/zsh turn=0 状态=idle"
+         "（前台 shell 但 status 非 null，异常态）", OCCUPIED_HINTS, 1)),
     ("占位双命中：缺 launch 与 display_name 仍先报 session_occupied（无地址时回显 target）",
      R.occupied,
-     sess(address=None, turn=2, labels={}, foreground=WRONG_FG,
-          status=WRONG_STATUS),
+     sess(address=None, turn=2, labels={}, foreground=GROK_FG,
+          status=GROK_STATUS),
      req(launch=None, display_name=None),
      err("session_occupied",
          "会话名 claude-test 被占用：claude-test 前台=grok turn=2 状态=idle（无 loop 标签，拒收编）",
@@ -119,7 +111,7 @@ CASES = [
      req(display_name=None),
      err("display_name_required", "目标是空闲 shell，复活需要 --display-name",
          DISPLAY_HINTS, 2)),
-    # —— 非法会话名（create/rebuild 才查） ——
+    # —— 非法会话名（只有 create 才查） ——
     ("创建：非法会话名（含空格）→ bad_args",
      R.create, None, req(target="Bad Name"),
      err("bad_args", "--target Bad Name 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
@@ -128,34 +120,8 @@ CASES = [
      R.create, None, req(target="t7"),
      err("bad_args", "--target t7 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
          NAME_HINTS, 2)),
-    ("重建：非法名先于 rebuild_busy（双命中）",
-     R.rebuild, sess(address="t64", turn=3, labels={}, foreground=WRONG_FG,
-                     status={"app": "grok", "state": "working"}),
-     req(target="T7"),
-     err("bad_args", "--target T7 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
-         NAME_HINTS, 2)),
     ("复活：不查会话名（空闲 shell 已有名字）", R.revive,
      sess(foreground=SHELL_FG, status=None), req(target="Anything Goes"), None),
-    # —— rebuild_busy（最后一道） ——
-    ("重建：占位者 working → rebuild_busy",
-     R.rebuild, sess(address="t65", turn=3, labels={}, foreground=WRONG_FG,
-                     status={"app": "grok", "state": "working"}),
-     req(),
-     err("rebuild_busy", "占位者状态是 working，不是 idle/done，拒杀", BUSY_HINTS, 1)),
-    ("重建：占位者未自报 → rebuild_busy",
-     R.rebuild, sess(address="t66", turn=3, labels={}, foreground=WRONG_FG,
-                     status=None),
-     req(),
-     err("rebuild_busy", "占位者状态是 未自报，不是 idle/done，拒杀", BUSY_HINTS, 1)),
-    ("重建双命中：缺 display_name 先于 rebuild_busy",
-     R.rebuild, sess(address="t67", turn=3, labels={}, foreground=WRONG_FG,
-                     status={"app": "grok", "state": "working"}),
-     req(display_name=None),
-     err("display_name_required", "强制重建需要 --display-name", DISPLAY_HINTS, 2)),
-    ("重建：idle 占位者 → 放行", R.rebuild,
-     sess(address="t68", turn=3, labels={}, foreground=WRONG_FG,
-          status={"app": "grok", "state": "idle"}),
-     req(), None),
     # —— 既有路径不查新鲜闸 ——
     ("既有：缺 launch/display_name 也不报错（复用轮）",
      R.existing, sess(), req(launch=None, display_name=None), None),

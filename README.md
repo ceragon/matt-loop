@@ -64,11 +64,11 @@ caller agent (any LLM agent that can run shell commands) uses it to:
 3. read back the recent history, cut the current turn, and strip the echoed
    prompt to produce the **verbatim reply** (the script filters nothing and
    calls no model; figuring out what the reply means is the caller's job),
-4. optionally POST a notification projection (`notify.json`, byte-identical to the
-   request body) to a webhook so the caller can be woken up. `result.json` is a
-   closed whitelist (delivery facts plus webhook diagnostics); the ledger is the
-   process audit/review source of truth (paths derive from the release id).
-   Callers read the notification projection first.
+4. optionally POST a notification projection (derived from `result.json`, byte-identical
+   across retries) to a webhook so the caller can be woken up. `result.json` is a
+   closed whitelist (delivery facts plus an optional single-string `webhook_error`);
+   the ledger is the process audit/review source of truth (paths derive from the
+   release id). Callers read `result.json` for delivery facts.
 
 The script does **mechanics only**. Every workflow decision lives in the
 caller's prompts; the main program only controls the loop. No wrappers, no
@@ -77,9 +77,9 @@ tripwires, no audit logs, no outer polling.
 ## One round
 
 ```
-release id + prompt file + target session (name recommended)
+release id + prompt (file or inline `--prompt-text`) + target session (name recommended)
   → prechecks (get-or-create triage, identity, visibility, idle state, session discipline)
-  → optional presteps: --launch (create/revive) / --reset / --target-model
+  → optional presteps: --launch (create/revive) / --prestep (repeatable literal command)
   → send prompt (never forced)
   → wait for settle → read back → cut turn → strip echo → result JSON
   → ledger entry + optional webhook notification
@@ -99,9 +99,10 @@ Safety contract highlights:
   (`turn == 0`, or freshly created/revived) or explicitly reset session;
   otherwise the round is refused.
 - Named sessions are always visible in the herdr-app workspace (adoption is a
-  hard invariant; the app must stay open). Occupied names are reported, never
-  silently taken over; `--rebuild` kills only idle occupants, only with the
-  user's explicit authorization.
+  hard invariant; the app must stay open). Occupied names and unrecognized
+  foregrounds are reported, never silently taken over — the loop never kills
+  sessions; change kind/cwd by closing the tab in herdr-app and letting the
+  next round recreate it.
 - `blocked` states stop the round and surface to the caller — never swallowed.
 - Secrets never appear in stdout, result files, or stderr.
 
@@ -132,8 +133,18 @@ extraction backend, or learning settings.
      --release-id <unique-id> \
      --prompt-file <path-to-released-prompt.md> \
      --space <workspace-space> \
-     --expect-proc <executor-agent-name>
+     --display-name <display-name>   # required on create/revive; optional on reuse
    ```
+
+   `--space` takes a workspace **space name or id** (`sp…`). The space must
+   already exist — the loop never creates one, so create it once in herdr-app
+   before the first round.
+
+   Use exactly one of `--prompt-file` or `--prompt-text "<inline text>"`.
+   When the target must be created or revived (missing/finished/idle shell),
+   also pass `--launch "<shell command>" --cwd <dir>`; `--display-name` is
+   required on that fresh path. Repeat `--prestep "<slash command>"` for
+   pre-steps sent in order before the main task.
 
 The full flag contract, result schema, and error kinds are documented in
 `loop/SKILL.md` and `loop/REFERENCE.md` (in Chinese).

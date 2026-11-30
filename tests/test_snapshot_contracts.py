@@ -8,9 +8,7 @@
 读台账）。本文件专钉 ADR-0021 决定 2 点名的次序契约：
   1 五处含义各异的 NotFound 之二：等 shell 时名字未解析→继续等（最终成功）
   2 五处之三：等 agent 时名字失解析→launch_failed（终端启动期死亡语义）
-  3 五处之四：赠送 shell 轮询 not_found→视同已清完（gone，不发 rm）
-  4 五处之五：hc rm 时 not_found→视同清理完成（continue）
-    （五处之一＝分流 not_found→创建，已由 routes 的 create 成功路径照住）
+    （赠送 shell 轮询／rm 的两处 not_found 随 ADR-0029 S5 退场，相关快照删除）
   5 find_app_bin 先求值：herdr-app 缺失报 missing_tool，不被吞成 adopt_failed
   6 原生 kind 穿透之一：分流非 not_found 直接 raise（外部 kind 原样外泄）
   7 原生 kind 穿透之二：wait_for_result 的未包装 get（check-in 兜底）
@@ -54,7 +52,7 @@ def _create_world(effect="agent"):
 
 def _fresh_extra():
     return ["--launch", LAUNCH, "--cwd", "/proj",
-            "--display-name", DISPLAY, "--expect-proc", "claude"]
+            "--display-name", DISPLAY]
 
 
 def main():
@@ -75,32 +73,6 @@ def main():
                  target=NAME, extra=_fresh_extra(), screen_after_run=SCREEN)
         assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed"
     print("2 NotFound in agent wait -> launch_failed snapshot ok")
-
-    # 3 赠送 shell 轮询 not_found：条目已被收走→gone，不发 rm
-    w = _create_world("agent")
-    w.delay("tab.close", "vanish")
-    with tempfile.TemporaryDirectory() as td:
-        space_dir = Path(td) / "newspace"
-        space_dir.mkdir()
-        r = case("gift_gone_no_rm", w, td, rid="snap-gift-gone-1", target=NAME,
-                 extra=_fresh_extra(), space=str(space_dir),
-                 screen_after_run=SCREEN)
-        assert r.rc == 0, r.result
-        assert not any(c["command"] == "hc rm" for c in r.trace)
-    print("3 gift shell not_found -> gone, no rm snapshot ok")
-
-    # 4 hc rm 时 not_found：视同清理完成（continue），主轮仍成功
-    w = _create_world("agent")
-    w.fail("rm", "error", kind="not_found")
-    with tempfile.TemporaryDirectory() as td:
-        space_dir = Path(td) / "newspace"
-        space_dir.mkdir()
-        r = case("gift_rm_notfound_continues", w, td, rid="snap-gift-rm-1",
-                 target=NAME, extra=_fresh_extra(), space=str(space_dir),
-                 screen_after_run=SCREEN)
-        assert r.rc == 0, r.result
-        assert any(c["command"] == "hc rm" for c in r.trace)
-    print("4 gift rm not_found -> cleanup complete snapshot ok")
 
     # 5 find_app_bin 先求值：herdr-app 缺失→missing_tool（不是 adopt_failed）
     w = helpers.world()

@@ -1,9 +1,8 @@
 {
  "scenario": "static_display_name_required",
  "rc": 2,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-dname-req-1\", \"error\": {\"kind\": \"display_name_required\", \"message\": \"目标会话不存在或已死，创建需要 --display-name\", \"hints\": [\"补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）\", \"显示名须随放行一并贴出，见 SKILL.md\"]}, \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-dname-req-1\", \"error\": {\"kind\": \"display_name_required\", \"message\": \"目标会话不存在或已死，创建需要 --display-name\", \"hints\": [\"补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）\", \"显示名须随放行一并贴出，见 SKILL.md\"]}, \"webhook\": \"off\"}\n",
- "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"display_name_required\", \"message\": \"目标会话不存在或已死，创建需要 --display-name\", \"hints\": [\"补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）\", \"显示名须随放行一并贴出，见 SKILL.md\"]}}",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-dname-req-1\", \"error\": {\"kind\": \"display_name_required\", \"message\": \"目标会话不存在或已死，创建需要 --display-name\", \"hints\": [\"补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）\", \"显示名须随放行一并贴出，见 SKILL.md\"]}}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-dname-req-1\", \"error\": {\"kind\": \"display_name_required\", \"message\": \"目标会话不存在或已死，创建需要 --display-name\", \"hints\": [\"补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）\", \"显示名须随放行一并贴出，见 SKILL.md\"]}}\n",
  "ledger_final": null,
  "phase_sequence": [],
  "commands": [

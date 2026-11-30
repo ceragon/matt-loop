@@ -3,7 +3,7 @@
 
 跑法：python3 tests/test_herdr.py
 只经 `Herdr(deps)` 与 FakeHerdr 的命令级缝断言外部行为：网关说领域事实，
-命令时序停在 FakeHerdr 的 command_log/gifts 观察面；不断言网关私有方法。
+命令时序停在 FakeHerdr 的 command_log 观察面；不断言网关私有方法。
 """
 import harness  # noqa: F401  （把 loop/scripts 放进 sys.path 并导出 dispatch）
 from harness import dispatch
@@ -48,9 +48,6 @@ def read_models():
     assert s.status_state == "idle" and s.turn == 7
     assert s.foreground["name"] == "2.1.331"
     assert s.labels == {"loop": "1"} and s.raw["address"] == "t99"
-    assert s.identity_ok("claude") is True
-    assert s.identity_ok("grok") is False
-    assert s.identity_ok(None) is True
     assert s.is_shell() is False
     print("1 Session: live terminal, status/turn/foreground/labels/raw, derived checks")
 
@@ -211,16 +208,14 @@ def session_operations():
     h, _ = make_herdr(w)
     s = h.create_session("claude-test", "/proj")
     assert s.address and s.live and s.turn == 0
-    h.label_session("claude-test", ["loop=1", "loop-agent=claude"])
-    assert h.session("claude-test").labels == {"loop": "1", "loop-agent": "claude"}
+    h.label_session("claude-test", ["loop=1"])
+    assert h.session("claude-test").labels == {"loop": "1"}
     w.screen(s.address, "屏幕内容")
     assert h.read("claude-test", 10) == "屏幕内容"
     change = h.wait_change("claude-test", 1)
     assert isinstance(change, Change)
     assert change.reason == "status" and change.raw["terminal"] == s.address
-    h.kill("claude-test")
-    assert h.session(s.address).finished is True
-    print("13 create_session/label_session/read/wait_change/kill effects observable")
+    print("13 create_session/label_session/read/wait_change effects observable")
 
     # read 缺 text 键不得静默返回 None：按输出层失败抛 HerdrFailure（hc_output）
     def read_without_text(hc_bin, args, timeout_s):
@@ -237,26 +232,8 @@ def session_operations():
         raise AssertionError("read 缺 text 键须抛 HerdrFailure")
     print("13b read: missing text key -> HerdrFailure, not silent None")
 
-    w = FakeHerdr()
-    sp0 = w.add_space(name="main")
-    h, _ = make_herdr(w)
-    sp = h.create_space("proj", "/proj")
-    assert sp and sp != sp0
-    assert any(s.get("id") == sp for s in h.layout().raw["spaces"])
-    print("14 create_space returns the new space id")
-
-    def missing_space(app_bin, args, timeout_s):
-        return {"unexpected": True}
-
-    h, _ = make_herdr(w, app_json=missing_space)
-    try:
-        h.create_space("x", "/x")
-    except HerdrFailure as e:
-        assert e.kind == "space_output" and e.stage == "missing_space"
-        assert e.source == "app" and e.partial_facts["raw"] == {"unexpected": True}
-    else:
-        raise AssertionError("space.new 缺 space 键须抛 HerdrFailure")
-    print("15 create_space missing 'space' key -> HerdrFailure")
+    # S5：建空间能力已随建空间清理退场——网关不再暴露 create_space。
+    assert not hasattr(Herdr, "create_space"), "create_space 应随 S5 删除"
 
 
 def send_resend():
@@ -408,8 +385,8 @@ def focus_restoration():
     with h.focus(sp2) as f:
         pass
     assert f.restore == "failed"
-    assert f.warning["reason"] == "restore_error"
-    print("26 focus: restore read failure -> failed + restore_error warning")
+    assert not hasattr(f, "warning"), "S5 删还原告警：Focus 不再带 warning"
+    print("26 focus: restore read failure -> failed (no warning)")
 
     w, sp1, sp2, _ = world3()
     h, _ = make_herdr(w)
@@ -417,8 +394,8 @@ def focus_restoration():
     with h.focus(sp2) as f:
         pass
     assert f.restore == "failed"
-    assert f.warning["reason"] == "restore_mismatch"
-    print("27 focus: restore verification mismatch -> failed + restore_mismatch")
+    assert not hasattr(f, "warning"), "S5 删还原告警：Focus 不再带 warning"
+    print("27 focus: restore verification mismatch -> failed (no warning)")
 
     w, sp1, sp2, _ = world3()
     h, _ = make_herdr(w)
@@ -453,69 +430,6 @@ def focus_restoration():
     assert h.selected_space() == sp1     # 已还原离开目标空间
     assert ("app", "do", "space.select") in w.command_log   # 还原命令已发
     print("29b focus: enter verify read failure restores before raising")
-
-
-def gift_cleanup():
-    def gifted_world():
-        w = FakeHerdr()
-        w.add_terminal(address="t50", name="claude-test")
-        gift = w.add_terminal(address="t-gift", fg="shell", turn=0)
-        sp = w.add_space(name="main")
-        w.add_tab(sp, terminals=[gift])
-        keep_tab = w.add_tab(sp, terminals=["t50"])
-        return w, sp, gift, keep_tab
-
-    w, sp, gift, keep_tab = gifted_world()
-    h, _ = make_herdr(w)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=30, poll=2))
-    assert warnings == []
-    tabs = h.layout().raw["spaces"][0]["tabs"]
-    assert [t["id"] for t in tabs] == [keep_tab]
-    order = w.command_log
-    assert order.index(("app", "do", "tab.close")) < order.index(("hc", "get"))
-    assert order.index(("hc", "get")) < order.index(("hc", "rm"))
-    print("30 discard_shell_tabs: tab.close -> wait finished -> rm ordering")
-
-    w, sp, gift, keep_tab = gifted_world()
-    w.fail("tab.close", "error")
-    h, _ = make_herdr(w)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=30, poll=2))
-    assert [x["reason"] for x in warnings] == ["tab_close_error"]
-    assert ("hc", "get") not in w.command_log
-    print("31 discard_shell_tabs: tab_close_error warning, no polling")
-
-    w, sp, gift, keep_tab = gifted_world()
-    w.delay("tab.close", "land_after", after=5)
-    h, clock = make_herdr(w)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=4, poll=2))
-    assert [x["reason"] for x in warnings] == ["finish_timeout"]
-    assert clock.t >= 4
-    print("32 discard_shell_tabs: finish_timeout warning (rm live refused)")
-
-    w, sp, gift, keep_tab = gifted_world()
-    w.delay("tab.close", "land_after", after=99)
-    w.fail("get", "error", kind="unavailable")
-    h, clock = make_herdr(w)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=4, poll=2))
-    assert [x["reason"] for x in warnings] == ["finish_poll_error"]
-    assert clock.t >= 4
-    print("33 discard_shell_tabs: finish_poll_error warning")
-
-    w, sp, gift, keep_tab = gifted_world()
-    w.fail("rm", "error", kind="unavailable")
-    h, _ = make_herdr(w)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=30, poll=2))
-    assert [x["reason"] for x in warnings] == ["rm_error"]
-    print("34 discard_shell_tabs: rm_error warning")
-
-    # 瞬时读错误后恢复：最后一次轮询是成功读，窗口耗尽应记 timeout 而非 poll_error
-    w, sp, gift, keep_tab = gifted_world()
-    w.fail("tab.close", "noop")          # 终端保持 live
-    w.fail("get", "error", kind="unavailable", nth=1)
-    h, _ = make_herdr(w)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=4, poll=2))
-    assert [x["reason"] for x in warnings] == ["finish_timeout"]
-    print("35 discard_shell_tabs: transient poll error recovered -> timeout")
 
 
 def focus_with_known_original():
@@ -555,72 +469,16 @@ def focus_with_known_original():
     print("36c focus: enter mismatch exposes restore outcome on the cm")
 
 
-def keep_layout_and_discard_reuse():
-    """G3 加性参数：keep 回执带落地 Layout；discard 传入即复用、不再自读 ls。"""
+def keep_placement():
+    """keep 回执带落点（空间/pane）；S5 删赠送清理后不再背负落地 Layout。"""
     w = FakeHerdr()
     w.add_terminal(address="t50")
-    w.add_space(name="main")
+    sp = w.add_space(name="main")
     h, _ = make_herdr(w)
     p = h.keep("t50", within=5, poll=1)
-    assert p.layout is not None
-    assert p.layout.placement("t50").pane == p.pane
-    print("37 keep: placement carries the landing Layout ok")
-
-    w = FakeHerdr()
-    w.add_terminal(address="t50", name="claude-test")
-    gift = w.add_terminal(address="t-gift", fg="shell", turn=0)
-    sp = w.add_space(name="main")
-    w.add_tab(sp, terminals=[gift])
-    w.add_tab(sp, terminals=["t50"])
-    h, _ = make_herdr(w)
-    layout = h.layout()
-    before = len(w.command_log)
-    warnings = list(h.discard_shell_tabs(sp, "t50", within=30, poll=2,
-                                         layout=layout))
-    added = w.command_log[before:]
-    assert warnings == []
-    assert not any(c[0] == "app" and c[1] == "ls" for c in added), added
-    assert any(c == ("app", "do", "tab.close") for c in added), added
-    assert any(c == ("hc", "get") for c in added), added
-    assert any(c == ("hc", "rm") for c in added), added
-    print("38 discard_shell_tabs(layout=...): no internal ls, reuses the tree ok")
-
-
-def discard_yields_at_failure_point():
-    """生成器形态：每条 warning 在其失败点 yield，下一条清理命令尚未发出。
-
-    断言消费方在两次 next() 之间观察到的世界状态：第一条 tab.close 失败并 yield
-    后，第二条 tab.close 还没到达——即 warning 的发生点与下一条命令之间没有整批
-    延后；管线可据此在循环体里立即落盘（基线逐条 gift_cleanup_warning 写点）。
-    """
-    w = FakeHerdr()
-    w.add_terminal(address="t50", name="claude-test")
-    g1 = w.add_terminal(address="t-g1", fg="shell", turn=0)
-    g2 = w.add_terminal(address="t-g2", fg="shell", turn=0)
-    sp = w.add_space(name="main")
-    w.add_tab(sp, terminals=[g1])
-    w.add_tab(sp, terminals=[g2])
-    w.add_tab(sp, terminals=["t50"])
-    w.fail("tab.close", "error")           # 两个赠送 tab 的关闭都失败
-    h, _ = make_herdr(w)
-
-    def closes():
-        return [c for c in w.command_log if c == ("app", "do", "tab.close")]
-
-    gen = h.discard_shell_tabs(sp, "t50", within=30, poll=2)
-    first = next(gen)
-    assert first["reason"] == "tab_close_error"
-    assert len(closes()) == 1, closes()    # 第二条 tab.close 尚未发出
-    second = next(gen)
-    assert second["reason"] == "tab_close_error"
-    assert len(closes()) == 2, closes()
-    try:
-        next(gen)
-    except StopIteration:
-        pass
-    else:
-        raise AssertionError("清理结束须 StopIteration")
-    print("39 discard_shell_tabs: generator yields each warning at its failure point")
+    assert p.pane and p.space_id == sp and p.address == "t50"
+    assert not hasattr(p, "layout"), "S5 删赠送清理复用，Placement 不再带 layout"
+    print("37 keep: placement carries space/pane, no landing Layout")
 
 
 def main():
@@ -630,10 +488,8 @@ def main():
     send_resend()
     keep_polling()
     focus_restoration()
-    gift_cleanup()
     focus_with_known_original()
-    keep_layout_and_discard_reuse()
-    discard_yields_at_failure_point()
+    keep_placement()
     print("all herdr tests passed")
 
 

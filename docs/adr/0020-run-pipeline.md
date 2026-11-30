@@ -7,7 +7,8 @@ status: accepted
 > 注记（ADR-0029）：决定 1 的「20 个 flag」与七个时间旋钮收成 `Timing` 随 S1 改判
 > ——六个时间旋钮（`extract_timeout` 已先由 ADR-0027 退役）改常量、`--loop-dir` 改由
 > `TMPDIR` 推导，`Timing` 类、`Request.loop_dir` 与台账 `params` 段删除；终态 flag
-> 为 9 个（见 ADR-0029）。决定 2 的 `Outcome.notify_path` 与决定 14 快照里的
+> 为 9 个（见 ADR-0029；正文其余「20 个 flag」保留历史写法，现行口径只有 9）。决定 2
+> 的 `Outcome.notify_path` 与决定 14 快照里的
 > `notify.json` 随 S2 退役。决定 5 的 `send_prestep` 由 S3 改为「前置按序循环」：
 > `--prestep` 可重复、逐条等落定再发，`Request.reset`／`target_model` 并成 `prestep`
 > 元组，`prestep_specs` 产出逐条 spec；决定 3 的受理新增 `--prompt-text` 与

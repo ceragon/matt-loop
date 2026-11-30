@@ -101,23 +101,21 @@ def main():
            lambda: w.hc_json(None, ["run", "--name", "claude-test", "--", "zsh", "-l"], 120))
     print("6 run creates shell terminal, name_taken arbitrated")
 
-    # 7 label/kill/rm：标签增删、kill 置 finished、rm 的 live 拒绝（schema kind=live）
+    # 7 label/rm：标签增删、rm 的 live 拒绝（schema kind=live）
     w = FakeHerdr()
     w.add_terminal(address="t99", name="claude-test")
-    r = w.hc_json(None, ["label", "t99", "loop=1", "loop-agent=claude"], 30)
+    r = w.hc_json(None, ["label", "t99", "loop=1"], 30)
     contract.check("hc.label", r)
-    assert r["labels"] == {"loop": "1", "loop-agent": "claude"}
-    w.hc_json(None, ["label", "t99", "loop-agent="], 30)
-    assert w.hc_json(None, ["get", "t99"], 30)["labels"] == {"loop": "1"}
+    assert r["labels"] == {"loop": "1"}
+    w.hc_json(None, ["label", "t99", "loop="], 30)
+    assert w.hc_json(None, ["get", "t99"], 30)["labels"] == {}
     raises("live", lambda: w.hc_json(None, ["rm", "t99"], 30))
-    r = w.hc_json(None, ["kill", "t99"], 120)
-    contract.check("hc.kill", r)
-    assert r["state"] == "finished"
+    w.session_killed_externally("t99")
     r = w.hc_json(None, ["rm", "t99"], 30)
     contract.check("hc.rm", r)
     assert r["removed"] == "t99"
     raises("not_found", lambda: w.hc_json(None, ["rm", "t99"], 30))
-    print("7 label/kill/rm semantics")
+    print("7 label/rm semantics")
 
     # 8 启动效果：agent 起来 / stuck_shell 卡壳 / die 死亡 / dialog 弹框 / wrong_agent
     for effect, check in [
@@ -190,19 +188,7 @@ def main():
                                          json.dumps({"id": "sp-nope"})], 30))
     print("11 space.select changes selection, unknown id fails")
 
-    # 12 space.new：建空间＋赠送 shell；零空间时新空间即被显示
-    w = FakeHerdr()
-    r = w.app_json(None, ["do", "space.new",
-                          json.dumps({"name": "proj", "folder": "/proj",
-                                      "focus": False})], 30)
-    contract.check("app.do.space.new", r)
-    assert r["space"] and r["terminal"]
-    assert w.app_json(None, ["status"], 30)["space"] == r["space"]
-    gift = w.hc_json(None, ["get", r["terminal"]], 30)
-    assert gift["status"] is None and gift["foreground"]["name"] == "zsh"
-    print("12 space.new creates space with gifted shell")
-
-    # 13 tab.close 结束终端、tab.rename 改名（ls 复核可见）
+    # 12 tab.rename 改名（ls 复核可见）；S5 后假世界不再实现 space.new/tab.close
     w = FakeHerdr()
     w.add_terminal(address="t50")
     sp1 = w.add_space(name="main")
@@ -210,11 +196,7 @@ def main():
     w.app_json(None, ["do", "tab.rename",
                       json.dumps({"id": tb, "name": "新名字"})], 30)
     assert w.app_json(None, ["ls"], 30)["spaces"][0]["tabs"][0]["name"] == "新名字"
-    w.app_json(None, ["do", "tab.close",
-                      json.dumps({"id": tb, "confirmed": True})], 30)
-    assert w.app_json(None, ["ls"], 30)["spaces"][0]["tabs"] == []
-    assert w.hc_json(None, ["get", "t50"], 30)["state"] == "finished"
-    print("13 tab.close finishes terminal, tab.rename lands name")
+    print("12 tab.rename lands name")
 
     # 14 故障旋钮（命令, 模式, 参数）：error 按 kind 与 nth 定位那一次调用
     w = FakeHerdr()
@@ -255,25 +237,7 @@ def main():
     assert ls2["spaces"][0]["tabs"][0]["terminals"][0]["pane"]
     print("16 delay knob: pane lands after N ls polls")
 
-    # 17 延迟旋钮：tab.close 后第 N 次 get 才 finished（#46 Bug2）；vanish 直接收走条目
-    w = FakeHerdr()
-    w.add_terminal(address="t50")
-    sp1 = w.add_space(name="main")
-    tb = w.add_tab(sp1, terminals=["t50"])
-    w.delay("tab.close", "land_after", after=2)
-    w.app_json(None, ["do", "tab.close", json.dumps({"id": tb, "confirmed": True})], 30)
-    assert w.hc_json(None, ["get", "t50"], 30)["state"] == "live"
-    assert w.hc_json(None, ["get", "t50"], 30)["state"] == "finished"
-    w = FakeHerdr()
-    w.add_terminal(address="t50")
-    sp1 = w.add_space(name="main")
-    tb = w.add_tab(sp1, terminals=["t50"])
-    w.delay("tab.close", "vanish")
-    w.app_json(None, ["do", "tab.close", json.dumps({"id": tb, "confirmed": True})], 30)
-    raises("not_found", lambda: w.hc_json(None, ["get", "t50"], 30))
-    print("17 delay knob: finish countdown and vanish")
-
-    # 18 延迟旋钮：select 已生效但紧接的 status 报旧选中（复核抖动）
+    # 17 延迟旋钮：select 已生效但紧接的 status 报旧选中（复核抖动）
     w = FakeHerdr()
     sp1 = w.add_space(name="main")
     sp2 = w.add_space(name="side")
@@ -289,7 +253,6 @@ def main():
                 lambda: FakeHerdr().fail("get", "bogus_mode"),
                 lambda: FakeHerdr().fail("get", "noop"),          # 只读命令无 noop
                 lambda: FakeHerdr().delay("send", "land_after"),  # 不适用的延迟组合
-                lambda: FakeHerdr().delay("tab.close", "bogus"),
                 lambda: FakeHerdr().fail("keys", "error")]:  # 真实命令但假世界未实现
         try:
             bad()
@@ -377,24 +340,7 @@ def main():
     assert g["turn"] is False
     print("25 turn absent (None) / non-integer (False) scenarios expressible")
 
-    # 26 space.new 赠送日志（T5b）：(space_id, tab_id, 赠送 shell 地址) 与返回/ls 一致；
-    #    noop（空间没建）不记。消费方据此断言清理舞落点，不硬编码假世界自动 id。
-    w = FakeHerdr()
-    r = w.app_json(None, ["do", "space.new",
-                          json.dumps({"name": "proj", "folder": "/proj",
-                                      "focus": False})], 30)
-    assert w.gifts == [(r["space"], r["tab"], r["terminal"])], w.gifts
-    ls = w.app_json(None, ["ls"], 30)
-    sp = ls["spaces"][0]
-    assert sp["id"] == r["space"] and sp["tabs"][0]["id"] == r["tab"]
-    assert sp["tabs"][0]["terminals"][0]["terminal"] == r["terminal"]
-    w2 = FakeHerdr()
-    w2.fail("space.new", "noop")
-    w2.app_json(None, ["do", "space.new", json.dumps({"name": "x"})], 30)
-    assert w2.gifts == [], w2.gifts
-    print("26 space.new gift log matches response and ls; noop not logged")
-
-    # 27 跨侧命令时序日志（T5b）：hc/app 调用按实际顺序入 command_log，do 带子命令名；
+    # 26 跨侧命令时序日志（T5b）：hc/app 调用按实际顺序入 command_log，do 带子命令名；
     #    失败调用也入日志（与 hc_calls/app_calls 同口径）。显示名时序断言用。
     #    命名避开 ADR-0022 台账 Journal 域词（那是运行时台账文件类，④片落地）。
     w = FakeHerdr()

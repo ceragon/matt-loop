@@ -9,14 +9,14 @@
 > `ok:false`＋`error{kind,message,hints}`；`target` 不再随通知交付，回传腿用调用方
 > 恒加载配置里写死的会话名字面量（ADR-0025）。识别回复内容的责任回到传话助手。
 
-词汇见根目录 `GLOSSARY.md`（传话助手、通知投影、通知记录、回复全文、调用方、单次唤醒成本）；
-通知形状与读取契约见 `loop/SKILL.md`「交付」、`loop/REFERENCE.md` 与 ADR-0014/0027。
+词汇见根目录 `GLOSSARY.md`（传话助手、通知投影、回复全文、调用方、单次唤醒成本）；
+通知形状与读取契约见 `loop/SKILL.md`「交付」、`loop/REFERENCE.md` 与 ADR-0027/0029。
 
 ## 定稿文本（逐字，不再改写或压缩）
 
 ```text
 收到通知后：
-先看 ok：false → 要重新放行、授权、选择、现场处理或类型未知 → 出卡，reset_required 写清该带的 --reset；其余一句话。
+先看 ok：false → 要重新放行、授权、选择、现场处理或类型未知 → 出卡，reset_required 写清该带的 --prestep 重置命令；其余一句话。
 ok=true：reply 是回复全文，由你识别。需要选择／批准／补充或拿不准 → 连续选项卡（标签标「执行侧推荐」「我的推荐」，没有就明说；题干写理由；只写已核验事实和原始问题；已问过的不重问；UI 裁决先展示画面）；否则一句话交回结论。
 带 complete:false 时按 complete_reason 如实呈报正文成色：echo_degraded＝回声剥离不干净；whole_segment＝回声未命中、可能混旧轮；truncated＝回读触及 1000 行上限、开头可能缺失。可多值并存，缺席＝完整且干净。
 用户答完后，按 loop skill 用自己恒加载配置里写死的会话名字面量（通知不再带 target）新建一条放行，把原话发回该会话，不自己直发。

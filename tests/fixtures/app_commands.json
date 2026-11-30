@@ -6,11 +6,9 @@
     "shot"
   ],
   "do_commands": [
-    "space.new",
     "space.select",
     "terminal.keep",
     "terminal.kill",
-    "tab.close",
     "tab.rename"
   ]
 }

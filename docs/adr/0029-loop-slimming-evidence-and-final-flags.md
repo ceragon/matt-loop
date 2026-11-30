@@ -72,10 +72,10 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | S3 | （新增）`--prestep` | 增 | 合并 `--reset`／`--target-model`；可重复、按序、字面透传 |
 | S3 | 「一轮至多发送成功三次」 | 改 | 每条前置与主任务各发送成功恰一次；所有前置共用一个 3600s 墙钟 |
 | S3 | （新增）`--prompt-text` | 增 | 与 `--prompt-file` 二选一；纯增量 |
-| S4 | `--rebuild`、`--expect-proc` | 删 | loop 永不 kill 会话；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路 |
+| S4 | `--rebuild`、`--expect-proc`、`identity_mismatch` | 删 | loop 永不 kill 会话；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路；`identity_mismatch` 随 `--expect-proc` 退场，删后该 kind 无生产者 |
 | S4 | `loop-agent` 标签、`rebuild_busy`／`rebuild_misuse` | 删 | 无替代；换 kind／cwd 由人手动关 tab |
 | S5 | `--space` 路径态 | 删 | 只认名／id 两态；零匹配报错，不新增 error kind |
-| S5 | 建空间、赠送 shell 清理、`gift_cleanup_warning`、`space_restore_warning` | 删 | 新机器先手动建一次目标空间；保留 pane 落地硬闸、选中复核、还原竞态护栏 |
+| S5 | 建空间、赠送 shell 清理、`gift_cleanup_warning`、`space_restore_warning`、`space_target_warning` | 删 | 新机器先手动建一次目标空间；保留 pane 落地硬闸、选中复核、还原竞态护栏；落地复核告警与 `space_restore_warning` 同批退场 |
 
 18 → 9 的账：
 
@@ -137,12 +137,23 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 
 ## Consequences
 
-- 终态 9 个 flag；机制退役清单见决定 5 与决定 7。S7 在本 ADR 末尾补终态行数实测一行。
-- 本 ADR 是终态仲裁表；`GLOSSARY.md` 的「一轮」（至多发送成功三次）与「放行」
-  （`--reset` 授权重置前置）词条在 S3 落地前仍描述现行实现，S3 实施时同步改写，
-  不等于此刻已生效。
+- 终态 9 个 flag；机制退役清单见决定 5 与决定 7。S7 已在本 ADR 末尾补终态行数实测。
+- 本 ADR 是终态仲裁表；`GLOSSARY.md` 的「一轮」「放行」「前置命令」词条已随各片
+  改写为终态（每条前置与主任务各发送成功恰一次、`--prestep` 一并授权前置＋主任务）。
 - 旧 ADR 状态与正文一致：superseded 的点名取代者，加注记的写清退场与仍有效部分。
 - 调用方：S3／S4／S5 有配置动作（部署门），S1／S2 无动作；`--prompt-text` 不采用也
   不受影响。
 - 中间态可运行、可快照；每片自带文档同步，main 在任何中间态面向调用方的文档都不说谎。
 - 隐私：本 ADR 与相关实施记录遵守公开仓库红线，只用仓库相对路径与占位符。
+
+## 终态行数实测（S7）
+
+以 main `e0082ec` 为基线、最终集成分支 tip 实测（含审查修复；`git show <rev>:<path> |
+wc -l`；tests 为 `tests/` 下全部 `.py` 逐文件求和；flag 数按 `parse_args` 里
+`add_argument("--…")` 计）：
+`dispatch.py` 779→585（−194，−24.9%）、`pipeline.py` 1614→1508（−106，−6.6%）、
+`herdr.py` 672→550（−122，−18.2%）、`tests/*.py` 9637→8685（−952，−9.9%），
+flag 18→9（−50%）；三个脚本合计 3065→2643（−422，−13.8%）。结论：**主体确实更小**，
+但净减集中在被删 flag 背后的校验、错误分支与测试基建；剩余主体是 ADR-0027 三职责与
+安全契约、以及 ADR-0016／0018 留下的 `Deps` 测试缝（S7 对账只删掉不再被替换的
+`now`），继续压缩只会动底线，故瘦身到此为止。

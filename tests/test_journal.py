@@ -82,7 +82,7 @@ def test_phase_is_one_atomic_write_per_call_and_merges_fields():
     cases = [
         ("sent_waiting", {"sent_at": "T1", "send": {"turn": 5}},
          "sent_waiting"),
-        (None, {"reset_skipped": "fresh_launch"}, "sending"),
+        (None, {"prestep": [{"command": "/clear"}]}, "sending"),
         ("read", {}, "read"),
     ]
     for name, fields, expect_phase in cases:

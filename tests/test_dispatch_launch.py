@@ -2,7 +2,7 @@
 """启动自举＋身份预检收敛测试（单元探针，不打真实 agent）。
 
 A: 解释器 <3.10 时 handle_old_python 经 uv 重 exec（不下载、防循环、探不到报错）。
-B: --expect-title 已移除，parse_args 不再接受；身份预检只剩 --expect-proc。
+B: --expect-title 与 --expect-proc 均已移除，parse_args 不再接受。
 
 T5a（ADR-0021，#99）：handle_old_python 在 main 之前、会 execv，上不了 CLI 缝，
 保留直调；替换手法改对宿主模块（shutil / os / sys）的作用域 mock.patch.object，
@@ -84,10 +84,14 @@ def main():
         assert e.code == 2, e.code
     print("4 --expect-title 已移除 OK")
 
-    # 5) --expect-proc 仍可用
-    a = dispatch.parse_args(base + ["--expect-proc", "claude"])
-    assert a.expect_proc == "claude"
-    print("5 --expect-proc 保留 OK")
+    # 5) --expect-proc 已随 S4 删除（传它同样报未知参数）
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            dispatch.parse_args(base + ["--expect-proc", "claude"])
+        raise AssertionError("--expect-proc 应已被移除")
+    except SystemExit as e:
+        assert e.code == 2, e.code
+    print("5 --expect-proc 已移除 OK")
 
     print("全部通过")
 

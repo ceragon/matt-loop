@@ -96,15 +96,10 @@ def main():
     must_fail("app.ls", d, "app.ls recent 非数组")
     print("8 app status/ls contracts enforced")
 
-    # 9 do 返回（假设形状，README 显式标注）：space.new 必含 space 键
-    contract.check("app.do.space.new", load("app_space_new.json"))
+    # 9 do 返回（假设形状，README 显式标注）：keep 必含 pane/terminal 键
     contract.check("app.do.space.select", load("app_do_empty.json"))
-    contract.check("app.do.tab.close", load("app_do_empty.json"))
     contract.check("app.do.tab.rename", load("app_do_empty.json"))
     contract.check("app.do.terminal.keep", {"pane": "<PANE_ID>", "terminal": "<ADDR>"})
-    d = load("app_space_new.json")
-    del d["space"]
-    must_fail("app.do.space.new", d, "space.new 缺 space 键")
     must_fail("app.do.terminal.keep", {"pnae": "<PANE_ID>", "terminal": "<ADDR>"},
               "keep 返回 pane 键抄错")
     print("9 do return contracts enforced")
@@ -112,6 +107,10 @@ def main():
     # 10 未知命令契约键本身也是错（检查器键抄错同样当场失败）
     must_fail("hc.gett", load("hc_get_live.json"), "未知命令键")
     print("10 unknown contract key rejected")
+
+    # 11 hc kill 已无调用方（假世界与生产都不发 hc kill），契约表不再收录
+    assert "hc.kill" not in contract.CONTRACTS, "hc.kill 契约条目应随 kill 退场删除"
+    print("11 dead hc.kill contract removed")
 
     print("all contract-check tests passed")
 

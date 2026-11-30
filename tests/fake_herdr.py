@@ -36,7 +36,6 @@ class FakeHerdr:
         self.sends = []              # (addr, text, if_idle) 发送日志
         self.hc_calls = []           # 每次 hc 调用的完整 args
         self.app_calls = []          # 每次 app 调用的完整 args
-        self.gifts = []              # space.new 赠送日志：(space_id, tab_id, 赠送 shell 地址)
         self.command_log = []        # 跨 hc/app 命令时序日志：("hc", cmd) / ("app", cmd, do 子命令)
         self._screens = {}           # address -> read 屏幕文本
         self._screen_seq = {}        # address -> 待消费屏幕序列（read 逐次取一条）
@@ -44,7 +43,6 @@ class FakeHerdr:
         self._fails = []             # 故障旋钮声明（命令, 模式, 参数）
         self._delays = []            # 延迟旋钮声明（同形）
         self._pending_panes = {}     # address -> 落地倒计时（每次 ls 减一）
-        self._finish_countdown = {}  # address -> finished 倒计时（每次 get 减一）
         self._stale_status = None    # {"remaining": N, "value": 旧选中}
         self._closed = False         # 事件：app 没开着
         self._hide_tab_ids = False   # 事件：ls 不暴露标签页 id
@@ -146,11 +144,10 @@ class FakeHerdr:
     # ---- 旋钮：故障与延迟共用「命令、模式、参数」三元组 ----
 
     # noop（命令成功但效果不落地）只对写命令有意义；只读命令声明即报错。
-    _NOOP_OK = frozenset({"send", "label", "kill", "rm", "terminal.keep",
-                          "space.select", "space.new", "tab.close", "tab.rename"})
-    # 延迟组合白名单：land_after＝效果在第 N 次观察时落地；vanish＝条目直接被收走。
+    _NOOP_OK = frozenset({"send", "label", "rm", "terminal.keep",
+                          "space.select", "tab.rename"})
+    # 延迟组合白名单：land_after＝效果在第 N 次观察时落地。
     _DELAY_OK = frozenset({("terminal.keep", "land_after"),
-                           ("tab.close", "land_after"), ("tab.close", "vanish"),
                            ("space.select", "land_after")})
 
     def fail(self, command, mode="error", *, kind=None, nth=None, message=None):
@@ -166,18 +163,18 @@ class FakeHerdr:
 
     def delay(self, command, mode, *, after=1, nth=None):
         """延迟旋钮：某条命令的效果慢下来。land_after＝第 after 次观察才落地
-        （keep 数 ls、tab.close 数 get、space.select 数 status）；vanish＝条目被收走。
-        nth 定位第几次该命令调用才挂延迟（1 起，缺省每次），与 fail 的 nth 同形。"""
+        （keep 数 ls、space.select 数 status）。nth 定位第几次该命令调用才挂延迟
+        （1 起，缺省每次），与 fail 的 nth 同形。"""
         self._guard_key(command)
         if (command, mode) not in self._DELAY_OK:
             raise ValueError("不适用的延迟组合：(%r, %r)" % (command, mode))
         self._delays.append({"command": command, "mode": mode, "after": after,
                              "nth": nth, "n": 0})
 
-    # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋5 个 do）。
-    _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "kill", "rm",
-                            "status", "ls", "space.new", "space.select",
-                            "terminal.keep", "tab.close", "tab.rename"})
+    # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋3 个 do）。
+    _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "rm",
+                            "status", "ls", "space.select",
+                            "terminal.keep", "tab.rename"})
 
     def _guard_key(self, command):
         # 故障键守卫（ADR-0018 决定 12）：命令名必须来自真实命令词汇表，
@@ -287,7 +284,6 @@ class FakeHerdr:
         noop = self._fault(cmd, "hc")
         if cmd == "get":
             d = self._require(args[1])
-            self._tick_finish(d)
             ret = self._terminal_json(d)
         elif cmd == "send":
             ret = self._send(args, noop)
@@ -311,11 +307,6 @@ class FakeHerdr:
                         d["labels"][k] = v
                     else:
                         d["labels"].pop(k, None)
-            ret = self._terminal_json(d)
-        elif cmd == "kill":
-            d = self._require(args[1])
-            if not noop:
-                self._finish(d, reason="killed", exit_code=None)
             ret = self._terminal_json(d)
         elif cmd == "rm":
             d = self._terminals.get(args[1])
@@ -375,18 +366,6 @@ class FakeHerdr:
         d["finished_ms"] = _CREATED_MS + 4000
         d.pop("foreground", None)
         d["status"] = None
-
-    def _tick_finish(self, d):
-        """tab.close 异步结束终端（#46 Bug2）：第 N 次 get 才 finished。"""
-        n = self._finish_countdown.get(d["address"])
-        if n is None:
-            return
-        n -= 1
-        if n <= 0:
-            del self._finish_countdown[d["address"]]
-            self._finish(d)
-        else:
-            self._finish_countdown[d["address"]] = n
 
     def _apply_launch(self, d, effect):
         if effect == "agent":
@@ -486,7 +465,7 @@ class FakeHerdr:
                 self._pending_panes[addr] = n
 
     def _do(self, name, payload, noop=False):
-        # 延迟旋钮的调用计数：每条命令调用一次（tab.close 查 vanish/land_after 两次不双计）。
+        # 延迟旋钮的调用计数：每条命令调用一次。
         for d in self._delays:
             if d["command"] == name:
                 d["n"] += 1
@@ -519,39 +498,6 @@ class FakeHerdr:
                 if after:
                     self._stale_status = {"remaining": after, "value": self._selected}
                 self._selected = sp["id"]
-            return {}
-        if name == "space.new":
-            if noop:
-                # 命令成功但空间没建：返回假设形状的 id，世界里查无此空间
-                sp_id = "sp%d" % self._next_space
-                self._next_space += 1
-                return {"space": sp_id, "tab": "tb-gift", "terminal": "t-gift"}
-            sp_id = self.add_space(name=payload.get("name"),
-                                   folder=payload.get("folder"))
-            gifted = self.add_terminal(fg="shell", turn=0)
-            tb_id = self.add_tab(sp_id, terminals=[gifted])
-            self.gifts.append((sp_id, tb_id, gifted))
-            return {"space": sp_id, "tab": tb_id, "terminal": gifted}
-        if name == "tab.close":
-            if noop:
-                return {}
-            vanish = self._delay_after("tab.close", "vanish") is not None
-            after = self._delay_after("tab.close", "land_after")
-            for sp in self._spaces:
-                for tb in list(sp["tabs"]):
-                    if tb["id"] == payload["id"]:
-                        for t in tb["terminals"]:
-                            d = self._terminals.get(t["terminal"])
-                            if d is None or d["state"] != "live":
-                                continue
-                            if vanish:
-                                # 条目直接被收走（get/rm 均 not_found）
-                                self._terminals.pop(t["terminal"])
-                            elif after:
-                                self._finish_countdown[t["terminal"]] = after
-                            else:
-                                self._finish(d)
-                        sp["tabs"].remove(tb)
             return {}
         if name == "tab.rename":
             if not noop:

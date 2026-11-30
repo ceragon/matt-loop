@@ -100,7 +100,7 @@ def _self_test():
                 'def f():\n    hc_json(bin, ["get", "t"], 30)\n',
                 'def f():\n    deps.app_json(["ls"], 30)\n',
                 'def f():\n    app_json(bin, ["ls"], 30)\n',
-                'def f():\n    deps.app_json(["do", "tab.close", "{}"], 30)\n'):
+                'def f():\n    deps.app_json(["do", "tab.rename", "{}"], 30)\n'):
         assert scan(src) != [], src
     # 变量 argv 不算
     assert scan("def f():\n    deps.hc_json(argv, 30)\n") == []

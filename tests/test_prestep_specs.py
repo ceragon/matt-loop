@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""test_prestep_specs.py — 前置次序纯函数 prestep_specs(request, route)（P1，ADR-0020 决定 6）。
+"""test_prestep_specs.py — 前置按序计划纯函数 prestep_specs(request, route)（ADR-0029 S3）。
 
 跑法：python3 tests/test_prestep_specs.py
-缝：dispatch.prestep_specs 纯函数直调（无 I/O、不碰台账）。表驱动覆盖
-「重置 → 切模型」次序、重置独立/切模型独立/两者同传、新鲜会话不产出重置
-spec 并记 reset_skipped: fresh_launch（切模型照跑）。
+缝：dispatch.prestep_specs 纯函数直调（无 I/O、不碰台账）。表驱动覆盖：
+  - 可重复前置按给出次序保留，不设上限；
+  - 重置闸判据：去首尾空白按空白切首词、精确等于 /clear /new /compact，
+    区分大小写、带参数也算、首词不精确（/clear-all）不算；
+  - 新鲜会话（create/revive）逐条跳过重置命中，其余前置照跑。
 """
 from types import SimpleNamespace
 
@@ -15,51 +17,49 @@ from harness import dispatch
 R = dispatch.Route
 
 
-def req(**over):
-    kw = {"reset": "none", "target_model": None}
-    kw.update(over)
-    return SimpleNamespace(**kw)
+def req(*presteps):
+    return SimpleNamespace(prestep=tuple(presteps))
 
 
-def prestep(kind, command):
-    return dispatch.Prestep(kind=kind, command=command)
+def spec(command, skipped=False):
+    return dispatch.Prestep(command=command, skipped=skipped)
 
 
-# (用例名, request, route, 期望 specs 元组, 期望 reset_skipped)
+# (用例名, request, route, 期望 specs 元组)
+# 重置判据只在新鲜路由上改变 skipped，故判据用例都跑 create/revive；
+# 既有会话不跳过任何前置。
 CASES = [
-    ("既有路径 + 重置 → 只发重置",
-     req(reset="new"), R.existing, (prestep("reset", "/new"),), None),
-    ("既有路径 + 切模型 → 只发切模型",
-     req(target_model="opus"), R.existing, (prestep("model", "/model opus"),), None),
-    ("既有路径 + 重置 + 切模型 → 重置先于切模型",
-     req(reset="clear", target_model="opus"), R.existing,
-     (prestep("reset", "/clear"), prestep("model", "/model opus")), None),
-    ("既有路径 + --reset=none → 空",
-     req(), R.existing, (), None),
-    ("创建（新鲜）+ 重置 → 不发重置，记 fresh_launch",
-     req(reset="new"), R.create, (), "fresh_launch"),
-    ("复活（新鲜）+ 重置 → 不发重置，记 fresh_launch",
-     req(reset="compact"), R.revive, (), "fresh_launch"),
-    ("强制重建（新鲜）+ 重置 → 不发重置，记 fresh_launch",
-     req(reset="clear"), R.rebuild, (), "fresh_launch"),
-    ("创建（新鲜）+ 重置 + 切模型 → 只发切模型，仍记 fresh_launch",
-     req(reset="new", target_model="opus"), R.create,
-     (prestep("model", "/model opus"),), "fresh_launch"),
-    ("创建（新鲜）+ 仅切模型 → 只发切模型，不记 skip（没有重置可跳）",
-     req(target_model="opus"), R.create,
-     (prestep("model", "/model opus"),), None),
-    ("既有路径 + 切模型名字原样透传（不映射、不校验）",
-     req(target_model="gpt-5.1-codex"), R.existing,
-     (prestep("model", "/model gpt-5.1-codex"),), None),
+    ("无前置 → 空", req(), R.existing, ()),
+    ("/clear → 重置命中", req("/clear"), R.create,
+     (spec("/clear", skipped=True),)),
+    ("/new 带参数也算重置", req("/new now"), R.create,
+     (spec("/new now", skipped=True),)),
+    ("/compact 去首尾空白后命中", req("  /compact  "), R.create,
+     (spec("/compact", skipped=True),)),
+    ("/CLEAR 区分大小写、不算重置", req("/CLEAR"), R.create,
+     (spec("/CLEAR"),)),
+    ("/clear-all 首词不精确、不算重置", req("/clear-all"), R.create,
+     (spec("/clear-all"),)),
+    ("/model 非重置", req("/model opus"), R.create,
+     (spec("/model opus"),)),
+    ("既有会话的重置命令照发、不跳过", req("/clear"), R.existing,
+     (spec("/clear"),)),
+    ("多条前置按给出次序保留", req("/model opus", "/clear"), R.existing,
+     (spec("/model opus"), spec("/clear"))),
+    ("创建（新鲜）逐条跳过重置命中，其余照跑", req("/clear", "/model opus"), R.create,
+     (spec("/clear", skipped=True), spec("/model opus"))),
+    ("复活（新鲜）只跳过重置命中", req("/model opus", "/new"), R.revive,
+     (spec("/model opus"), spec("/new", skipped=True))),
+    ("新鲜会话没有重置命中 → 不记跳过", req("/model opus"), R.create,
+     (spec("/model opus"),)),
 ]
 
 
 def main():
-    for i, (label, request, route, specs, skipped) in enumerate(CASES, 1):
+    for i, (label, request, route, specs) in enumerate(CASES, 1):
         plan = dispatch.prestep_specs(request, route)
-        assert isinstance(plan.specs, tuple), (label, type(plan.specs))
-        assert plan.specs == specs, (label, plan.specs)
-        assert plan.reset_skipped == skipped, (label, plan.reset_skipped)
+        assert isinstance(plan, tuple), (label, type(plan))
+        assert plan == specs, (label, plan)
         print(f"{i} {label} ok")
     print("ALL PRESTEP_SPECS TESTS PASSED")
 
