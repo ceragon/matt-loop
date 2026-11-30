@@ -192,8 +192,9 @@ class RunState:
         self.facts = {}          # ctx：本轮部分状态（镜像进台账；不再投影进 result）
         self.loop_dir = local_loop_dir(deps)
         self.ledger_path = self.loop_dir / "runs" / f"{request.release_id}.json"
-        # 墙钟经 Deps 注入（ADR-0022 决定 7）；只有 Journal.fail 自盖 failed_at。
-        self.journal = Journal(self.ledger_path, now=deps.now)
+        # 墙钟由管线以 now_iso 注入（ADR-0022 决定 7；S7 对账删 Deps.now 注入点）；
+        # 只有 Journal.fail 自盖 failed_at。
+        self.journal = Journal(self.ledger_path, now=now_iso)
         self.result_path = None
         self.task_name = None
         self.started = None
