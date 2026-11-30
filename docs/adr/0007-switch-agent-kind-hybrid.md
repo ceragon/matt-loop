@@ -7,8 +7,8 @@ status: superseded by ADR-0009
 > 注记（ADR-0029）：本 ADR 的 `--switch-agent`／`--exit-command`／`--exit-keys`
 > 三旗标早已由 ADR-0009 移除；其 `--expect-proc` 身份旁证与「强制重建」路径在 S4
 > 一并退役——loop 永不 kill 会话，身份改认 `loop=1` 标签＋`status.app` 非空，分流
-> 五路变四路；`--reset`／`--target-model` 由可重复的 `--prestep` 取代（S3）。换
-> kind／cwd 由人手动关 tab。终态见 ADR-0029。
+> 五路变四路。换 kind／cwd 由人手动关 tab；前置合并为 `--prestep` 的 S3 形态见
+> ADR-0029 决定 7。
 
 ## 背景
 

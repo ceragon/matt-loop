@@ -16,7 +16,7 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 每留一个，就要多养一套校验、错误分支、快照与文档，loop 的主体因此比它的职责更重。
 
 本 ADR 只定判据、底线、前提与终态；每片删改什么、测试怎么迁、快照 diff 几何，随
-实施片（S1–S7）走。终态表是后续各片的唯一仲裁依据。
+实施片（S1–S5、S7；编号沿用 #158，S6 不在本批）走。终态表是后续各片的唯一仲裁依据。
 
 ## 决定
 
@@ -25,7 +25,10 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 1. **严格举证判据**：一个 flag 或机制要留下，必须出示**生产调用方真在用**的证据——
    真实配置或真实放行命令里出现它，并能指出用它的场景。只有测试在用不算；历史 ADR
    提到它不算；「以后可能有人用」不算。举证责任在主张保留的一方，拿不出证据即默认
-   删除。这不是一次性清洗，而是本轮每一片的裁决口径。
+   删除。这不是一次性清洗，而是本轮每一片的裁决口径。本判据作用于**已有** flag／
+   机制的保留，不适用于 #158 已明确裁定的终态形态：`--prestep` 是既有重置／切模型
+   前置的合并形态、`--prompt-text` 是既有提示词通道的第二入口（见决定 3），二者不是
+   待举证的既有机制，也不扩张职责边界。
 
 2. **底线不可删**：瘦身不得触碰 ADR-0027 的三职责与安全契约。
    - 三职责：交回结果、呈报拍板、回传原话（GLOSSARY「传话助手」）。
@@ -61,11 +64,12 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | S1 | `--wall-clock`、`--check-in`、`--settle-seconds`、`--settle-checks` | 删 | 改常量（墙钟 3600 上限必留、check-in 180、settle 10s×2）；测试只靠 `Deps` 时钟注入 |
 | S1 | `--adopt-timeout`、`--adopt-poll` | 删 | 用现有常量 |
 | S1 | `--loop-dir` | 删 | 读 `deps.env["TMPDIR"]`，回落 `gettempdir()`，再拼 `/loop` |
-| S1 | `Timing` 类、`Request.loop_dir`、台账 `params` 段 | 删 | 各值改常量／推导；台账不再记时间旋钮与 loop 目录 |
+| S1 | `Timing` 类、`Request.loop_dir`、台账 `params` 段整段 | 删 | 各值改常量／推导；`params` 键为 `wall_clock`／`check_in`／`settle_seconds`／`settle_checks`／`lines`，整段删除；`loop_dir` 本就不入账 |
 | S2 | `notify.json`、`notify_record_error` | 删 | POST 正文由 `result.json` 派生；读取契约收成单文件 |
 | S2 | 五态代理来源枚举、直连兜底、`webhook_error_detail` 整块 | 删 | 代理决议缩为 env→系统代理→bypass；保 3 次重试（0.5s／1s 退避、4xx 不重试）；`webhook_error` 单字符串 |
 | S2 | result 的 `webhook` 三态键 | 删 | 仅失败时出现 `webhook_error`（缺席＝正常） |
-| S3 | `--reset`、`--target-model` | 删 | `--prestep`（可重复、按序、字面透传）：`--prestep "/new"`、`--prestep "/model <名字>"` |
+| S3 | `--reset`、`--target-model` | 删 | 并入新增 `--prestep`（见下一行）：`--prestep "/new"`、`--prestep "/model <名字>"` |
+| S3 | （新增）`--prestep` | 增 | 合并 `--reset`／`--target-model`；可重复、按序、字面透传 |
 | S3 | 「一轮至多发送成功三次」 | 改 | 每条前置与主任务各发送成功恰一次；所有前置共用一个 3600s 墙钟 |
 | S3 | （新增）`--prompt-text` | 增 | 与 `--prompt-file` 二选一；纯增量 |
 | S4 | `--rebuild`、`--expect-proc` | 删 | loop 永不 kill 会话；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路 |
@@ -80,7 +84,7 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | 基线 main `e0082ec` | — | 18 |
 | S1 | −7 | 11 |
 | S2 | ±0 | 11 |
-| S3 | −2、+2 | 11 |
+| S3 | −2（`--reset`／`--target-model`）、+2（`--prestep`／`--prompt-text`） | 11 |
 | S4 | −2 | 9 |
 | S5 | ±0（`--space` 行为收窄） | 9 |
 | S7 | ±0（文档对账） | 9 |
@@ -108,6 +112,7 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | 0004 | 注记 | 机械闸不变；`--reset` 改由 `--prestep` 首词判定 |
 | 0007 | 注记 | `--expect-proc` 与强制重建退场 |
 | 0009 | 注记 | 强制重建、`--expect-proc`、`loop-agent` 标签退场；分流五路变四路 |
+| 0010 | 补·注记 | `--space` 路径态随 S5 退场；显示名决定不变 |
 | 0011 | 注记 | `--space` 收窄为名／id 两态；建空间、赠送 shell、还原告警退场 |
 | 0015 | 注记 | 换 kind 不再靠 `--rebuild`；新任务推荐改 `--prestep` |
 | 0016 | 补·注记 | 通知记录写失败测试随 `notify.json` 退场 |
@@ -133,6 +138,9 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 ## Consequences
 
 - 终态 9 个 flag；机制退役清单见决定 5 与决定 7。S7 在本 ADR 末尾补终态行数实测一行。
+- 本 ADR 是终态仲裁表；`GLOSSARY.md` 的「一轮」（至多发送成功三次）与「放行」
+  （`--reset` 授权重置前置）词条在 S3 落地前仍描述现行实现，S3 实施时同步改写，
+  不等于此刻已生效。
 - 旧 ADR 状态与正文一致：superseded 的点名取代者，加注记的写清退场与仍有效部分。
 - 调用方：S3／S4／S5 有配置动作（部署门），S1／S2 无动作；`--prompt-text` 不采用也
   不受影响。
