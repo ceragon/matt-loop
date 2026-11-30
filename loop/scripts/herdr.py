@@ -122,17 +122,6 @@ class Session:
     def is_shell(self):
         return _fg_is_shell(self.foreground or {})
 
-    def identity_ok(self, expect):
-        """身份判据（ADR-0009）：只认 foreground.argv[0] 与 status.app。
-        expect 为空恒真。"""
-        if not expect:
-            return True
-        fg = self.foreground or {}
-        st = self.status or {}
-        argv = fg.get("argv") or []
-        first = argv[0] if isinstance(argv, list) and argv else ""
-        return any(expect in c for c in (first, st.get("app") or ""))
-
 
 @dataclass(frozen=True)
 class Placement:

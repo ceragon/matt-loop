@@ -3,7 +3,7 @@
 
 跑法：python3 tests/test_gate_route.py
 缝：dispatch.gate_route 纯函数直调（无 I/O、不碰 ctx/台账）。表驱动覆盖原次序：
-占位四后缀文案 → launch_required → display_name_required → 非法会话名，
+占位三后缀文案 → launch_required → display_name_required → 非法会话名，
 并逐个钉相邻双命中（占位先于新鲜闸、launch 先于 display_name、
 display_name 先于非法名）。
 """
@@ -16,7 +16,7 @@ from herdr import Session
 
 def sess(**over):
     raw = {"address": "t1", "state": "live", "turn": 5,
-           "labels": {"loop": "1", "loop-agent": "claude"},
+           "labels": {"loop": "1"},
            "foreground": {"name": "2.1.331", "argv": ["claude"]},
            "status": {"app": "claude-code", "state": "idle"}}
     raw.update(over)
@@ -24,13 +24,13 @@ def sess(**over):
 
 
 SHELL_FG = {"name": "zsh", "argv": ["/bin/zsh", "-l"]}
-WRONG_FG = {"name": "grok", "argv": ["grok"]}
-WRONG_STATUS = {"app": "grok", "state": "idle"}
+GROK_FG = {"name": "grok", "argv": ["grok"]}
+GROK_STATUS = {"app": "grok", "state": "idle"}
 
 
 def req(**over):
-    kw = {"target": "claude-test", "expect_proc": "claude",
-          "launch": "zsh -l", "display_name": "Test Tab"}
+    kw = {"target": "claude-test", "launch": "zsh -l",
+          "display_name": "Test Tab"}
     kw.update(over)
     return SimpleNamespace(**kw)
 
@@ -60,41 +60,34 @@ def err(kind, message, hints, returncode):
 
 # (用例名, route, session, request, 期望 None 或 期望错误 dict)
 CASES = [
-    # —— 占位四后缀文案（首个闸，先于全部新鲜闸）——
+    # —— 占位三后缀文案（首个闸，先于全部新鲜闸）——
     ("占位：无 loop 标签 → 拒收编",
      R.occupied,
-     sess(address="t60", turn=3, labels={}, foreground=WRONG_FG,
-          status=WRONG_STATUS),
+     sess(address="t60", turn=3, labels={}, foreground=GROK_FG,
+          status=GROK_STATUS),
      req(launch=None, display_name=None),
      err("session_occupied",
          "会话名 claude-test 被占用：t60 前台=grok turn=3 状态=idle（无 loop 标签，拒收编）",
          OCCUPIED_HINTS, 1)),
-    ("占位：loop 标签与 --expect-proc 不符",
+    ("占位：有 loop 标签但 herdr 认不出前台（status.app 为空）→ 明文报错",
      R.occupied,
-     sess(address="t61", turn=4, labels={"loop": "1", "loop-agent": "grok"}),
+     sess(address="t61", turn=4, status={"state": "idle"}),
      req(),
      err("session_occupied",
-         "会话名 claude-test 被占用：t61 前台=claude turn=4 状态=idle（loop 标签与 --expect-proc 不符）",
-         OCCUPIED_HINTS, 1)),
+         "会话名 claude-test 被占用：t61 前台=claude turn=4 状态=idle"
+         "（herdr 认不出这个前台程序）", OCCUPIED_HINTS, 1)),
     ("占位：前台 shell 但 status 非 null（异常态）",
      R.occupied,
      sess(address="t62", turn=0, foreground=SHELL_FG,
           status={"app": "x", "state": "idle"}),
      req(),
      err("session_occupied",
-         "会话名 claude-test 被占用：t62 前台=/bin/zsh turn=0 状态=idle（前台 shell 但 status 非 null，异常态）",
-         OCCUPIED_HINTS, 1)),
-    ("占位：前台与 --expect-proc 不符",
-     R.occupied,
-     sess(address="t63", turn=5, foreground=WRONG_FG, status=WRONG_STATUS),
-     req(),
-     err("session_occupied",
-         "会话名 claude-test 被占用：t63 前台=grok turn=5 状态=idle（前台与 --expect-proc 不符）",
-         OCCUPIED_HINTS, 1)),
+         "会话名 claude-test 被占用：t62 前台=/bin/zsh turn=0 状态=idle"
+         "（前台 shell 但 status 非 null，异常态）", OCCUPIED_HINTS, 1)),
     ("占位双命中：缺 launch 与 display_name 仍先报 session_occupied（无地址时回显 target）",
      R.occupied,
-     sess(address=None, turn=2, labels={}, foreground=WRONG_FG,
-          status=WRONG_STATUS),
+     sess(address=None, turn=2, labels={}, foreground=GROK_FG,
+          status=GROK_STATUS),
      req(launch=None, display_name=None),
      err("session_occupied",
          "会话名 claude-test 被占用：claude-test 前台=grok turn=2 状态=idle（无 loop 标签，拒收编）",

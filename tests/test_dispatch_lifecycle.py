@@ -28,7 +28,7 @@ from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
-              expect_proc=None, reset=None, model=None, prompt=PROMPT,
+              reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
     td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。"""
@@ -50,8 +50,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if expect_proc is not None:
-        argv += ["--expect-proc", expect_proc]
     if reset is not None:
         argv += ["--prestep", "/" + reset]
     if model is not None:
@@ -90,7 +88,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "life-noparent-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 0 and res["ok"], res
     runs = _runs(w)
     assert len(runs) == 1 and "--no-parent" in runs[0], runs
@@ -101,7 +99,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "dialog")
     rc, res, led, td = run_round(w, "life-dialog-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 1 and res["error"]["kind"] == "dialog_blocked", res
     assert led["workspace"] == "adopted", "卡弹框也须领养可见，不随就绪失败丢可见性"
     assert led["launched"] is True and led["launch_sent"] is True, res
@@ -113,10 +111,10 @@ def main():
     assert led["phase"] == "error:dialog_blocked" and led["workspace"] == "adopted"
     # 放行 id 消耗（部分状态已发生）：同 id 重试拒；用户处理弹框后新 id 走既有路径
     rc, res2, _, _ = run_round(w, "life-dialog-1",
-                               launch=LAUNCH, cwd="/proj", expect_proc="claude", td=td)
+                               launch=LAUNCH, cwd="/proj", td=td)
     assert rc == 1 and res2["error"]["kind"] == "duplicate_release", res2
     w.set_status(new_addr, "idle")   # 用户到屏幕前处理了弹框
-    rc, res3, led3, _ = run_round(w, "life-dialog-fix", expect_proc="claude", td=td)
+    rc, res3, led3, _ = run_round(w, "life-dialog-fix", td=td)
     assert rc == 0 and res3["ok"], res3
     assert led3["workspace"] == "adopted" and w.sends[-1] == (new_addr, PROMPT, True)
     print("2 Bug3 dialog-blocked: adopt before agent-ready, visible + dialog_blocked, new-id retry ok")
@@ -129,7 +127,7 @@ def main():
                    labels={"loop": "1", "loop-agent": "claude"})
     w.delay("tab.close", "land_after", after=3)
     rc, res, led, td = run_round(w, "life-gift-delay",
-                                 expect_proc="claude", space=path)
+                                 space=path)
     assert rc == 0 and res["ok"], res
     # 既有路径预检领养在台账开之前：pane_adopted 不进台账，经假世界 ls 复核落地。
     assert led["workspace"] == "adopted" and _pane_landed(w, "t50"), res
@@ -147,7 +145,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.delay("tab.close", "land_after", after=1000000)
     rc, res, led, td = run_round(w, "life-gift-timeout",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude", space=path)
+                                 launch=LAUNCH, cwd="/proj", space=path)
     assert rc == 0 and res["ok"], res
     assert led["workspace"] == "adopted" and led["pane_adopted"] is True, res
     assert led["gift_cleanup_warning"]["reason"] == "finish_timeout", "台账留痕"
@@ -163,7 +161,7 @@ def main():
                    labels={"loop": "1", "loop-agent": "claude"})
     w.fail("rm", "error")
     rc, res, led, td = run_round(w, "life-gift-rmerr",
-                                 expect_proc="claude", space=path)
+                                 space=path)
     assert rc == 0 and res["ok"], res
     assert led["workspace"] == "adopted", res
     # 既有路径预检期告警不进台账：rm 确已尝试（失败降级），整轮不丢放行。
@@ -178,7 +176,7 @@ def main():
                    labels={"loop": "1", "loop-agent": "claude"})
     w.delay("tab.close", "vanish")
     rc, res, led, td = run_round(w, "life-gift-vanish",
-                                 expect_proc="claude", space=path)
+                                 space=path)
     assert rc == 0 and res["ok"], res
     assert led["workspace"] == "adopted", res
     assert "gift_cleanup_warning" not in led, "条目已不在不是失败"

@@ -49,7 +49,7 @@ from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
-              expect_proc=None, reset=None, model=None, prompt=PROMPT,
+              reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
     td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。"""
@@ -71,8 +71,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if expect_proc is not None:
-        argv += ["--expect-proc", expect_proc]
     if reset is not None:
         argv += ["--prestep", "/" + reset]
     if model is not None:
@@ -143,7 +141,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _main_space(w, panes=("t50",))
-    rc, res, led, td = run_round(w, "space-empty-1", expect_proc="claude", space="")
+    rc, res, led, td = run_round(w, "space-empty-1", space="")
     assert rc == 2 and res["error"]["kind"] == "bad_args", res
     assert "space" not in res, "预检拒发台账未开，请求值不再随 result 交付"
     assert w.sends == [] and led is None, "空串拒发、id 不消耗"
@@ -152,7 +150,7 @@ def main():
         _existing(w)
         _main_space(w, panes=("t50",))
         rc, res, led, td2 = run_round(w, "space-badpath-%d" % len(bad_path),
-                                      expect_proc="claude", space=bad_path)
+                                      space=bad_path)
         assert rc == 2 and res["error"]["kind"] == "bad_args", (bad_path, res)
         assert w.sends == [] and led is None, bad_path
     print("1 CLI static: --space required, empty/non-dir path bad_args rc2 ok")
@@ -161,7 +159,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w)
-    rc, res, led, td = run_round(w, "space-name-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-name-1", space="proj")
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None),
                          ("do", "space.select"), ("status", None),
@@ -184,7 +182,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w)
-    rc, res, led, td = run_round(w, "space-id-1", expect_proc="claude", space="sp2")
+    rc, res, led, td = run_round(w, "space-id-1", space="sp2")
     assert rc == 0 and res["ok"], res
     assert json.loads(w.app_calls[2][2]) == {"id": "sp2"}
     assert _shown(w) == "sp1" and "space_selected" not in res and "space_restore" not in res, res
@@ -193,7 +191,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w)
-    rc, res, led, td = run_round(w, "space-id-miss", expect_proc="claude", space="sp999")
+    rc, res, led, td = run_round(w, "space-id-miss", space="sp999")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res and "sp999" in res["error"]["message"], res
     assert _kinds(w) == [("status", None), ("ls", None)] and w.sends == [] and led is None
@@ -204,7 +202,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w, sp2_folder=path)
-    rc, res, led, td = run_round(w, "space-path-reuse", expect_proc="claude", space=path)
+    rc, res, led, td = run_round(w, "space-path-reuse", space=path)
     assert rc == 0 and res["ok"], res
     assert not any(c[0] == "do" and c[1] == "space.new" for c in w.app_calls), "唯一匹配复用不建"
     assert json.loads(w.app_calls[2][2]) == {"id": "sp2"}
@@ -218,7 +216,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w)
-    rc, res, led, td = run_round(w, "space-path-create", expect_proc="claude", space=path)
+    rc, res, led, td = run_round(w, "space-path-create", space=path)
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None),
                          ("do", "space.new"), ("status", None),
@@ -245,7 +243,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w, sp1_folder=path, sp2_folder=path)
-    rc, res, led, td = run_round(w, "space-path-ambig", expect_proc="claude", space=path)
+    rc, res, led, td = run_round(w, "space-path-ambig", space=path)
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res and "无法定夺" in res["error"]["message"], res
     assert _kinds(w) == [("status", None), ("ls", None)] and w.sends == [] and led is None
@@ -255,7 +253,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w)
-    rc, res, led, td = run_round(w, "space-name-miss", expect_proc="claude",
+    rc, res, led, td = run_round(w, "space-name-miss",
                                  space="no-such-space")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res and "workspace" not in res and "space" not in res, res
@@ -267,7 +265,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w, sp2_name="main")
-    rc, res, led, td = run_round(w, "space-name-dup", expect_proc="claude", space="main")
+    rc, res, led, td = run_round(w, "space-name-dup", space="main")
     assert rc == 2 and res["error"]["kind"] == "bad_args", res
     assert _kinds(w) == [("status", None), ("ls", None)] and w.sends == [] and led is None
     print("8 duplicated name: bad_args rc2, id unconsumed ok")
@@ -277,7 +275,7 @@ def main():
     _existing(w)
     _two_spaces(w)
     w.user_switches_space()   # 用户已切到目标空间 sp2
-    rc, res, led, td = run_round(w, "space-shown-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-shown-1", space="proj")
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None),
                          ("do", "terminal.keep"), ("ls", None)], _kinds(w)
@@ -293,7 +291,7 @@ def main():
         _existing(w)
         _two_spaces(w)
         w.fail("space.select", mode, nth=2)   # 第二次 select＝还原
-        rc, res, led, td = run_round(w, "space-restore-%s" % mode, expect_proc="claude",
+        rc, res, led, td = run_round(w, "space-restore-%s" % mode,
                                      space="proj")
         assert rc == 0 and res["ok"], (mode, res)
         # 还原失败：焦点滞留目标空间 sp2（_shown 复核）；告警 facts 开账时补写进台账。
@@ -310,7 +308,7 @@ def main():
     _existing(w)
     _two_spaces(w)
     w.user_switches_space(on="terminal.keep")
-    rc, res, led, td = run_round(w, "space-userswitch-1", expect_proc="claude",
+    rc, res, led, td = run_round(w, "space-userswitch-1",
                                  space="proj")
     assert rc == 0 and res["ok"], res
     assert "space_restore" not in res and "space_restore_warning" not in res, res
@@ -325,7 +323,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _two_spaces(w, panes=("t50",))
-    rc, res, led, td = run_round(w, "space-noop-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-noop-1", space="proj")
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None)], "pane 已在只读探测"
     assert led["space"] == "proj" and "space_selected" not in res and "space_restore" not in res
@@ -340,7 +338,7 @@ def main():
     path = tempfile.mkdtemp()
     w = FakeHerdr()
     _existing(w)
-    rc, res, led, td = run_round(w, "space-zero-path", expect_proc="claude", space=path)
+    rc, res, led, td = run_round(w, "space-zero-path", space=path)
     assert rc == 0 and res["ok"], res
     assert _kinds(w) == [("status", None), ("ls", None),
                          ("do", "space.new"), ("status", None),
@@ -355,7 +353,7 @@ def main():
     assert led["space_restore"] == "not_needed", res
     w = FakeHerdr()
     _existing(w)
-    rc, res, led, td = run_round(w, "space-zero-name", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-zero-name", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res, res
     assert not any(c[0] == "do" and c[1] == "space.new" for c in w.app_calls), "名不自动建空间"
@@ -369,7 +367,7 @@ def main():
         _two_spaces(w)
         w.fail("terminal.keep", mode)
         rc, res, led, td = run_round(w, "space-%s-restore" % reason,
-                                     expect_proc="claude", space="proj")
+                                     space="proj")
         assert rc == 1 and res["error"]["kind"] == "adopt_failed", (mode, res)
         assert "adopt_reason" not in res and "space_restore" not in res, (mode, res)
         assert _shown(w) == "sp1", "失败路径也还原选中"
@@ -381,7 +379,7 @@ def main():
     _existing(w)
     _two_spaces(w)
     w.delay("space.select", "land_after", after=2, nth=1)   # 只首次 select 复核抖动
-    rc, res, led, td = run_round(w, "space-flaky-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-flaky-1", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res, res
     assert not any(c[0] == "do" and c[1] == "terminal.keep" for c in w.app_calls), "keep 未发"
@@ -393,7 +391,7 @@ def main():
     _existing(w)
     _two_spaces(w)
     w.fail("space.select", "error")
-    rc, res, led, td = run_round(w, "space-selerr-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-selerr-1", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res, res
     assert _shown(w) == "sp1" and w.sends == [] and led is None
@@ -405,7 +403,7 @@ def main():
     _two_spaces(w)
     w.user_switches_space(on="terminal.keep")
     w.pane_lands_elsewhere()
-    rc, res, led, td = run_round(w, "space-drift-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-drift-1", space="proj")
     assert rc == 0 and res["ok"], res
     # pane 落进用户空间 sp1（≠目标 sp2）＝drift，经假世界复核；告警 facts 开账时补写进台账。
     assert _entry_spaces(w, "t50") == ["sp1"], res
@@ -424,7 +422,7 @@ def main():
     _two_spaces(w)
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "space-revive-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", space="proj")
+                                 space="proj")
     assert rc == 0 and res["ok"], res
     assert "space_selected" not in res and "space_restore" not in res, res
     assert _shown(w) == "sp1", "复活补领养后还原选中"
@@ -439,7 +437,7 @@ def main():
     _two_spaces(w)
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "space-create-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", space="proj")
+                                 space="proj")
     assert rc == 0 and res["ok"], res
     addr = led["target_address"]
     assert "sp2" in _entry_spaces(w, addr), "创建路径 keep 也落进目标空间"
@@ -451,7 +449,7 @@ def main():
     w = FakeHerdr()
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "space-create-zero", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", space=path)
+                                 space=path)
     assert rc == 0 and res["ok"], res
     sp_new = next(json.loads(c[2]) for c in w.app_calls if c[0] == "do" and c[1] == "space.new")
     assert sp_new == {"name": Path(path).name, "folder": path, "focus": False}, sp_new
@@ -462,7 +460,7 @@ def main():
     _two_spaces(w)
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "space-create-miss", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", space="no-such")
+                                 space="no-such")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert led["adopt_reason"] == "space_not_found", res
     assert led["launched"] is True and led["launch_sent"] is True, res
@@ -475,7 +473,7 @@ def main():
     _existing(w)
     w.add_space(name="proj")
     w.hide_space_ids()
-    rc, res, led, td = run_round(w, "space-noid-1", expect_proc="claude", space="proj")
+    rc, res, led, td = run_round(w, "space-noid-1", space="proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res, res
     assert not any(c[0] == "do" and c[1] == "terminal.keep" for c in w.app_calls)

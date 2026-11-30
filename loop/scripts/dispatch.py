@@ -25,10 +25,12 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
   - 命名会话 get-or-create（ADR-0009）：--target 推荐传会话名（一名一 live 终端，名字恒解析
     到最新 live）。预检 hc get 分流：not_found/finished→创建（hc run --bg --keep --no-parent
     --name --cwd -- zsh -l 单形态 shell 包装，--no-parent 无父链、独立于调用方终端（#46，
-    调用方背景终端退出不连带杀）→打 loop=1/loop-agent 标签→等 shell 就绪→裸 send --launch
-    启动命令→领养（先于等就绪，#46）→等 agent 就绪→核身份）；live＋空闲 shell＋loop 标签符→复活（原地重发启动命令，
-    名字/cwd/终端级历史不动）；live＋别的 agent/程序或无 loop 标签→session_occupied 停轮呈报，
-    --rebuild 经用户显式授权只杀 idle/done 占位者后同名重建。--launch 字面透传 shell 命令、
+    调用方背景终端退出不连带杀）→打 loop=1 标签→等 shell 就绪→裸 send --launch
+    启动命令→领养（先于等就绪，#46）→等 agent 就绪）；live＋空闲 shell＋loop 标签→复活
+    （原地重发启动命令，名字/cwd/终端级历史不动）；live 身份判据＝loop=1＋hc get 的
+    status.app 非空（不区分 agent kind，认不出前台明文呈报）；其余→session_occupied 停轮
+    呈报，不建不 kill（loop 永不 kill 会话；换 kind／cwd 由人在 herdr-app 手动关 tab）。
+    --launch 字面透传 shell 命令、
     --cwd 显式给目录（二者成对必填、无默认、脚本零映射）；需创建/复活却没传→launch_required
     （退出码 2、零发送、id 不消耗、补参同 id 重试）。启动命令是命令不是提示词：不抽取、不落
     run_record，占前置发送槽。换 kind＝换 --target 到另一命名会话（--switch-agent 已移除）。
@@ -81,8 +83,6 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
   - 首发只用 --if idle；被拒（status_mismatch）且 hc get 复核为 done 时，
     再核一次非 working/blocked 后不带 --if 补发一次（被拒时零字节进入，不算重发）。
     永不 --force，不碰 hc keys。
-  - 发送前核对目标身份（--expect-proc，认 foreground.argv[0]/status.app，可选但强烈建议传；
-    foreground.name 不可靠——claude 实测为版本号，不作判据，ADR-0009）。
   - 台账记录实际发出内容的 sha256（prompt_sha256 只进台账，不再随 result 交付）。
   - 完整性判据（ADR-0019/ADR-0027；#149 收为三值）：折叠判据只查本轮段（与提示词行
     精确相同的回声行不参与），只认实证形态（行首 … +N lines／行内 ctrl+o to expand）；
@@ -206,7 +206,7 @@ from errors import DispatchError  # noqa: E402,F401
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402,F401  （供测试重导出）
 from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零改动，同 turn 先例）
     Prestep, Route, SpacePlan,
-    check_identity, classify, gate_route, has_internal_newline, identity_ok,
+    classify, gate_route, has_internal_newline, identity_ok,
     is_reset_prestep, parse_space, plan_space, prestep_specs,
     RESERVED_ID_RE, SESSION_NAME_RE,
 )
@@ -501,8 +501,6 @@ def parse_args(argv=None):
                     "与 --cwd 独立（空间 folder 未必"
                     "等于终端 cwd）。只在需要 keep（pane 缺）时生效：目标≠当前 shown 才 "
                     "space.select→keep→复核→还原选中（用户接管即跳过）；pane 已在提前返回不抢")
-    ap.add_argument("--expect-proc", help="身份预检：前台进程应含此子串（认 argv[0]/status.app，如 grok/claude；"
-                    "foreground.name 不可靠——claude 实测为版本号，不作判据）")
     args = ap.parse_args(argv)
     # 两个提示词入口都不传：保持原缺参错误（argparse 原生 rc 2、stderr、无 JSON）。
     if args.prompt_file is None and args.prompt_text is None:
@@ -582,7 +580,6 @@ def request_from_args(args):
         cwd=args.cwd,
         display_name=args.display_name,
         space=args.space,
-        expect_proc=args.expect_proc,
     )
 
 

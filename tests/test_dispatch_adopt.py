@@ -35,7 +35,7 @@ from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
-              expect_proc=None, reset=None, model=None, prompt=PROMPT,
+              reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
     td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。"""
@@ -57,8 +57,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if expect_proc is not None:
-        argv += ["--expect-proc", expect_proc]
     if reset is not None:
         argv += ["--prestep", "/" + reset]
     if model is not None:
@@ -95,7 +93,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _main_space(w, panes=("t50",))
-    rc, res, led, td = run_round(w, "adopt-have-1", expect_proc="claude")
+    rc, res, led, td = run_round(w, "adopt-have-1")
     assert rc == 0 and res["ok"], res
     assert [c[0] for c in w.app_calls] == ["status", "ls"], w.app_calls
     assert led["workspace"] == "adopted" and led["target_address"] == "t50"
@@ -106,7 +104,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     sp = _main_space(w)
-    rc, res, led, td = run_round(w, "adopt-fix-1", expect_proc="claude")
+    rc, res, led, td = run_round(w, "adopt-fix-1")
     assert rc == 0 and res["ok"], res
     assert [c[0] for c in w.app_calls] == ["status", "ls", "do", "ls"], w.app_calls
     assert w.app_calls[2][1] == "terminal.keep"
@@ -125,13 +123,13 @@ def main():
     _main_space(w, panes=("t50",))
     w.app_closed()
     td = tempfile.mkdtemp()
-    rc, res, led, _ = run_round(w, "adopt-closed-1", expect_proc="claude", td=td)
+    rc, res, led, _ = run_round(w, "adopt-closed-1", td=td)
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     # 预检失败台账未开：facts 不再随 result 交付（封闭白名单），部分状态无处落账。
     assert "adopt_reason" not in res and "workspace" not in res, res
     assert w.sends == [] and led is None, "预检失败零发送、id 不消耗"
     w.app_opened()
-    rc, res, led, _ = run_round(w, "adopt-closed-1", expect_proc="claude", td=td)
+    rc, res, led, _ = run_round(w, "adopt-closed-1", td=td)
     assert rc == 0 and res["ok"], res
     print("3 existing path app closed: adopt_failed app_closed, id unconsumed, same-id retry ok")
 
@@ -141,7 +139,7 @@ def main():
         _existing(w)
         _main_space(w)
         w.fail("terminal.keep", mode)
-        rc, res, led, td = run_round(w, "adopt-%s-1" % reason, expect_proc="claude")
+        rc, res, led, td = run_round(w, "adopt-%s-1" % reason)
         assert rc == 1 and res["error"]["kind"] == "adopt_failed", (mode, res)
         assert "adopt_reason" not in res and "workspace" not in res, res
         assert w.sends == [] and led is None, mode
@@ -158,7 +156,7 @@ def main():
         else:
             w.fail("terminal.keep", setup, nth=1)   # 只首次 keep 失败，重试成功
         rc, res, led, td = run_round(w, "adopt-create-%s" % reason,
-                                     launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                     launch=LAUNCH, cwd="/proj")
         assert rc == 1 and res["error"]["kind"] == "adopt_failed", (setup, res)
         assert led["adopt_reason"] == reason and led["workspace"] == "failed", res
         assert led["launched"] is True and led["launch_sent"] is True, res
@@ -173,7 +171,7 @@ def main():
         if setup == "closed":
             w.app_opened()
         rc2, res2, led2, _ = run_round(w, "adopt-create-%s-fix" % reason,
-                                       expect_proc="claude", td=td)
+                                       td=td)
         assert rc2 == 0 and res2["ok"], (setup, res2)
         assert led2["workspace"] == "adopted"
         assert led2["pane_adopted"] is True, (setup, led2)   # 预检补领养产物补写进台账
@@ -185,7 +183,7 @@ def main():
     w = FakeHerdr()
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "adopt-nospace-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude", space=path)
+                                 launch=LAUNCH, cwd="/proj", space=path)
     assert rc == 0 and res["ok"], res
     kinds = [(c[0], c[1] if c[0] == "do" else None) for c in w.app_calls]
     # 建后 status 复核 shown（零空间新空间即显示，目标==shown 不 select）；
@@ -209,7 +207,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.fail("space.new", "error")
     rc, res, led, td = run_round(w, "adopt-nospace-sperr",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude", space=path)
+                                 launch=LAUNCH, cwd="/proj", space=path)
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert led["adopt_reason"] == "keep_error" and led["workspace"] == "failed"
     assert "space_created" not in led, "空间未建如实报"
@@ -219,7 +217,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.fail("tab.close", "error")
     rc, res, led, td = run_round(w, "adopt-nospace-taberr",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude", space=path)
+                                 launch=LAUNCH, cwd="/proj", space=path)
     assert rc == 0 and res["ok"], res
     assert led["workspace"] == "adopted", "真终端已可见，整轮不判 failed（#46 Bug2）"
     assert led["space_created"] is True and led["pane_adopted"] is True, res
@@ -233,7 +231,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     w.fail("terminal.keep", "error")
-    rc, res, led, td = run_round(w, "adopt-nospace-existing", expect_proc="claude",
+    rc, res, led, td = run_round(w, "adopt-nospace-existing",
                                  space=path)
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     # 预检台账未开：space_created 不再随 result 交付；建空间动作仍可由 app_calls 观察。
@@ -242,26 +240,26 @@ def main():
     assert w.sends == []
     print("6c existing-path zero-space re-adopt failure: space.new observed, id unconsumed ok")
 
-    # 7 预检顺序：身份核对（分流）先于核 pane（标签符但前台身份不符＋app 没开 →
-    #   session_occupied，不探 app）；核 pane 先于 idle 核对（working＋app 没开 → adopt_failed）
+    # 7 预检顺序：分流（含 identity 判据）先于核 pane（标签符但 herdr 认不出前台＋
+    #   app 没开 → session_occupied，不探 app）；核 pane 先于 idle 核对（working＋app 没开 → adopt_failed）
     w = FakeHerdr()
-    _existing(w, fg="wrong", status="idle")
+    _existing(w, app="")
     w.app_closed()
-    rc, res, led, td = run_round(w, "adopt-order-id", expect_proc="claude")
+    rc, res, led, td = run_round(w, "adopt-order-id")
     assert rc == 1 and res["error"]["kind"] == "session_occupied", res
-    assert w.app_calls == [], "身份不符不应探 app"
+    assert w.app_calls == [], "认不出前台不应探 app"
     w = FakeHerdr()
     _existing(w, status="working")
     w.app_closed()
-    rc, res, led, td = run_round(w, "adopt-order-idle", expect_proc="claude")
+    rc, res, led, td = run_round(w, "adopt-order-idle")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
-    print("7 precheck order: identity before pane, pane before idle ok")
+    print("7 precheck order: routing/identity before pane, pane before idle ok")
 
     # 8 app 探测绝不用裸 herdr-app：所有调用第一个元素是子命令
     w = FakeHerdr()
     _existing(w)
     _main_space(w)
-    rc, res, led, td = run_round(w, "adopt-probe-1", expect_proc="claude")
+    rc, res, led, td = run_round(w, "adopt-probe-1")
     assert rc == 0 and all(c and c[0] in ("status", "ls", "do") for c in w.app_calls)
     assert w.app_calls[0] == ["status"], "探针是 herdr-app status，不是裸 herdr-app"
     print("8 app probe uses status subcommand, never bare herdr-app ok")
@@ -276,12 +274,12 @@ def main():
     w.app_closed()
     td = tempfile.mkdtemp()
     rc, res, led, _ = run_round(w, "adopt-revive-closed", launch=LAUNCH, cwd="/proj",
-                                expect_proc="claude", td=td)
+                                td=td)
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert "adopt_reason" not in res and w.sends == [] and led is None
     w.app_opened()
     rc, res, led, _ = run_round(w, "adopt-revive-closed", launch=LAUNCH, cwd="/proj",
-                                expect_proc="claude", td=td)
+                                td=td)
     assert rc == 0 and res["ok"], res
     w2 = FakeHerdr()
     w2.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
@@ -289,7 +287,7 @@ def main():
     sp2 = w2.add_space(name="main")
     w2.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w2, "adopt-revive-fix", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude")
+                                 )
     assert rc == 0 and res["ok"], res
     # 预检补领养 [status,ls,do,ls] ＋启动后显示名落地 [ls,tab.rename,ls]（ADR-0010）
     assert [c[0] for c in w2.app_calls] == ["status", "ls", "do", "ls", "ls", "do", "ls"], w2.app_calls

@@ -20,7 +20,7 @@ from fake_herdr import FakeHerdr
 from helpers import DISPLAY, LAUNCH, NAME, SCREEN, tmp_env, loop_root
 
 FRESH = ["--launch", LAUNCH, "--cwd", "/proj",
-         "--display-name", DISPLAY, "--expect-proc", "claude"]
+         "--display-name", DISPLAY]
 
 
 class AddGiftTabWorld(snapshot.SnapshotWorld):

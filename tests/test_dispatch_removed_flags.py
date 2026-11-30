@@ -28,8 +28,9 @@ REMOVED = (
     # S3：前置命令合并为可重复的 --prestep（不留别名）。
     ("--reset", ["--reset", "clear"]),
     ("--target-model", ["--target-model", "example-model"]),
-    # S4：loop 永不 kill 会话。
+    # S4：loop 永不 kill 会话；身份判据不再吃前台进程名。
     ("--rebuild", ["--rebuild"]),
+    ("--expect-proc", ["--expect-proc", "claude"]),
 )
 
 

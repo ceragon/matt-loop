@@ -43,7 +43,7 @@ def make_request(td, rid, *, extra_launch=False):
         prestep=(),
         launch="claude --dangerously-skip-permissions" if extra_launch else None,
         cwd="/proj" if extra_launch else None, display_name=None,
-        space="main", expect_proc=None)
+        space="main")
 
 
 class BoomWorld:

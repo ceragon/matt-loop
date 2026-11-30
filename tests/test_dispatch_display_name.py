@@ -34,7 +34,7 @@ from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
-              expect_proc=None, reset=None, model=None, prompt=PROMPT,
+              reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
     td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。"""
@@ -56,8 +56,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if expect_proc is not None:
-        argv += ["--expect-proc", expect_proc]
     if reset is not None:
         argv += ["--prestep", "/" + reset]
     if model is not None:
@@ -97,11 +95,11 @@ def main():
     w.will_launch(LAUNCH, "agent")
     td = tempfile.mkdtemp()
     rc, res, led, _ = run_round(w, "dn-create-req", launch=LAUNCH, cwd="/proj",
-                                expect_proc="claude", display_name=None, td=td)
+                                display_name=None, td=td)
     assert rc == 2 and res["error"]["kind"] == "display_name_required", res
     assert _runs(w) == [] and w.sends == [] and led is None, "零发送、id 不消耗"
     rc, res, led, _ = run_round(w, "dn-create-req", launch=LAUNCH, cwd="/proj",
-                                expect_proc="claude", display_name=DISPLAY, td=td)
+                                display_name=DISPLAY, td=td)
     assert rc == 0 and res["ok"], res
     assert led["display_name"] == DISPLAY, res
     print("T1 create display_name_required: rc2 id unconsumed, same-id retry ok")
@@ -115,12 +113,12 @@ def main():
     w.will_launch(LAUNCH, "agent")
     td = tempfile.mkdtemp()
     rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
-                                cwd="/proj", expect_proc="claude", display_name=None,
+                                cwd="/proj", display_name=None,
                                 td=td)
     assert rc == 2 and res["error"]["kind"] == "display_name_required", (scenario, res)
     assert w.sends == [] and _runs(w) == [] and led is None, scenario
     rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
-                                cwd="/proj", expect_proc="claude", display_name=DISPLAY,
+                                cwd="/proj", display_name=DISPLAY,
                                 td=td)
     assert rc == 0 and res["ok"] and led["display_name"] == DISPLAY, (scenario, res)
     print("T2 revive display_name_required: rc2 id unconsumed, same-id retry ok")
@@ -134,11 +132,11 @@ def main():
             if path == "existing":
                 _existing(w)
                 _main_space(w, panes=("t50",))
-                kw = {"expect_proc": "claude"}
+                kw = {}
             else:
                 w.add_space(name="main")
                 w.will_launch(LAUNCH, "agent")
-                kw = {"launch": LAUNCH, "cwd": "/proj", "expect_proc": "claude"}
+                kw = {"launch": LAUNCH, "cwd": "/proj"}
             rid = "dn-bad-%s-%d" % (path, bad_names.index(bad))
             rc, res, led, td = run_round(w, rid, display_name=bad, **kw)
             assert rc == 2 and res["error"]["kind"] == "bad_args", (path, repr(bad), res)
@@ -149,7 +147,7 @@ def main():
         w.add_space(name="main")
         w.will_launch(LAUNCH, "agent")
         rc, res, led, td = run_round(w, "dn-good-%d" % len(good),
-                                     launch=LAUNCH, cwd="/proj", expect_proc="claude",
+                                     launch=LAUNCH, cwd="/proj",
                                      display_name=good)
         assert rc == 0 and res["ok"] and led["display_name"] == good, (repr(good), res)
     print("T3 validation boundaries: empty/65/newline/control -> bad_args rc2 any branch; 64-CJK+space ok")
@@ -160,7 +158,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "dn-create-ok", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", display_name=DISPLAY)
+                                 display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
     assert "display_name" not in res and "display_name_warning" not in res, res
     assert led["display_name"] == DISPLAY and led.get("naming_done_at"), led
@@ -185,7 +183,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.fail("tab.rename", "error")
     rc, res, led, td = run_round(w, "dn-rename-err", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", display_name=DISPLAY)
+                                 display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
     assert led["display_name"] == DISPLAY, res
     assert led["display_name_warning"]["reason"] == "rename_error", led
@@ -200,7 +198,7 @@ def main():
     sp = w.add_space(id="sp1", name="main")
     w.add_tab(sp, id="tb1", name="旧名", terminals=["t50"])
     w.fail("tab.rename", "noop")
-    rc, res, led, td = run_round(w, "dn-mismatch", expect_proc="claude",
+    rc, res, led, td = run_round(w, "dn-mismatch",
                                  display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
     warn = led["display_name_warning"]
@@ -214,7 +212,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.hide_tab_ids()
     rc, res, led, td = run_round(w, "dn-no-tab", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", display_name=DISPLAY)
+                                 display_name=DISPLAY)
     assert rc == 0 and res["ok"], res
     assert led["display_name_warning"]["reason"] == "no_tab", res
     assert led["display_name"] == DISPLAY, res
@@ -226,7 +224,7 @@ def main():
     w = FakeHerdr()
     _existing(w)
     _main_space(w, panes=("t50",))
-    rc, res, led, td = run_round(w, "dn-reuse-none", expect_proc="claude",
+    rc, res, led, td = run_round(w, "dn-reuse-none",
                                  display_name=None)
     assert rc == 0 and res["ok"], res
     assert "display_name" not in res and "display_name_warning" not in res, res
@@ -241,7 +239,7 @@ def main():
         sp = w.add_space(id="sp1", name="main")
         w.add_tab(sp, id="tb1", name=preset, terminals=["t50"])
         rc, res, led, td = run_round(w, "dn-reuse-set-%s" % ("same" if preset == DISPLAY else "diff"),
-                                     expect_proc="claude", display_name=DISPLAY)
+                                     display_name=DISPLAY)
         assert rc == 0 and res["ok"], res
         renames = [c for c in w.app_calls if c[0] == "do" and c[1] == "tab.rename"]
         assert len(renames) == 1, (preset, w.app_calls)
@@ -263,7 +261,7 @@ def main():
     _main_space(w, panes=("t50",))
     w.fail("tab.rename", "error")
     w.fail("send", "error", kind="send_error", nth=1)   # 既有路径唯一发送＝主任务
-    rc, res, led, td = run_round(w, "dn-err-echo", expect_proc="claude",
+    rc, res, led, td = run_round(w, "dn-err-echo",
                                  display_name=DISPLAY)
     assert rc == 1 and res["error"]["kind"] == "hc_failed", res
     assert led["display_name"] == DISPLAY, res
@@ -276,7 +274,7 @@ def main():
     w.add_space(name="main")
     w.fail("send", "error", nth=1)   # 首次发送＝启动命令
     rc, res, led, td = run_round(w, "dn-no-attempt", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", display_name=DISPLAY)
+                                 display_name=DISPLAY)
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert "display_name" not in res, "naming 未跑不回显"
     assert led["display_name"] == DISPLAY, "台账建账仍记传入值"

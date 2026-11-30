@@ -50,7 +50,7 @@ def _create_world(effect="agent"):
 
 def _fresh_extra():
     return ["--launch", LAUNCH, "--cwd", "/proj",
-            "--display-name", DISPLAY, "--expect-proc", "claude"]
+            "--display-name", DISPLAY]
 
 
 def main():

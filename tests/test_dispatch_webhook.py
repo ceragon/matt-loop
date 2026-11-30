@@ -135,7 +135,6 @@ def main():
     assert "run_record" not in body, body
     assert "task_name" not in body and "task_name" not in res, body
     assert r.ledger["task_name"] == dispatch.generate_short_task_name("wh-sent-1"), r.ledger
-    assert "expect_proc" not in body and "expect_proc" not in res, body
     assert SECRET not in json.dumps(res, ensure_ascii=False)  # 密钥不进 stdout
     print("2 env set + POST ok: slim projection, Authorization Bearer ok")
 
@@ -216,7 +215,7 @@ def main():
 
     # 8 早停 error（bad_release_id，未算 task_name）：正文只三键投影
     posted.clear()
-    r = run_round("_bad-id", ok_urlopen, extra_argv=("--expect-proc", "claude"))
+    r = run_round("_bad-id", ok_urlopen)
     res = r.result
     assert r.rc == 1 and not res["ok"] and res["error"]["kind"] == "bad_release_id", res
     assert len(posted) == 1, posted
@@ -224,7 +223,7 @@ def main():
     assert set(body) == {"ok", "error"} and body["ok"] is False, body
     assert set(body["error"]) == set(ERROR_FIELDS), body
     assert "release_id" not in body and "target" not in body, body
-    assert "task_name" not in body and "expect_proc" not in body, body
+    assert "task_name" not in body, body
     assert res["release_id"] == "_bad-id" and "target" not in res, res
     print("8 early error (bad_release_id): error projection posted, result keeps release_id ok")
 

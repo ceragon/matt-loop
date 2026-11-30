@@ -148,7 +148,7 @@ def has_internal_newline(text):
 
 @dataclass(frozen=True)
 class Request:
-    """一轮的请求：11 个 flag 的类型化值（ADR-0020 决定 1，ADR-0029 S3）。
+    """一轮的请求：9 个 flag 的类型化值（ADR-0020 决定 1，ADR-0029 S3/S4）。
 
     `prestep` 是可重复前置命令的按序元组（取代旧 `reset`/`target_model`）；
     `prompt_file`/`prompt_text` 是二选一的提示词入口；时间与本地记录根不随请求传入。
@@ -163,7 +163,6 @@ class Request:
     cwd: str | None
     display_name: str | None
     space: str
-    expect_proc: str | None
 
 
 @dataclass(frozen=True)
@@ -305,33 +304,37 @@ class Route(enum.Enum):
         return self in (Route.create, Route.revive)
 
 
-def _label_ok(session, expect_proc):
-    """loop 标签收编凭据（ADR-0009）：loop=1 且 loop-agent=--expect-proc（未传则只认 loop）。"""
-    labels = session.labels
-    return (labels.get("loop") == "1"
-            and (not expect_proc or labels.get("loop-agent") == expect_proc))
+def identity_ok(terminal):
+    """身份判据（ADR-0009；ADR-0029 S4）：herdr 认得出前台程序＝`status.app` 非空。
+
+    不再区分 agent kind，不读 `argv[0]` 与 `foreground.name`（claude 实测 name 为
+    版本号）。两份重复的 identity_ok 合并于此，herdr 网关不再自带一份。
+    """
+    status = (terminal or {}).get("status") or {}
+    return bool(status.get("app"))
 
 
-def classify(session, request):
+def classify(session):
     """四路分流纯函数（ADR-0020 决定 4；ADR-0029 S4）：create／revive／existing／occupied。
 
     session 为 None（not_found）或 state=="finished"→create；状态既非 live 也非
-    finished 时抛 not_idle（原生语义不变）。live 按 loop 标签、前台 shell/agent
-    身份判定；loop 永不 kill 会话，占位只呈报。无 I/O、不碰 ctx；request 只读
-    expect_proc。
+    finished 时抛 not_idle（原生语义不变）。live 按 `loop=1` 标签＋`status.app`
+    非空判定，不再区分 agent kind；loop 永不 kill 会话，占位只呈报。无 I/O、不碰
+    ctx。认不出前台（非 shell 且 status.app 为空）与 shell 异常态都归占位，
+    gate_route 按后缀明文呈报。
     """
     if session is None or session.state == "finished":
         route = Route.create
     elif session.state != "live":
         raise DispatchError("not_idle", "目标终端已结束，不发送", [])
-    elif not _label_ok(session, request.expect_proc):
-        route = Route.occupied
+    elif session.labels.get("loop") != "1":
+        route = Route.occupied    # 无 loop 标签，拒收编
     elif session.is_shell() and session.status_state is None:
         route = Route.revive      # 空闲 shell＋标签符→原地复活
-    elif not session.is_shell() and session.identity_ok(request.expect_proc):
-        route = Route.existing    # 前台 agent 身份符＋标签符→既有路径
+    elif not session.is_shell() and identity_ok(session.raw):
+        route = Route.existing    # 前台非 shell＋status.app 非空→既有路径
     else:
-        route = Route.occupied    # 别的 agent/程序（身份不符），或 shell 异常态
+        route = Route.occupied    # 认不出前台，或 shell 异常态
     return route
 
 
@@ -347,13 +350,12 @@ def gate_route(route, session, request):
         argv = fg.get("argv") or []
         fg_desc = (argv[0] if isinstance(argv, list) and argv else "") \
             or fg.get("name") or "未知"
-        labels = session.labels
-        label_ok = _label_ok(session, request.expect_proc)
-        suffix = ("（无 loop 标签，拒收编）" if labels.get("loop") != "1"
-                  else "（loop 标签与 --expect-proc 不符）" if not label_ok
+        # 三种占位后缀（ADR-0029 S4）：无标签 / 认不出前台 / shell 异常态。
+        # 认不出前台必须明文写出，不静默拒发。
+        suffix = ("（无 loop 标签，拒收编）" if session.labels.get("loop") != "1"
                   else "（前台 shell 但 status 非 null，异常态）"
                   if session.is_shell()
-                  else "（前台与 --expect-proc 不符）")
+                  else "（herdr 认不出这个前台程序）")
         raise DispatchError(
             "session_occupied",
             f"会话名 {request.target} 被占用：{session.address or request.target} "
@@ -414,7 +416,7 @@ def prestep_specs(request, route):
     """前置按序计划（ADR-0029 S3）：可重复、按给出次序逐条产 spec，不设上限。
 
     每条记字面命令（去首尾空白）、是否重置命中、新鲜会话是否跳过。新鲜会话
-    （create/revive/rebuild）只跳过重置命中，其余前置（如 /model）照跑。
+    （create/revive）只跳过重置命中，其余前置（如 /model）照跑。
     纯函数：无 I/O、不碰台账。
     """
     specs = []
@@ -527,27 +529,6 @@ def plan_space(space, layout):
 
 
 # ---------------------------------------------------------------- 会话/等待
-
-
-def identity_ok(terminal, expect_proc):
-    """身份判据（ADR-0009）：只认 foreground.argv[0] 与 status.app（OSC 7501 自报）；
-    foreground.name 不可靠（claude 实测为版本号），不作判据。未传 expect_proc 恒真。"""
-    if not expect_proc:
-        return True
-    fg = terminal.get("foreground") or {}
-    st = terminal.get("status") or {}
-    argv = fg.get("argv") or []
-    first = argv[0] if isinstance(argv, list) and argv else ""
-    return any(expect_proc in c for c in (first, st.get("app") or ""))
-
-
-def check_identity(terminal, request):
-    if not identity_ok(terminal, request.expect_proc):
-        raise DispatchError(
-            "identity_mismatch",
-            "目标前台进程不含预期子串（--expect-proc）",
-            ["核对 hc get 的 foreground.argv[0] 与 status.app；不要向身份不符的终端发送"],
-        )
 
 
 def dialog_error(session):
@@ -843,12 +824,15 @@ def send_launch_command(state, herdr, request):
 
 
 def wait_launch_agent(state, herdr, request):
-    """等 agent 就绪＋核身份（创建/复活共用）。创建路径在领养之后跑（#46 Bug3）：
-    卡弹框/超时失败时会话已领养可见，就绪失败另报状态、不影响可见性。"""
+    """等 agent 就绪（创建/复活共用）。创建路径在领养之后跑（#46 Bug3）：
+    卡弹框/超时失败时会话已领养可见，就绪失败另报状态、不影响可见性。
+
+    S4 起不再按 kind 核身份：就绪判据已要求前台非 shell 且 idle/done；身份判据
+    （status.app 非空）只在分流阶段用，新起会话不再另比对进程名。
+    """
     state.phase("launch_waiting_agent")
-    g = wait_for_agent_ready(state.deps, herdr, request.target,
-                             state.deps.monotonic() + WALL_CLOCK_S)
-    check_identity(g.raw, request)
+    wait_for_agent_ready(state.deps, herdr, request.target,
+                         state.deps.monotonic() + WALL_CLOCK_S)
     state.phase("launch_done", launch_done_at=now_iso())
 
 
@@ -866,7 +850,7 @@ _BRING_UP_RULES = (
 
 def do_create(state, herdr, request):
     """创建前置（ADR-0009，单形态 shell 包装）：hc run --bg --keep --no-parent --name
-    --cwd -- zsh -l→打 loop=1＋loop-agent=<expect-proc> 标签→等 shell 就绪→send 启动命令。
+    --cwd -- zsh -l→打 loop=1 标签→等 shell 就绪→send 启动命令。
     等 agent 就绪＋核身份拆在 wait_launch_agent（#46 Bug3：主流程在两者之间插领养，
     卡弹框也先可见）。名字唯一性由 herdr 仲裁（name_taken 竞态映射 launch_failed）。
     任一步失败整轮 launch_failed，ctx/台账带部分状态（终端已建/启动已发如实报）。"""
@@ -881,11 +865,8 @@ def do_create(state, herdr, request):
     state.fact("target_address", addr)
     state.fact("launched", True)
     state.phase("launch_labeling", target_address=addr, launched=True)
-    labels = ["loop=1"]
-    if request.expect_proc:
-        labels.append("loop-agent=" + request.expect_proc)
     try:
-        herdr.label_session(request.target, labels)
+        herdr.label_session(request.target, ["loop=1"])
     except HerdrFailure as e:
         raise translate(e, _BRING_UP_RULES)
     state.phase("launch_waiting_shell")
@@ -1314,7 +1295,7 @@ def locate(state, herdr):
         raise translate(e, _LOCATE_RULES)   # 显式 PASS：原生 kind 原样外泄
     if g is not None and g.state == "live" and g.address:
         state.fact("target_address", g.address)
-    route = classify(g, request)
+    route = classify(g)
     gate_route(route, g, request)
     state.route = route
     state.session = g

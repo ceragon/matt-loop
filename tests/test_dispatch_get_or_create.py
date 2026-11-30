@@ -17,7 +17,8 @@ Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局
   2b 创建＋新鲜豁免：reset_skipped、切模型照跑、起始 skill 豁免、每条发送恰一次。
   3 复活快乐路径（不 run/不重写标签/终端级 turn 保留）；3b 复活新鲜豁免（turn>0 不看）；
     3c 复活 launch_required 同 id 重试。
-  4 占位呈报（无标签/标签不符）；4h 标签符但前台身份不符→占位呈报。
+  4 占位呈报（无标签/前台认不出）；4b 残留 loop-agent 标签不影响判据；
+    4h 不再区分 agent kind（前台 grok、status.app=grok 照发）。
     （S4 起 loop 永不 kill 会话：重建路径与 --rebuild 已删。）
   5 finished→同名创建旧留审计；5b 创建 launch_required 同 id 重试；5c 非法会话名 bad_args；
     5d-5h launch_failed 各部分状态（发送失败/超时/终端死亡/身份不符/标签失败）；
@@ -36,7 +37,7 @@ from helpers import PROMPT, LAUNCH, NAME, DISPLAY, timeout_clock, tmp_env, loop_
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
-              expect_proc=None, reset=None, model=None, prompt=PROMPT,
+              reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main",
               clock=None):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
@@ -60,8 +61,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if expect_proc is not None:
-        argv += ["--expect-proc", expect_proc]
     if reset is not None:
         argv += ["--prestep", "/" + reset]
     if model is not None:
@@ -115,7 +114,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "create-happy-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 0 and res["ok"], res
     # run 形状：--bg --keep --name --cwd -- zsh -l（单形态 shell 包装）
     runs = _runs(w)
@@ -126,9 +125,9 @@ def main():
     assert run_args[run_args.index("--name") + 1] == NAME
     assert run_args[run_args.index("--cwd") + 1] == "/proj"
     assert run_args[-3:] == ["--", "zsh", "-l"], run_args
-    # 标签：loop=1＋loop-agent=expect-proc
+    # 标签：只打 loop=1（S4 取消 loop-agent 标签）
     labels = _labels(w)
-    assert labels and labels[0][2:] == ["loop=1", "loop-agent=claude"], labels
+    assert labels and labels[0][2:] == ["loop=1"], labels
     # 发送：启动命令裸 send（shell 不报 idle、不带 --if）＋主任务 --if idle，共两条
     new_addr = led["target_address"]
     assert w.sends == [(new_addr, LAUNCH, False), (new_addr, PROMPT, True)], w.sends
@@ -154,7 +153,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.delay("terminal.keep", "land_after", after=3)
     rc, res, led, td = run_round(w, "adopt-delay-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 0 and res["ok"], res
     assert led["workspace"] == "adopted" and led["phase"] == "done", res
     keep_idx = next(i for i, c in enumerate(w.app_calls)
@@ -170,7 +169,7 @@ def main():
     w.will_launch(LAUNCH, "agent")
     w.fail("terminal.keep", "noop")
     rc, res, led, td = run_round(w, "adopt-no-pane-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 1 and res["error"]["kind"] == "adopt_failed", res
     assert led["adopt_reason"] == "no_pane", res
     assert led["workspace"] == "failed" and led["launched"] is True, res
@@ -182,7 +181,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "create-fresh-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", reset="clear", model="opus",
+                                 reset="clear", model="opus",
                                  prompt="/wayfinder #7")
     assert rc == 0 and res["ok"], res
     new_addr = led["target_address"]
@@ -204,7 +203,7 @@ def main():
     w.add_tab(sp, terminals=["t50"])
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "revive-happy-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 0 and res["ok"], res
     assert _runs(w) == [] and _labels(w) == [], "复活不 run/不重写标签"
     assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
@@ -224,7 +223,7 @@ def main():
     w.add_tab(sp, terminals=["t50"])
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "revive-fresh-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", reset="clear", model="opus",
+                                 reset="clear", model="opus",
                                  prompt="/implement #38")
     assert rc == 0 and res["ok"], res
     assert w.sends == [("t50", LAUNCH, False), ("t50", "/model opus", True),
@@ -240,11 +239,11 @@ def main():
     w.add_tab(sp, terminals=["t50"])
     w.will_launch(LAUNCH, "agent")
     td = tempfile.mkdtemp()
-    rc, res, led, _ = run_round(w, "revive-req-1", expect_proc="claude", td=td)
+    rc, res, led, _ = run_round(w, "revive-req-1", td=td)
     assert rc == 2 and res["error"]["kind"] == "launch_required", res
     assert w.sends == [] and led is None, "零发送、id 不消耗"
     rc, res, led, _ = run_round(w, "revive-req-1", launch=LAUNCH, cwd="/proj",
-                                expect_proc="claude", td=td)
+                                td=td)
     assert rc == 0 and res["ok"], res
     assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
     print("3c revive launch_required: rc2 id unconsumed, same-id retry with params ok")
@@ -254,36 +253,46 @@ def main():
     w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3, labels={})
     sp = w.add_space(name="main")
     w.add_tab(sp, terminals=["t60"])
-    rc, res, led, td = run_round(w, "occ-nolabel-1", expect_proc="claude")
+    rc, res, led, td = run_round(w, "occ-nolabel-1")
     assert rc == 1 and res["error"]["kind"] == "session_occupied", res
     msg = res["error"]["message"]
     assert "t60" in msg and "grok" in msg and "turn=3" in msg and "idle" in msg, msg
     assert w.sends == [] and _runs(w) == [] and led is None
     print("4 occupied (no loop label): session_occupied reports address/fg/turn/state, no side effects ok")
 
-    # 4b 占位：loop 标签符不符（loop-agent=grok ≠ expect-proc claude）→ session_occupied
+    # 4b 残留 loop-agent 标签不影响判据（S4 取消该标签）：loop=1＋status.app 非空 → 既有
     w = FakeHerdr()
     w.add_terminal(address="t60", name=NAME, fg="agent", turn=3,
                    labels={"loop": "1", "loop-agent": "grok"})
     sp = w.add_space(name="main")
     w.add_tab(sp, terminals=["t60"])
-    rc, res, led, td = run_round(w, "occ-label-1", expect_proc="claude")
-    assert rc == 1 and res["error"]["kind"] == "session_occupied", res
-    assert w.sends == [] and _runs(w) == []
-    print("4b occupied (label mismatch): session_occupied ok")
+    rc, res, led, td = run_round(w, "occ-label-1")
+    assert rc == 0 and res["ok"], res
+    assert w.sends == [("t60", PROMPT, True)], w.sends
+    print("4b stale loop-agent label ignored: existing path ok")
 
-    # 4h 占位：loop 标签符但前台是别的 agent（身份不符）→ session_occupied 呈报；
-    #    不建不 kill、零发送、id 不消耗（loop 永不 kill 会话，换 kind 靠人手动关 tab）
+    # 4h 不再区分 agent kind：前台是 grok、status.app=grok → 既有路径，主任务照发
     w = FakeHerdr()
     w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3,
-                   labels={"loop": "1", "loop-agent": "claude"})
+                   labels={"loop": "1"})
     sp = w.add_space(name="main")
     w.add_tab(sp, terminals=["t60"])
-    rc, res, led, td = run_round(w, "occ-fg-1", expect_proc="claude")
+    rc, res, led, td = run_round(w, "occ-fg-1")
+    assert rc == 0 and res["ok"], res
+    assert w.sends == [("t60", PROMPT, True)], w.sends
+    print("4h agent kind not distinguished (grok foreground): existing path ok")
+
+    # 4i 认不出前台：loop=1 但 status.app 为空 → session_occupied 明文报错，不静默拒发
+    w = FakeHerdr()
+    w.add_terminal(address="t60", name=NAME, fg="agent", app="", turn=3,
+                   labels={"loop": "1"})
+    sp = w.add_space(name="main")
+    w.add_tab(sp, terminals=["t60"])
+    rc, res, led, td = run_round(w, "occ-noapp-1")
     assert rc == 1 and res["error"]["kind"] == "session_occupied", res
-    assert "t60" in res["error"]["message"] and "grok" in res["error"]["message"]
-    assert _runs(w) == [] and w.sends == [] and led is None
-    print("4h occupied (labeled, foreign foreground): reported, no create/kill ok")
+    assert "herdr 认不出这个前台程序" in res["error"]["message"], res
+    assert w.sends == [] and _runs(w) == [] and led is None
+    print("4i unrecognized foreground (status.app empty): explicit session_occupied ok")
 
     # 5 finished→同名创建：旧条目按 t 号留审计，名字解析到新 live
     w = FakeHerdr()
@@ -291,7 +300,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "finished-create-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 0 and res["ok"], res
     new_addr = led["target_address"]
     assert new_addr != "t40" and led["launched"] is True
@@ -326,7 +335,7 @@ def main():
     w.add_space(name="main")
     w.fail("send", "error", nth=1)
     rc, res, led, td = run_round(w, "launch-senderr-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert led["launched"] is True and "launch_sent" not in led, res
     assert led["phase"] == "error:launch_failed"
@@ -337,7 +346,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "stuck_shell")
     rc, res, led, td = run_round(w, "launch-stuck-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", clock=timeout_clock())
+                                 clock=timeout_clock())
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert led["launched"] is True and led["launch_sent"] is True, res
     # 超时在第 1 次 agent-ready 轮询后触发：分流 1 次 get ＋ shell 就绪 1 次 ＋
@@ -350,32 +359,34 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "die")
     rc, res, led, td = run_round(w, "launch-die-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert led["launch_sent"] is True
     print("5f terminal dies during agent start: launch_failed ok")
 
-    # 5g 新 agent 身份不符：identity_mismatch（创建与复活同）
+    # 5g 不再区分 agent kind：启动命令拉起 grok（status.app=grok）也照常发主任务
     for scenario in ("create", "revive"):
         w = FakeHerdr()
         sp = w.add_space(name="main")
         w.will_launch(LAUNCH, "wrong_agent")
         if scenario == "revive":
             w.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
-                           labels={"loop": "1", "loop-agent": "claude"})
+                           labels={"loop": "1"})
             w.add_tab(sp, terminals=["t50"])
         rc, res, led, td = run_round(w, "launch-wrong-%s" % scenario,
-                                     launch=LAUNCH, cwd="/proj", expect_proc="claude")
-        assert rc == 1 and res["error"]["kind"] == "identity_mismatch", (scenario, res)
+                                     launch=LAUNCH, cwd="/proj")
+        assert rc == 0 and res["ok"], (scenario, res)
         assert led["launch_sent"] is True
-    print("5g new agent identity mismatch (create/revive): identity_mismatch ok")
+        addr = led.get("target_address", "t50")
+        assert w.sends[-1] == (addr, PROMPT, True), (scenario, w.sends)
+    print("5g wrong agent kind (grok) still receives main task: no kind distinction ok")
 
     # 5h 打标签失败：launch_failed，终端已建
     w = FakeHerdr()
     w.add_space(name="main")
     w.fail("label", "error")
     rc, res, led, td = run_round(w, "launch-labelerr-1",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude")
+                                 launch=LAUNCH, cwd="/proj")
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert led["launched"] is True and "launch_sent" not in led
     print("5h label failure: launch_failed with launched partial state ok")
@@ -401,7 +412,7 @@ def main():
         else:
             w.will_launch(LAUNCH, effect)
         rc, res, led, td = run_round(w, "revive-fail-%s" % effect,
-                                     launch=LAUNCH, cwd="/proj", expect_proc="claude",
+                                     launch=LAUNCH, cwd="/proj",
                                      clock=timeout_clock() if effect == "stuck_shell" else None)
         assert rc == 1 and res["error"]["kind"] == "launch_failed", (effect, res)
         assert "launched" not in led, "复活不建终端"

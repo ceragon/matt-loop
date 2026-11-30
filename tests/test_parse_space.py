@@ -144,8 +144,7 @@ def test_caller_zero_match_policies():
                        labels={"loop": "1", "loop-agent": "claude"})
         w.add_space(id="sp1", name="main", folder="/tmp/example-other")
         with tempfile.TemporaryDirectory() as td:
-            r = harness.run(_cli_argv(td, "ps-adopt-zero", NAME, path,
-                                      ("--expect-proc", "claude")), world=w,
+            r = harness.run(_cli_argv(td, "ps-adopt-zero", NAME, path), world=w,
                             env=tmp_env(td))
             assert r.rc == 0 and r.result["ok"], r.result
             # 既有路径预检领养：space_created 不进 result/台账，建空间经 app_calls 复核。

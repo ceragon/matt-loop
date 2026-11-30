@@ -48,9 +48,6 @@ def read_models():
     assert s.status_state == "idle" and s.turn == 7
     assert s.foreground["name"] == "2.1.331"
     assert s.labels == {"loop": "1"} and s.raw["address"] == "t99"
-    assert s.identity_ok("claude") is True
-    assert s.identity_ok("grok") is False
-    assert s.identity_ok(None) is True
     assert s.is_shell() is False
     print("1 Session: live terminal, status/turn/foreground/labels/raw, derived checks")
 
