@@ -72,10 +72,10 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | S3 | （新增）`--prestep` | 增 | 合并 `--reset`／`--target-model`；可重复、按序、字面透传 |
 | S3 | 「一轮至多发送成功三次」 | 改 | 每条前置与主任务各发送成功恰一次；所有前置共用一个 3600s 墙钟 |
 | S3 | （新增）`--prompt-text` | 增 | 与 `--prompt-file` 二选一；纯增量 |
-| S4 | `--rebuild`、`--expect-proc` | 删 | loop 永不 kill 会话；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路 |
+| S4 | `--rebuild`、`--expect-proc`、`identity_mismatch` | 删 | loop 永不 kill 会话；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路；`identity_mismatch` 随 `--expect-proc` 退场，删后该 kind 无生产者 |
 | S4 | `loop-agent` 标签、`rebuild_busy`／`rebuild_misuse` | 删 | 无替代；换 kind／cwd 由人手动关 tab |
 | S5 | `--space` 路径态 | 删 | 只认名／id 两态；零匹配报错，不新增 error kind |
-| S5 | 建空间、赠送 shell 清理、`gift_cleanup_warning`、`space_restore_warning` | 删 | 新机器先手动建一次目标空间；保留 pane 落地硬闸、选中复核、还原竞态护栏 |
+| S5 | 建空间、赠送 shell 清理、`gift_cleanup_warning`、`space_restore_warning`、`space_target_warning` | 删 | 新机器先手动建一次目标空间；保留 pane 落地硬闸、选中复核、还原竞态护栏；落地复核告警与 `space_restore_warning` 同批退场 |
 
 18 → 9 的账：
 
