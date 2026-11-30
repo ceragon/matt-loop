@@ -19,7 +19,7 @@ herdr 里被发提示词的那个 agent 会话，用会话名（推荐）或终�
 _Avoid_: 对方、herdr 里的 agent、窗格
 
 **分发脚本**（Dispatch Script）:
-skill 里的 `dispatch.py`，读放行的提示词文件、确保目标存在且可见（缺则创建/复活/领养）、核对目标 idle、（可选前置→）发送、等待落定、回读历史并断轮、剥回声；完成时可选 POST webhook 唤醒调用方（env 配置、默认关）；异常直接返回 error，全程不调模型。
+skill 里的 `dispatch.py`，读放行的提示词（文件或 `--prompt-text` 内联原文）、确保目标存在且可见（缺则创建/复活/领养）、核对目标 idle、（可选前置→）发送、等待落定、回读历史并断轮、剥回声；完成时可选 POST webhook 唤醒调用方（env 配置、默认关）；异常直接返回 error，全程不调模型。
 _Avoid_: 信使、外层脚本、包装脚本
 
 ### 一轮之内

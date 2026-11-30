@@ -77,7 +77,7 @@ tripwires, no audit logs, no outer polling.
 ## One round
 
 ```
-release id + prompt file + target session (name recommended)
+release id + prompt (file or inline `--prompt-text`) + target session (name recommended)
   → prechecks (get-or-create triage, identity, visibility, idle state, session discipline)
   → optional presteps: --launch (create/revive) / --prestep (repeatable literal command)
   → send prompt (never forced)
@@ -134,6 +134,8 @@ extraction backend, or learning settings.
      --space <workspace-space> \
      --expect-proc <executor-agent-name>
    ```
+
+   Use exactly one of `--prompt-file` or `--prompt-text "<inline text>"`.
 
 The full flag contract, result schema, and error kinds are documented in
 `loop/SKILL.md` and `loop/REFERENCE.md` (in Chinese).

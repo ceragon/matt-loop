@@ -1,6 +1,6 @@
 ---
 name: loop
-description: 走管道：每轮要回复执行者的信息都经 loop 推回——把用户放行的提示词发进 herdr 目标会话并取回结果（发送→等落定→回读→断轮→剥回声，回复全文原样交回；全程不调模型，识别责任在调用方）；监听只读随时可，仅报错时可直推（仍须放行）。命名会话 get-or-create（ADR-0009）：--target 推荐传会话名（约定＝人工指派的成品字面量，写死调用方恒加载配置、每轮照抄、禁现场拼装，一派发实例恒一条、任务区分靠显示名，ADR-0025 supersede ADR-0015 形态段；约定内禁裸 t 号，仅逃生门/人工调试），目标缺失/已死/空闲 shell 时同一放行内创建或复活（--launch shell 启动命令＋--cwd 成对必填，--display-name 新鲜路径必传，缺参 launch_required/display_name_required 补参同 id 重试）；名字被占呈报 session_occupied，--rebuild 经用户显式授权只杀 idle/done 占位者；命名会话恒可见于 herdr-app 工作区（领养失败 adopt_failed 停轮，herdr-app 必须常开），--space 必传指定领养落点空间（名/id/路径三态解析，ADR-0011）；换 kind 同名 --rebuild（显式授权、只杀 idle/done），换 --target 降为约定外逃生门（ADR-0015）。可选 --prestep 可重复按序发前置字面命令（/clear /new /compact 或 /model <名字>），每条等落定再发下一条；调会话起始 skill（wayfinder/grill-with-docs/implement/implement-spec/prototype）时，全新空会话（turn == 0）或刚创建/复活的新鲜会话自动豁免，复用旧会话（turn > 0）必须带重置前置（--prestep "/clear" 等）；命令行必须单独单行一轮（超体积或多行 → split_required 静态拒发，ADR-0017）。手里有放行 id、提示词文件、目标地址，要发送并取回新结果时用。
+description: 走管道：每轮要回复执行者的信息都经 loop 推回——把用户放行的提示词发进 herdr 目标会话并取回结果（发送→等落定→回读→断轮→剥回声，回复全文原样交回；全程不调模型，识别责任在调用方）；监听只读随时可，仅报错时可直推（仍须放行）。命名会话 get-or-create（ADR-0009）：--target 推荐传会话名（约定＝人工指派的成品字面量，写死调用方恒加载配置、每轮照抄、禁现场拼装，一派发实例恒一条、任务区分靠显示名，ADR-0025 supersede ADR-0015 形态段；约定内禁裸 t 号，仅逃生门/人工调试），目标缺失/已死/空闲 shell 时同一放行内创建或复活（--launch shell 启动命令＋--cwd 成对必填，--display-name 新鲜路径必传，缺参 launch_required/display_name_required 补参同 id 重试）；名字被占呈报 session_occupied，--rebuild 经用户显式授权只杀 idle/done 占位者；命名会话恒可见于 herdr-app 工作区（领养失败 adopt_failed 停轮，herdr-app 必须常开），--space 必传指定领养落点空间（名/id/路径三态解析，ADR-0011）；换 kind 同名 --rebuild（显式授权、只杀 idle/done），换 --target 降为约定外逃生门（ADR-0015）。可选 --prestep 可重复按序发前置字面命令（/clear /new /compact 或 /model <名字>），每条等落定再发下一条；调会话起始 skill（wayfinder/grill-with-docs/implement/implement-spec/prototype）时，全新空会话（turn == 0）或刚创建/复活的新鲜会话自动豁免，复用旧会话（turn > 0）必须带重置前置（--prestep "/clear" 等）；命令行必须单独单行一轮（超体积或多行 → split_required 静态拒发，ADR-0017）。手里有放行 id、提示词（文件或内联文本）、目标地址，要发送并取回新结果时用。
 ---
 
 # loop：走管道
@@ -12,7 +12,7 @@ dispatch 只做机械活：**发送 → 等落定 → 回读 → 断轮 → 剥�
 ## 每轮循环（走管道）
 
 1. **讨论定稿**：和用户定出要回复执行者的全文。`--target` 推荐传**会话名**（一名一 live，名字恒解析到最新 live 终端，不必追踪 t 号漂移；**照抄自己恒加载配置里的成品字面量，禁现场拼装**，ADR-0025）；目标可能不存在/已死/空闲 shell（首轮、agent 退出后）就备好 `--launch`（shell 启动命令）＋`--cwd`，**讨放行时把创建参数（会话名、启动命令、cwd）、显示名（每轮贴出：同任务各轮同名、新任务换名）与目标空间（`--space`，每轮必传）随全文一并贴出**，一声「发」授权创建＋主任务，绝无静默创建；新任务首轮两件套（ADR-0015，预测退役后由三件套收成两件）：换显示名＋推荐前置重置（`--prestep "/clear"` 等，不限会话起始 skill，建议不是闸）；需强制重建时贴「将 kill <名字>（占位者摘要）并重建」，用户显式授权后才传 `--rebuild`。若准备调用会话起始 skill，**命令行必须单独单行一轮**（只带短参数，长正文下一轮，ADR-0017；超体积或多行会被 `split_required` 静态拒发，别先撞了再回来二轮请示），先 `hc get` 看一眼目标 `turn`：`turn == 0`（全新空会话）或本轮将创建/复活（新鲜会话视同 turn 0）不用带重置前置；`turn > 0`（复用旧会话）就在这一步向用户讨放行时**一并给出推荐的前置重置命令**（`--prestep "/clear"` 等），一次放行授权完，首调直带，别先不带前置去撞 `reset_required` 再回来二轮请示。本轮若要切目标模型，也在这一步一并确认 `--prestep "/model <名字>"` 与模型名（见「调用」）。完成判据：用户对全文（及需要时的创建参数、重置方式、模型名）说「发」，拿到唯一放行 id（对内容方向说「行」不算放行）。
-2. **写放行文件**：全文写成 UTF-8 文件，放 `$TMPDIR/loop/releases/<放行id>.txt`（目录不存在就建），放行后一字未改。完成判据：文件就绪（dispatch 核对 sha256，改动即拒发）。
+2. **写放行文件（或内联）**：全文写成 UTF-8 文件，放 `$TMPDIR/loop/releases/<放行id>.txt`（目录不存在就建），放行后一字未改；短命令（如「确认」）可直接用 `--prompt-text "<原文>"` 内联，脚本逐字落到同一路径。完成判据：提示词就绪（dispatch 核对 sha256，改动即拒发）。
 3. **走管道推回**：调 dispatch 发送＋取回（见「调用」「交付」）。完成判据：dispatch 返回、`.result.json` 生成。用 `--prestep` 时该放行一并授权全部前置＋主任务（每条都是字面斜杠命令，按给出次序发送）。
 4. **判读结果**：读 `.result.json`（交付事实源）：成功恒带 `ok`＋`reply`（＋`release_id`），仅异常条件另带 `complete:false`＋`complete_reason`（缺席＝完整且干净）；error 只 `ok:false`＋`release_id`＋`error{kind,message,hints}`。需要过程审计/回看读台账（`.json`/`.turn.md`/`.raw.md`，路径由放行 id 推导；读取契约收成 result.json 单文件，ADR-0027/0029）。`reply` 是回复全文，你自行识别要不要拍板、结论为何，再走选项卡／一句话交回；`complete_reason` 三值判读见「返回契约」。完成判据：用户看到结果、给出下一轮方向。
 5. 回到 1，下一轮回复仍走管道。
@@ -32,7 +32,10 @@ python3 scripts/dispatch.py \
   --launch "<shell 启动命令>" --cwd <工作目录>   # 首轮/目标可能缺失时带；--prestep 可选、可重复、按序发送
 ```
 
+提示词入口二选一：`--prompt-file <路径>` 或 `--prompt-text "<内联原文>"`；同传报 `bad_args`，都不传沿用原缺参错误。
+
 - `python3` 直跑：脚本无第三方依赖、头部声明 `requires-python = ">=3.10"`。版本门 `>=3.10` 直跑；`<3.10` 自动 `find_tool` 探 uv 并经 `uv run --no-python-downloads` 用已有 3.10+ 重跑（不下载），uv 探不到才报 `error(kind=python_too_old)`。后台精简 PATH 里 python3 也在，uv 退居内部兜底，调用方不用管 PATH、不需手写包装。
+- `--prompt-file <路径>`／`--prompt-text "<内联原文>"`（二选一，ADR-0029 S3）：提示词入口。文件入口原文照发；内联入口把原文逐字落盘到 `$TMPDIR/loop/releases/<放行id>.txt`、对落盘内容算 sha256 记台账（`prompt_path`／`prompt_sha256` 语义相同），之后走同一受理轨道（非空、会话起始 skill 的单行形态检查）。同传报 `bad_args`（退出码 2、零发送、id 不消耗）。
 - `--expect-proc`：身份预检，强烈建议传（grok 传 `grok`、claude 传 `claude`）；只认 foreground.argv[0]/status.app（OSC 7501 自报）任一，不符即拒发。**foreground.name 不可靠**（claude 实测为版本号），不作判据；标题易变，也不作判据。创建时该值写进 `loop-agent` 标签作身份绑定凭据。
 - `--prestep <斜杠命令>`（可重复、默认不传，ADR-0029 S3）：主任务前的通用前置命令。每条按给出次序在同一 target 先 `--if idle` 发字面命令，等落定（idle/done＋屏幕静置）再发下一条，最后发主任务；不设上限。等价写法 `--prestep "/clear"`、`"/new"`、`"/compact"`、`"/model <名字>"`；名字**原样透传**（脚本不认识模型、不按 agent 映射、不核实生效、不预读跳过）。受理期机械校验空/纯空白、含换行、去空白后不以 `/` 开头（`bad_args`）。**发哪条重置由调用方按目标 agent 认哪个挑**（`agy`/antigravity、`pi` 认 `/new`＋`/compact`；`claude` 认 `/clear`＋`/compact`，不认 `/new`；`codex` 认 `/new`/`/clear`/`/compact`；`grok` 的 `/new`≡`/clear` 都认），脚本不按 agent 映射。前置不落 run_record；任一步发不出即整轮停，所有前置共用一个 3600 秒墙钟截止，台账 `prestep` 逐条记命令与发送/落定收据。`/clear` 是本地命令、可能不进 working，前置落定用屏幕静置而非 turn 判据。**提示词行首调用会话起始 skill 时：`turn == 0`（全新空会话）可不带重置前置直接发；`turn > 0` 或未知时必须带 `--prestep "/clear"`（或 `/new` `/compact`），否则 `reset_required` 拒发**（见「会话起始 skill」）。**哪些 agent 认行内 `/model <名字>`**（已核实）：`agy`/antigravity 认 name/slug/label 并存为默认（已是该模型报 `Model already set`、名字不认打印有效列表，都不弹框；注意 `/model <名字> <提示词>` 是其一次性语义，多词值按字面发出可能触发，别传多词名字）；`claude` 认别名或完整模型 ID（如 `/model sonnet`）；`pi` 认 `/model [provider/model]`；`grok` 认 `/model <名字> [window] [effort]`；**`codex` 的裸 `/model` 开选择器、行内名字未实证——别对 codex 带 `--prestep "/model <名字>"`**（选择器 → blocked → `dialog_blocked` 停轮），换 codex 模型用启动旗标 `-m` 重开会话。
 - `--launch <shell 启动命令>`＋`--cwd <目录>`（ADR-0009，成对必填、无默认，单传报 `bad_args`）：命名会话 **get-or-create** 的创建参数。`--cwd` 仅创建时生效（`hc run` 消费）：复用轮传了不改工作目录，复活沿用终端原 cwd（ADR-0015）；跨仓库任务靠提示词恒带目标仓库绝对路径，不靠 `--cwd`。`--target` 推荐传会话名，预检 `hc get` 报错驱动分流：
@@ -48,7 +51,7 @@ python3 scripts/dispatch.py \
 - **换 kind＝同名 `--rebuild`**（ADR-0015）：经用户显式授权 kill idle/done 占位者后同名重建，`--expect-proc` 同步改新 kind；换 `--target` 到另一命名会话降为约定外逃生门（get-or-create 机制仍在，旧会话保留可切回）。`--switch-agent`/`--exit-command`/`--exit-keys` 已整条移除（ADR-0007 superseded by ADR-0009）。
 - **命名与任务边界（ADR-0015/0025）**：会话名＝成品字面量（照抄不拼装）、显示名每轮覆盖、新任务两件套、cwd/常驻空间/换 kind/存量纪律见下「命名与任务边界」小节。
 - 等待参数固定：墙钟 3600 秒（主任务发送成功起计；所有前置共用另一个 3600 秒截止）、check-in 180 秒、落定静置 10 秒 × 2 次，均无覆盖口（ADR-0029）。读取固定 `hc read --lines 1000`（ADR-0013）：回读最近 1000 行拼接历史＋当前屏，再按提示词回声断轮切出本轮段。**超过 1000 行历史的回复开头仍不可得**——回读全文不等于无限完整历史，回复全文也不提供超出该范围的保证；触及 1000 行上限将标 `complete:false`＋`truncated`（保守标记）。hc 自报 `complete` 只记台账、不作完成判据。
-- 本地记录根固定为 `$TMPDIR/loop`（`TMPDIR` 缺省回落系统临时目录，随 OS 临时清理、记录不持久）；`--prompt-file` 传 `$TMPDIR/loop/releases/<放行id>.txt`。
+- 本地记录根固定为 `$TMPDIR/loop`（`TMPDIR` 缺省回落系统临时目录，随 OS 临时清理、记录不持久）；文件入口 `--prompt-file` 传 `$TMPDIR/loop/releases/<放行id>.txt`，内联入口 `--prompt-text` 由脚本落到同一路径。
 
 ## 命名与任务边界（ADR-0015/0025）
 
@@ -112,7 +115,7 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 
 ## 本地记录（`$TMPDIR/loop`，随 OS 临时清理）
 
-- `releases/<放行id>.txt`：放行提示词（调用方写，dispatch 原文照发）。
+- `releases/<放行id>.txt`：放行提示词（调用方写文件或 `--prompt-text` 落盘；dispatch 原文照发）。
 - `runs/<放行id>.raw.md`：回读全文（审计，含被断轮切掉的旧轮）。
 - `runs/<放行id>.turn.md`：本轮原料（断轮段，剥回声的输入；台账 `turn_record` 与 `run_record` 都指它）。
 - `runs/<放行id>.json`：台账，先记账后发送；一个放行只跑一轮，每条前置与主任务各发送成功恰一次，台账存在即拒同 id 重发。台账记创建/复活/领养/重建各 phase，失败带部分状态。

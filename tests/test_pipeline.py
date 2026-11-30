@@ -39,7 +39,8 @@ def make_request(td, rid, *, extra_launch=False):
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     return pipeline.Request(
-        target="t99", release_id=rid, prompt_file=str(pf), prestep=(),
+        target="t99", release_id=rid, prompt_file=str(pf), prompt_text=None,
+        prestep=(),
         launch="claude --dangerously-skip-permissions" if extra_launch else None,
         cwd="/proj" if extra_launch else None, display_name=None,
         space="main", rebuild=False, expect_proc=None)

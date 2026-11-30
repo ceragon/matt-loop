@@ -30,7 +30,7 @@ result（stdout/`.result.json`）是封闭白名单（ADR-0027 决定 5）：
 | `duplicate_release` | 该放行 id 已有台账/落盘 | 查台账；重发须用户重新放行、新 id |
 | `reset_required` | 提示词行首调用会话起始 skill（wayfinder/grill-with-docs/implement/implement-spec/prototype）、前置里没有重置命中（首词精确等于 `/clear`／`/new`／`/compact`，区分大小写、带参也算）且目标 `turn != 0`（或缺失）；在 `hc get`＋身份检查之后、写台账前拒发，零发送（ADR-0004；ADR-0029 S3） | 补 `--prestep "/clear"`（或 `"/new"`／`"/compact"`；agy/pi 认 `/new`，claude 认 `/clear`，codex 认 `/new`/`/clear`）用**同一放行 id** 重试（id 不消耗）；清单与边界见 SKILL.md「会话起始 skill」 |
 | `split_required` | 提示词行首命中会话起始 skill 且归一化 UTF-16 码元 >700 或含内部换行（尾部换行不算）：Claude Code 折叠超体积/多行粘贴致 slash 命令不展开；`hc get`/领养前静态拒发，零发送零副作用（退出码 2，id 不消耗，ADR-0017） | 改提示词文件为单行命令（只带短参数）用**同一放行 id** 重试；长正文请用户重新放行、新 id 下一轮发；纪律与证据见 SKILL.md「会话起始 skill」 |
-| `bad_args` | 静态旗标错误（ADR-0009）：`--launch`/`--cwd` 单传（须成对）；`--rebuild` 在非占位分流误传；创建时 `--target` 不是合法会话名（1–32 位 a-z0-9-_，t 号保留）；`--display-name` 非法（空、超 64 字符、含换行或控制字符，ADR-0010）；`--space` 空/纯空白、路径形态（`/` 或 `~` 开头）不是已存在目录、名重名命中多个空间（ADR-0011；`--space` 缺失由 argparse 拒，无 JSON）；`--prestep` 空/纯空白、含换行、去空白后不以 `/` 开头（ADR-0029 S3；可重复、按序、字面透传）。写台账前拒发（退出码 2，id 不消耗；名重名在领养解析时发现，预检路径同样零发送、id 不消耗） | 改正旗标用同一放行 id 重试；`--target` 推荐传会话名（成品字面量、照抄不拼装，ADR-0025；约定内禁裸 t 号，仅逃生门/人工调试） |
+| `bad_args` | 静态旗标错误（ADR-0009）：`--launch`/`--cwd` 单传（须成对）；`--rebuild` 在非占位分流误传；创建时 `--target` 不是合法会话名（1–32 位 a-z0-9-_，t 号保留）；`--display-name` 非法（空、超 64 字符、含换行或控制字符，ADR-0010）；`--space` 空/纯空白、路径形态（`/` 或 `~` 开头）不是已存在目录、名重名命中多个空间（ADR-0011；`--space` 缺失由 argparse 拒，无 JSON）；`--prestep` 空/纯空白、含换行、去空白后不以 `/` 开头（ADR-0029 S3；可重复、按序、字面透传）；`--prompt-file` 与 `--prompt-text` 同传（二选一；都不传由 argparse 拒，无 JSON）。写台账前拒发（退出码 2，id 不消耗；名重名在领养解析时发现，预检路径同样零发送、id 不消耗） | 改正旗标用同一放行 id 重试；`--target` 推荐传会话名（成品字面量、照抄不拼装，ADR-0025；约定内禁裸 t 号，仅逃生门/人工调试） |
 | `launch_required` | 目标 not_found/finished/空闲 shell，需创建/复活却没传 `--launch`（＋`--cwd`）；写台账前拒发，零发送（退出码 2，id 不消耗，与 `reset_required` 同构，ADR-0009） | 补 `--launch <shell 启动命令> --cwd <目录>` 用**同一放行 id** 重试；创建参数须随放行一并贴出（SKILL.md） |
 | `display_name_required` | 创建/复活/重建新鲜路径缺 `--display-name`；写台账前拒发，零发送（退出码 2，id 不消耗，与 `launch_required` 同构，ADR-0010） | 补 `--display-name <显示名>` 用**同一放行 id** 重试；显示名须随放行一并贴出（SKILL.md） |
 | `session_occupied` | 同名 live 终端被别的 agent/程序占用或无 loop 标签（ADR-0009）；message 呈报占位者地址/前台/turn/状态，不建不 kill、零发送、id 不消耗 | 呈报占位者给用户；确需重建经用户显式授权后带 `--rebuild`，或换 `--target` 到另一命名会话 |
@@ -96,7 +96,7 @@ webhook 出网默认跟随本机系统代理（见 ADR-0003）：标准 `http_pr
 
 工具定位：`hc` 必需（脚本不再需要 `pi`）。先 `shutil.which`（尊重显式 PATH），找不到再探 `~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、nvm node bin（`~/.nvm/versions/node/*/bin`）；后台 job 缺 PATH 也能起，探不到才报 `missing_tool`。`uv` 不每轮要求，只在解释器 `<3.10` 的自举路径里探（探不到报 `python_too_old`；#129/#130 的判断）。调用方 `python3` 直跑即可：版本门 `>=3.10` 直跑，`<3.10` 由 `handle_old_python` 探 uv 并 `os.execv` 经 `uv run --no-python-downloads` 自举重跑（env `LOOP_UV_REEXEC` 防循环），uv 退居内部兜底，调用方不用管 PATH。
 
-本地记录归置：`$TMPDIR/loop`（`TMPDIR` 缺省回落 `tempfile.gettempdir()/loop`），`runs/` 放记录（台账/raw/turn/result）、`releases/` 放放行提示词；CWD 无关、记录落同一处（路径由放行 id 推导），在哪跑都一样。全部随 OS 临时清理、不留持久审计，台账拒重发保护止于重启（放行 id 每次唯一，跨重启复用风险低）；脚本不加清理垫片。PATH 由 `find_tool` 兜底，调用方不需手写 export PATH 包装脚本。
+本地记录归置：`$TMPDIR/loop`（`TMPDIR` 缺省回落 `tempfile.gettempdir()/loop`），`runs/` 放记录（台账/raw/turn/result）、`releases/` 放放行提示词（文件入口由调用方写，`--prompt-text` 由脚本逐字落盘）；CWD 无关、记录落同一处（路径由放行 id 推导），在哪跑都一样。全部随 OS 临时清理、不留持久审计，台账拒重发保护止于重启（放行 id 每次唯一，跨重启复用风险低）；脚本不加清理垫片。PATH 由 `find_tool` 兜底，调用方不需手写 export PATH 包装脚本。
 
 退役的学习数据（ADR-0027 决定 7）：脚本不再读写学习数据；存量目录留置不删，可整目录清理：
 

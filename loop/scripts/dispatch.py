@@ -15,7 +15,8 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
 保留、脚本不过滤、不截断。异常直接返回 error（退出码非零）。只用 Python 标准库。
 
 机械保证（不靠提示词）：
-  - 原文照发：主任务文件内容一字不改地作为 hc send 的位置参数。
+  - 原文照发：主任务提示词（--prompt-file 文件内容或 --prompt-text 内联原文，二选一）
+    一字不改地作为 hc send 的位置参数；内联原文先逐字落盘到 releases/<放行id>.txt。
   - 前置命令（--prestep，可重复、按序逐条发，ADR-0029 S3）：放行一并授权全部前置＋
     主任务；每条先发字面斜杠命令、等落定（idle/done + 屏幕静置）再发下一条，最后主任务。
     等价写法 --prestep "/clear"、"/new"、"/compact"、"/model <名字>"；名字原样透传、
@@ -469,7 +470,10 @@ def parse_args(argv=None):
     ap.add_argument("--target", required=True, help="目标会话地址：会话名（推荐，一名一 live、"
                     "恒解析到最新 live 终端）或 t 号/machine/t7；缺失或已死时按会话名 get-or-create")
     ap.add_argument("--release-id", required=True, help="放行 id（唯一；一个放行只跑一轮）")
-    ap.add_argument("--prompt-file", required=True, help="已放行的提示词文件路径（原文照发）")
+    ap.add_argument("--prompt-file", help="已放行的提示词文件路径（原文照发）；与 --prompt-text 二选一")
+    ap.add_argument("--prompt-text", help="内联提示词原文（短命令用，如 \"确认\"、\"/wayfinder 151\"）；"
+                    "与 --prompt-file 二选一。逐字落盘到 $TMPDIR/loop/releases/<放行id>.txt，"
+                    "对落盘内容算 sha256，之后与文件入口走同一受理轨道")
     ap.add_argument("--prestep", action="append", default=[], metavar="COMMAND",
                     help="前置命令（ADR-0029 S3，可重复、按序逐条发、每条等落定再发下一条）："
                          "字面斜杠命令，如 --prestep \"/clear\"、--prestep \"/model <名字>\"。"
@@ -503,7 +507,11 @@ def parse_args(argv=None):
                     "kill 后同名新建；放行必贴「将 kill <名字>（占位者摘要）并重建」")
     ap.add_argument("--expect-proc", help="身份预检：前台进程应含此子串（认 argv[0]/status.app，如 grok/claude；"
                     "foreground.name 不可靠——claude 实测为版本号，不作判据）")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    # 两个提示词入口都不传：保持原缺参错误（argparse 原生 rc 2、stderr、无 JSON）。
+    if args.prompt_file is None and args.prompt_text is None:
+        ap.error("the following arguments are required: --prompt-file")
+    return args
 
 
 class Deps:
@@ -572,6 +580,7 @@ def request_from_args(args):
         target=args.target,
         release_id=args.release_id,
         prompt_file=args.prompt_file,
+        prompt_text=args.prompt_text,
         prestep=tuple(args.prestep),
         launch=args.launch,
         cwd=args.cwd,

@@ -151,12 +151,13 @@ class Request:
     """一轮的请求：11 个 flag 的类型化值（ADR-0020 决定 1，ADR-0029 S3）。
 
     `prestep` 是可重复前置命令的按序元组（取代旧 `reset`/`target_model`）；
-    时间与本地记录根不随请求传入。
+    `prompt_file`/`prompt_text` 是二选一的提示词入口；时间与本地记录根不随请求传入。
     """
 
     target: str
     release_id: str
-    prompt_file: str
+    prompt_file: str | None
+    prompt_text: str | None
     prestep: tuple[str, ...]
     launch: str | None
     cwd: str | None
@@ -1190,6 +1191,12 @@ def admit(state):
     """
     request = state.request
     deps = state.deps
+    # 提示词入口二选一（ADR-0029 S3）：同传报 bad_args；都不传在 argparse 层拒（原缺参错误）。
+    if request.prompt_file is not None and request.prompt_text is not None:
+        raise DispatchError(
+            "bad_args", "--prompt-file 与 --prompt-text 只能二选一",
+            ["保留其中一个入口后用同一放行 id 重试（零发送、id 不消耗）"],
+            returncode=2)
     # 前置命令三条机械校验（ADR-0029 S3）：空/纯空白、含换行、去空白后首字符非 /。
     for raw in request.prestep:
         if not raw.strip():
@@ -1232,7 +1239,14 @@ def admit(state):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", request.release_id):
         raise DispatchError("bad_release_id", "放行 id 只允许字母数字与 ._-，且不以符号开头", [])
     state.task_name = generate_short_task_name(request.release_id)
-    prompt_path = Path(request.prompt_file)
+    # 提示词入口（ADR-0029 S3）：内联原文逐字落盘到 releases/<放行id>.txt，
+    # 之后与 --prompt-file 走同一受理轨道（读取、sha256、非空、单行形态检查）。
+    if request.prompt_text is not None:
+        prompt_path = state.loop_dir / "releases" / f"{request.release_id}.txt"
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        prompt_path.write_text(request.prompt_text, encoding="utf-8", newline="")
+    else:
+        prompt_path = Path(request.prompt_file)
     try:
         raw = prompt_path.read_bytes()
     except OSError as e:
