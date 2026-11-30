@@ -4,17 +4,18 @@ status: superseded by ADR-0029
 
 # 目标模型切换＝字面 /model 前置步
 
-> 取代（ADR-0029）：`--target-model` 旗标与「独立前置步」形态退役，由可重复的
-> `--prestep` 取代（S3 实施；`--prestep "/model <名字>"` 等价原写法，`--prestep
-> "/new"` 等重置命令同列一条有序前置）。**退场**：决定 2 的「与 `--reset` 独立、
-> 可同传」旗标形态；决定 5 的台账 `target_model` 与
-> `model_sending`／`model_waiting`／`model_done` phase、以及「一轮至多发送成功三次」
-> （改为「每条前置与主任务各发送成功恰一次」）；决定 6 的 `--target-model` 旗标名。
-> **仍然有效并随 `--prestep` 承续**：决定 1 的字面透传、零映射（脚本不认识模型、
-> 不按 agent 变换命令、不校验名字）；决定 3 的「只等落定、不核实、不预读跳过」；
-> 决定 4 的 reset 纪律（`turn > 0` 且未重置仍拒发，现由前置首词判定，`turn == 0`
-> 豁免；切模型前置在豁免时照跑）；决定 6 的 agent 对照表（作为调用方纪律仍写入
-> SKILL.md）。终态 flag 表与举证判据见 ADR-0029。
+> **Superseded by [ADR-0029](0029-loop-slimming-evidence-and-final-flags.md)**：
+> `--target-model` 旗标与「独立前置步」形态退役，由可重复的 `--prestep` 取代（S3
+> 实施；`--prestep "/model <名字>"` 等价原写法，`--prestep "/new"` 等重置命令同列
+> 一条有序前置）。**退场**：决定 2 的「与 `--reset` 独立、可同传」旗标形态；决定 5
+> 的台账 `target_model` 与 `model_sending`／`model_waiting`／`model_done` phase、以及
+> 「一轮至多发送成功三次」（改为「每条前置与主任务各发送成功恰一次」）；决定 6 的
+> `--target-model` 旗标名。**仍然有效并随 `--prestep` 承续**：决定 1 的字面透传、零
+> 映射（脚本不认识模型、不按 agent 变换命令、不校验名字）；决定 3 的「只等落定、
+> 不核实、不预读跳过」；决定 4 的 reset 纪律（`turn > 0` 且未重置仍拒发，现由前置
+> 首词判定，`turn == 0` 豁免；切模型前置在豁免时照跑）；决定 6 的 agent 对照表（作为
+> 调用方纪律仍写入 SKILL.md）。以下原文保留作历史；其中仍有效的原则见 ADR-0029
+> 决定 7。
 
 ## 背景
 

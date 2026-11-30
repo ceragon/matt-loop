@@ -4,6 +4,11 @@ status: accepted
 
 # 显示名层：调用方传 --display-name＋tab.rename 落地
 
+> 注记（ADR-0029）：`--space` 收窄为名／id 两态随 S5 落地——决定 9 末句「建空间
+> name=目录名」所依赖的路径态一并退场（详见 ADR-0011 的 ADR-0029 注记）。显示名相关
+> 决定（分层、来源、式样、必传范围、覆盖语义、落地机制、失败策略、不双写 summary、
+> 参数纪律）不变。
+
 ## 背景
 
 用户要求：loop 创建会话时给 agent 命名，参考某工作台 space 里三个 claude
