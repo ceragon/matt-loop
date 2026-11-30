@@ -31,7 +31,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import SCREEN
+from helpers import SCREEN, tmp_env
 from helpers import ANCHOR as ANCHOR_SRC
 
 
@@ -54,9 +54,7 @@ def run_case(prompt, td, w, rid, reset=None, launch=None, cwd=None,
     pf = Path(td) / "prompt.md"
     pf.write_text(prompt, encoding="utf-8")
     argv = ["--target", target, "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-            "--space", "main", "--wall-clock", "5", "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2"]
+            "--prompt-file", str(pf), "--space", "main"]
     if reset is not None:
         argv += ["--reset", reset]
     if launch is not None:
@@ -65,7 +63,7 @@ def run_case(prompt, td, w, rid, reset=None, launch=None, cwd=None,
         argv += ["--cwd", cwd]
     if display_name is not None:
         argv += ["--display-name", display_name]
-    r = harness.run(argv, world=w)
+    r = harness.run(argv, world=w, env=tmp_env(td))
     if r.result_path.exists():
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"

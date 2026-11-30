@@ -31,5 +31,8 @@ python3 test_snapshot_contracts.py
 - **#113 串行链的唯一例外是 ④journal 片**：约 5 处延后落盘改为立即落盘只改中间态、
   不改终态与 phase 次序；该 commit 的 PR 段落须列出快照 diff 并写明「有意的契约
   变化」（ADR-0022 决定 5）。
+- **ADR-0029 瘦身批（S1 起）按片在票面声明的快照 diff 属有意的契约变化**：如 S1
+  整段删台账 `params` 段、仅此一类 diff；该片的 PR 须逐文件列出快照 diff，其余仍按
+  原规则处理。
 - 新增功能需要新场景时，用 `python3 <测试文件> --update` 生成；`--update` 不会在
   普通运行（含 CI）里发生。

@@ -91,7 +91,7 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
   - 工具定位：hc 必需，先 shutil.which，PATH 找不到时自动探常见目录（~/.local/bin、
     homebrew、nvm node bin），后台 job 缺 PATH 也能起。uv 不每轮要求，只在解释器
     <3.10 的自举路径里探（探不到报 python_too_old；#129/#130）。
-  - 本地记录归置：--loop-dir 默认 $TMPDIR/loop（tempfile.gettempdir()/loop），runs/ 放
+  - 本地记录归置：$TMPDIR/loop（TMPDIR 缺省回落 tempfile.gettempdir()/loop），runs/ 放
     记录、releases/ 放放行提示词；随 OS 临时清理、不留持久审计，台账拒重发保护止于
     重启（放行 id 每次唯一）。PATH 由 find_tool 兜底，不需手写包装脚本。
 
@@ -126,8 +126,8 @@ str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、�
 （DS Bot 用 job 完成通知、Grok Bot 用 webhook，见 SKILL.md 交付清单），
 不要用 hc exec 或短超时包装器同步等。
 
-已裁定默认值（issue #16，2026-11-19）：墙钟 3600s（发送成功起计、不重置）、
-check-in 180s、落定静置 10s × 2 次、hc read --lines 1000（ADR-0013）。
+固定等待参数（ADR-0029 决定 5，固定常量、不可覆盖）：墙钟 3600s（发送成功起计、
+不重置）、check-in 180s、落定静置 10s × 2 次、hc read --lines 1000（ADR-0013）。
 """
 
 import argparse
@@ -139,7 +139,6 @@ import socket
 import ssl
 import subprocess
 import sys
-import tempfile
 import time
 import types
 import urllib.error
@@ -211,7 +210,7 @@ import pipeline  # noqa: E402
 from errors import DispatchError  # noqa: E402,F401
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402,F401  （供测试重导出）
 from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零改动，同 turn 先例）
-    ADOPT_POLL_S, ADOPT_TIMEOUT_S, Prestep, PrestepPlan, Route, SpacePlan,
+    Prestep, PrestepPlan, Route, SpacePlan,
     check_identity, classify, gate_route, has_internal_newline, identity_ok,
     parse_space, plan_space, prestep_specs,
     RESERVED_ID_RE, SESSION_NAME_RE,
@@ -606,20 +605,6 @@ def emit_result(deps, obj, result_path, notify_path):
     print(line)
 
 
-def positive_float(s):
-    v = float(s)
-    if v <= 0:
-        raise argparse.ArgumentTypeError("须为正数")
-    return v
-
-
-def positive_int(s):
-    v = int(s)
-    if v <= 0:
-        raise argparse.ArgumentTypeError("须为正整数")
-    return v
-
-
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         description="loop 分发脚本：发送已放行提示词、等待落定、回读断轮、剥回声投递。",
@@ -662,21 +647,6 @@ def parse_args(argv=None):
                     "kill 后同名新建；放行必贴「将 kill <名字>（占位者摘要）并重建」")
     ap.add_argument("--expect-proc", help="身份预检：前台进程应含此子串（认 argv[0]/status.app，如 grok/claude；"
                     "foreground.name 不可靠——claude 实测为版本号，不作判据）")
-    ap.add_argument("--loop-dir", default=str(Path(tempfile.gettempdir()) / "loop"),
-                    help="本地记录根目录（默认 $TMPDIR/loop，随 OS 临时清理）")
-    # ---- 已裁定默认值（issue #16，2026-11-19），可覆盖 ----
-    ap.add_argument("--wall-clock", type=positive_float, default=3600.0,
-                    help="墙钟上限秒数，从发送成功起计，不重置（默认 3600）")
-    ap.add_argument("--check-in", type=positive_float, default=180.0,
-                    help="hc wait 每次 check-in 秒数（默认 180）")
-    ap.add_argument("--settle-seconds", type=positive_float, default=10.0,
-                    help="落定复核每次静置秒数（默认 10）")
-    ap.add_argument("--settle-checks", type=positive_int, default=2,
-                    help="落定复核次数（默认 2）")
-    ap.add_argument("--adopt-timeout", type=positive_float, default=ADOPT_TIMEOUT_S,
-                    help="领养复核轮询窗口秒数（#40，keep 后等 pane 落地，默认 30）")
-    ap.add_argument("--adopt-poll", type=positive_float, default=ADOPT_POLL_S,
-                    help="领养复核轮询间隔秒数（默认 2）")
     return ap.parse_args(argv)
 
 
@@ -754,15 +724,6 @@ def request_from_args(args):
         space=args.space,
         rebuild=args.rebuild,
         expect_proc=args.expect_proc,
-        loop_dir=args.loop_dir,
-        timing=pipeline.Timing(
-            wall_clock=args.wall_clock,
-            check_in=args.check_in,
-            settle_seconds=args.settle_seconds,
-            settle_checks=args.settle_checks,
-            adopt_timeout=args.adopt_timeout,
-            adopt_poll=args.adopt_poll,
-        ),
     )
 
 

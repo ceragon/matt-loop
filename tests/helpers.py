@@ -26,6 +26,7 @@ AST 核对备注（实施时实测）：
 """
 from pathlib import Path
 
+import harness
 from fake_herdr import FakeHerdr
 
 PROMPT = "请实现某个功能\n第二行说明"
@@ -47,14 +48,34 @@ def world(screen=SCREEN):
     return w
 
 
+def timeout_clock():
+    """墙钟超时场景专用虚拟时钟：每次 monotonic 读推进 2500 秒（仍不真睡）。
+
+    2500 的理由：小于单轮墙钟上限 3600，截止点后的第一次轮询仍能走一步；
+    第二次读累计越过 3600，超时在 1–2 次轮询内触发，不刷爆快照命令流。
+    """
+    return harness.VirtualClock(read_step=2500.0)
+
+
 def argv(td, rid, extra=()):
-    """写提示词文件并装配基础 argv（t99/main 空间、虚拟墙钟 5、快速落定）。"""
+    """写提示词文件并装配基础 argv（t99/main 空间）。记录根不随 argv 传：
+    测试经 tmp_env(td) 注入 TMPDIR，生产推导得 td/loop。"""
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     return ["--target", "t99", "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-            "--space", "main", "--wall-clock", "5", "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2", *extra]
+            "--prompt-file", str(pf), "--space", "main", *extra]
+
+
+def tmp_env(td, **extra):
+    """本机记录根隔离：TMPDIR 指向测试临时目录；生产推导再拼 /loop。"""
+    env = {"TMPDIR": str(td)}
+    env.update(extra)
+    return env
+
+
+def loop_root(td):
+    """生产推导下的本地记录根：TMPDIR/loop。"""
+    return Path(td) / "loop"
 
 
 # error 通知里 error 子对象的键（ADR-0027 决定 4）：测试侧字面重述、不 import

@@ -29,7 +29,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import SCREEN
+from helpers import SCREEN, tmp_env
 from helpers import ANCHOR as ANCHOR_SRC
 
 # 期望值独立声明（#133 R4）：生产侧只有 SESSION_START_RE 正则，本清单是测试的
@@ -57,12 +57,10 @@ def run_case(prompt, reset_arg, rid, td, w):
     pf = Path(td) / "prompt.md"
     pf.write_text(prompt, encoding="utf-8")
     argv = ["--target", "t99", "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-            "--space", "main", "--wall-clock", "5", "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2"]
+            "--prompt-file", str(pf), "--space", "main"]
     if reset_arg is not None:
         argv += ["--reset", reset_arg]
-    r = harness.run(argv, world=w)
+    r = harness.run(argv, world=w, env=tmp_env(td))
     if r.result_path.exists():
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"

@@ -19,7 +19,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN
+from helpers import PROMPT, SCREEN, tmp_env, loop_root
 
 
 def world_with_terminal():
@@ -35,10 +35,7 @@ def base_argv(td, rid, extra=()):
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     return ["--target", "t99", "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-            "--space", "main",
-            "--wall-clock", "5", "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2", *extra]
+            "--prompt-file", str(pf), "--space", "main", *extra]
 
 
 class FakeResp:
@@ -66,7 +63,7 @@ def main():
     # 1 跑一轮：返回码与产物（stdout JSON、台账、result 文件）整理齐全
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-1"), world=w)
+        r = harness.run(base_argv(td, "harness-1"), world=w, env=tmp_env(td))
         assert r.rc == 0, r.result          # 装配正确：一轮跑通（不断言业务分支）
         assert json.loads(r.stdout.strip()) == r.result
         assert isinstance(r.ledger, dict)   # 台账产物被整理出来
@@ -81,7 +78,7 @@ def main():
              dispatch.webhook_proxy_resolution)
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        harness.run(base_argv(td, "harness-2"), world=w)
+        harness.run(base_argv(td, "harness-2"), world=w, env=tmp_env(td))
     assert (dispatch.hc_json, dispatch.app_json, dispatch.find_tool,
             dispatch.webhook_open, dispatch.run_cmd,
             dispatch.webhook_proxy_resolution) == saved
@@ -92,13 +89,12 @@ def main():
     w = world_with_terminal()
     clock = harness.VirtualClock()
     with tempfile.TemporaryDirectory() as td:
-        argv = base_argv(td, "harness-3",
-                         extra=["--settle-seconds", "5"])
+        argv = base_argv(td, "harness-3")
         t0 = time.monotonic()
-        r = harness.run(argv, world=w, clock=clock)
+        r = harness.run(argv, world=w, env=tmp_env(td), clock=clock)
         elapsed = time.monotonic() - t0
         assert r.rc == 0, r.result
-        assert clock.t >= 10, clock.t     # 2 次静置 × 5 秒全记在虚拟时钟上
+        assert clock.t >= 20, clock.t     # 2 次静置 × 10 秒全记在虚拟时钟上
         assert elapsed < 2, elapsed       # 真实时间没睡
     print("3 virtual clock advances without real sleeping")
 
@@ -106,7 +102,7 @@ def main():
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(base_argv(td, "harness-4", extra=["--reset", "clear"]),
-                        world=w)
+                        world=w, env=tmp_env(td))
         assert r.rc == 0, r.result
     print("4 reset prestep runs entirely through Deps injection")
 
@@ -118,8 +114,8 @@ def main():
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(base_argv(td, "harness-5"), world=w,
-                        env={"LOOP_WEBHOOK_URL": "https://example.invalid/hook",
-                             "LOOP_WEBHOOK_SECRET": "s3cret"},
+                        env=tmp_env(td, LOOP_WEBHOOK_URL="https://example.invalid/hook",
+                                    LOOP_WEBHOOK_SECRET="s3cret"),
                         http_open=marker_open,
                         proxy_resolution=lambda url: ({}, "none"))
         assert r.rc == 0 and r.result["webhook"] == "sent", r.result
@@ -160,7 +156,8 @@ def main():
                  dispatch.webhook_proxy_resolution)
     with tempfile.TemporaryDirectory() as td:
         try:
-            harness.run(base_argv(td, "harness-9c"), world=BoomWorld())
+            harness.run(base_argv(td, "harness-9c"), world=BoomWorld(),
+                        env=tmp_env(td))
             raise AssertionError("异常须原样外抛")
         except RuntimeError as e:
             assert str(e) == "probe boom", e

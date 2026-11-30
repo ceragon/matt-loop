@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""test_dispatch_removed_flags.py — S1 删掉的 7 个 flag 硬切验收（ADR-0029 决定 6）。
+
+旧 flag 传给新版：argparse 原生 rc 2、stderr 报 unrecognized argument、零发送、
+不开台账、不消耗放行 id；不包装成 loop 的 JSON error（stdout 为空）。
+"""
+import contextlib
+import io
+import tempfile
+from pathlib import Path
+
+import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+from harness import dispatch
+from helpers import argv, world
+
+# 逐个删掉的 flag 及其示例值（值形态只用于让 argparse 走到「未知参数」）。
+REMOVED = (
+    ("--wall-clock", "5"),
+    ("--check-in", "1"),
+    ("--settle-seconds", "0.01"),
+    ("--settle-checks", "2"),
+    ("--adopt-timeout", "0.05"),
+    ("--adopt-poll", "0.001"),
+    ("--loop-dir", "example-loop"),
+)
+
+
+def main():
+    for flag, value in REMOVED:
+        w = world()
+        with tempfile.TemporaryDirectory() as td:
+            a = argv(td, "removed-" + flag.lstrip("-"), extra=[flag, value])
+            # 即使 argparse 误收，也只在假世界里跑，绝不碰真实 hc/herdr。
+            deps = dispatch.Deps(
+                hc_json=w.hc_json, app_json=w.app_json,
+                monotonic=lambda: 0.0, sleep=lambda s: None,
+                env={"TMPDIR": str(td)},
+                locate=lambda name, probe_dirs=None: "/fake/" + name,
+                proxy_resolution=lambda url: ({}, "none"))
+            out, err = io.StringIO(), io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    dispatch.main(a, deps=deps)
+                raise AssertionError("旧 flag 须由 argparse 拒绝：%s" % flag)
+            except SystemExit as e:
+                assert e.code == 2, (flag, e.code)
+            # 不包装：stdout 零字节，错误只在 stderr（argparse 原生文本）。
+            assert out.getvalue() == "", (flag, out.getvalue())
+            assert "unrecognized arguments" in err.getvalue(), (flag, err.getvalue())
+            # 零副作用：没有任何 hc/app 调用，台账未开（放行 id 不消耗）。
+            assert w.sends == [] and w.hc_calls == [] and w.app_calls == [], flag
+            assert not (Path(td) / "loop" / "runs").exists(), flag
+        print("removed %s -> argparse rc 2, zero send/ledger OK" % flag)
+
+    print("all removed-flag tests passed")
+
+
+if __name__ == "__main__":
+    main()

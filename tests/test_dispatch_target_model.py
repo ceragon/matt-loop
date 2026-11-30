@@ -22,7 +22,7 @@ from pathlib import Path
 
 import harness
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN
+from helpers import PROMPT, SCREEN, tmp_env, loop_root
 
 
 def _world(turn=5, refuse_nth=None):
@@ -40,14 +40,12 @@ def _world(turn=5, refuse_nth=None):
 def _argv(td, rid, reset=None, model=None, prompt=PROMPT, pre_ledger=False):
     pf = Path(td) / "prompt.md"
     pf.write_text(prompt, encoding="utf-8")
-    ld = Path(td) / ".loop"
+    ld = loop_root(td)
     if pre_ledger:
         (ld / "runs").mkdir(parents=True)
         (ld / "runs" / (rid + ".json")).write_text("{}", encoding="utf-8")
     a = ["--target", "t99", "--release-id", rid,
-         "--prompt-file", str(pf), "--loop-dir", str(ld),
-         "--space", "main", "--wall-clock", "5", "--check-in", "1",
-         "--settle-seconds", "0.01", "--settle-checks", "2"]
+         "--prompt-file", str(pf), "--space", "main"]
     if reset is not None:
         a += ["--reset", reset]
     if model is not None:
@@ -59,7 +57,7 @@ def run_case(reset_arg, model_arg, w, rid, prompt=PROMPT, pre_ledger=False):
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(_argv(td, rid, reset=reset_arg, model=model_arg,
                               prompt=prompt, pre_ledger=pre_ledger),
-                        world=w)
+                        world=w, env=tmp_env(td))
         return r.rc, r.result, r.ledger
 
 
