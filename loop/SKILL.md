@@ -14,7 +14,7 @@ dispatch 只做机械活：**发送 → 等落定 → 回读 → 断轮 → 剥�
 1. **讨论定稿**：和用户定出要回复执行者的全文。`--target` 推荐传**会话名**（一名一 live，名字恒解析到最新 live 终端，不必追踪 t 号漂移；**照抄自己恒加载配置里的成品字面量，禁现场拼装**，ADR-0025）；目标可能不存在/已死/空闲 shell（首轮、agent 退出后）就备好 `--launch`（shell 启动命令）＋`--cwd`，**讨放行时把创建参数（会话名、启动命令、cwd）、显示名（每轮贴出：同任务各轮同名、新任务换名）与目标空间（`--space`，每轮必传）随全文一并贴出**，一声「发」授权创建＋主任务，绝无静默创建；新任务首轮两件套（ADR-0015，预测退役后由三件套收成两件）：换显示名＋推荐 `--reset`（不限会话起始 skill，建议不是闸）；需强制重建时贴「将 kill <名字>（占位者摘要）并重建」，用户显式授权后才传 `--rebuild`。若准备调用会话起始 skill，**命令行必须单独单行一轮**（只带短参数，长正文下一轮，ADR-0017；超体积或多行会被 `split_required` 静态拒发，别先撞了再回来二轮请示），先 `hc get` 看一眼目标 `turn`：`turn == 0`（全新空会话）或本轮将创建/复活（新鲜会话视同 turn 0）不用带 `--reset`；`turn > 0`（复用旧会话）就在这一步向用户讨放行时**一并给出推荐的 `--reset` 方式**，一次放行授权完，首调直带 `--reset`，别先拿 `none` 去撞 `reset_required` 再回来二轮请示。本轮若要切目标模型，也在这一步一并确认 `--target-model` 与模型名（见「调用」）。完成判据：用户对全文（及需要时的创建参数、重置方式、模型名）说「发」，拿到唯一放行 id（对内容方向说「行」不算放行）。
 2. **写放行文件**：全文写成 UTF-8 文件，放 `$TMPDIR/loop/releases/<放行id>.txt`（目录不存在就建），放行后一字未改。完成判据：文件就绪（dispatch 核对 sha256，改动即拒发）。
 3. **走管道推回**：调 dispatch 发送＋取回（见「调用」「交付」）。完成判据：dispatch 返回、`.result.json` 生成。用 `--reset`/`--target-model` 时该放行一并授权全部前置＋主任务（重置是枚举里可预知的固定命令，切模型是字面 `/model <名字>`）。
-4. **判读结果**：先读 `.notify.json`（通知投影）：成功恒带只 `ok`＋`reply` 两键；仅异常条件另带 `complete:false`＋`complete_reason`（缺席＝完整且干净）；error 只 `ok:false`＋`error{kind,message,hints}`。需要交付诊断再读 `.result.json`、需要过程审计/回看读台账（`.json`/`.turn.md`/`.raw.md`，路径由放行 id 推导；统一读取契约，ADR-0014/0027）。`reply` 是回复全文，你自行识别要不要拍板、结论为何，再走选项卡／一句话交回；`complete_reason` 三值判读见「返回契约」。完成判据：用户看到结果、给出下一轮方向。
+4. **判读结果**：读 `.result.json`（交付事实源）：成功恒带 `ok`＋`reply`（＋`release_id`），仅异常条件另带 `complete:false`＋`complete_reason`（缺席＝完整且干净）；error 只 `ok:false`＋`release_id`＋`error{kind,message,hints}`。需要过程审计/回看读台账（`.json`/`.turn.md`/`.raw.md`，路径由放行 id 推导；读取契约收成 result.json 单文件，ADR-0027/0029）。`reply` 是回复全文，你自行识别要不要拍板、结论为何，再走选项卡／一句话交回；`complete_reason` 三值判读见「返回契约」。完成判据：用户看到结果、给出下一轮方向。
 5. 回到 1，下一轮回复仍走管道。
 
 ## 调用前
@@ -85,20 +85,20 @@ loop 只有传话三职责：交回结果、呈报拍板、回传原话。识别
 
 ## 交付：后台跑＋完成通知
 
-一轮最长约 3600 秒，脚本本身不调模型。用调用方自己的后台任务跑 dispatch、靠完成通知收结果。**双产物（ADR-0014，#52 阶段一）**：dispatch 同时写 `$TMPDIR/loop/runs/<放行id>.notify.json`（通知投影＋通知记录）与 `<放行id>.result.json`（封闭白名单结果＋发送诊断）。**统一读取契约**：所有调用方都**先读 `notify.json`**（成功只 ok＋reply 两键，仅异常条件带 complete:false＋complete_reason；error 只 ok:false＋error{kind,message,hints}），需要交付诊断再读 `result.json`、需要过程审计/回看读台账：
+一轮最长约 3600 秒，脚本本身不调模型。用调用方自己的后台任务跑 dispatch、靠完成通知收结果。**单产物（ADR-0029 S2）**：dispatch 只写 `$TMPDIR/loop/runs/<放行id>.result.json`（封闭白名单结果＋发送诊断），不再生成 `.notify.json`。**读取契约收成单文件**：所有调用方都读 `result.json`（成功只 ok＋reply＋release_id，仅异常条件带 complete:false＋complete_reason；error 只 ok:false＋release_id＋error{kind,message,hints}），需要过程审计/回看读台账：
 
 - **DS Bot（默认）**：`run_in_background` 跑 dispatch → job 完成通知唤醒 → 先读通知投影、需要细节再读 result/台账。
-- **Grok Bot**：配 `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（示例见 `webhook.env.example`），dispatch 完成时 POST **通知投影字节**（与 `notify.json` 完全相同）唤醒它 → 先读通知投影、需要细节再读 result/台账。云端传话助手实际只取得 webhook 正文；`notify.json` 是发送端通知记录，不是云端可读本机文件。通知不再带 `target`：回传腿用你自己恒加载配置里写死的会话名字面量（ADR-0025）。
+- **Grok Bot**：配 `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（示例见 `webhook.env.example`），dispatch 完成时 POST **通知投影字节**（由 result 派生，去掉 `release_id` 与发送诊断）唤醒它 → 云端传话助手实际只取得 webhook 正文，需要过程审计/回看读台账。通知不再带 `target`：回传腿用你自己恒加载配置里写死的会话名字面量（ADR-0025）。
 - **其他调用方**：仿 DS Bot（后台任务＋完成通知，同一读取契约）。
 
-结果文件永远是交付事实源（过程事实源是台账）；webhook 只是通知，发失败不连累整轮（result 记 `webhook: off/sent/failed`，失败另记 `webhook_error`：HTTP 状态码或异常类名，以及 `webhook_error_detail` 脱敏诊断；都不含 URL/密钥）。这些发送诊断**只归 result**，不进通知投影。stderr 打印同一份诊断。通知投影只序列化一次，通知记录在首次 POST 前落盘、字节与请求体完全相同（不追加换行），所有重试与直连兜底复用同一组字节；无论 webhook 是否启用都生成通知记录。通知记录写失败仍尝试唤醒，result 记 `notify_record_error`（异常类名）＋stderr 诊断，不改退出码/`ok`、不递归第二条 error 通知。早期 error（非法放行 id 等未建立安全运行路径）不构造通知记录，但 POST 正文仍是 error 三键投影。webhook POST 默认跟随本机系统代理：标准 `http_proxy`/`https_proxy` 显式配置时优先，否则读系统代理；系统例外表或 `no_proxy` 命中则直连（内网、localhost 不受影响）。选定出口对传输异常与 `HTTP 5xx` 最多试 3 次（退避 0.5s、1s），若走了代理且 3 次全败再强制 `ProxyHandler({})` 真直连兜底 1 次（`4xx` 立刻失败不重不退）。拿到 `failed` 时先看 `webhook_error_detail` 再判断，别把 DNS、TLS、代理、连接任一直接当已证实根因。短超时包装器（`hc exec` 默认 60 秒/上限 600 秒、超时不够的 bash）会到点把 dispatch 连同子进程杀掉、留下 `phase=waiting` 台账——给不了足够超时就用上面的后台路径。
+结果文件永远是交付事实源（过程事实源是台账）；webhook 只是通知，发失败不连累整轮：result 成功/关闭不记任何 webhook 键，只在失败时加 `webhook_error` 单字符串（HTTP 状态码如 `"HTTP 401"`，或 `"URLError:SSLEOFError"`；不含 URL/密钥），stderr 只打这个标签。发送诊断**只归 result**，不进 POST 正文。POST 正文只序列化一次，所有重试复用同一组字节。早期 error（非法放行 id 等未建立安全运行路径）不写结果文件，但 POST 正文仍是 error 三键投影。webhook POST 默认跟随本机系统代理：标准 `http_proxy`/`https_proxy` 显式配置时优先，否则读系统代理；系统例外表或 `no_proxy` 命中则直连（内网、localhost 不受影响）。选定出口对传输异常与 `HTTP 5xx` 最多试 3 次（退避 0.5s、1s），`4xx` 立刻失败不重不退，没有直连兜底。短超时包装器（`hc exec` 默认 60 秒/上限 600 秒、超时不够的 bash）会到点把 dispatch 连同子进程杀掉、留下 `phase=waiting` 台账——给不了足够超时就用上面的后台路径。
 
 ## 返回契约（每轮判读）
 
-stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.result.json`（成功与 error 都写，逐字一致，是**最终交付**）；另写 `<放行id>.notify.json`（通知投影＋通知记录，ADR-0014）。**通知投影**（ADR-0027 决定 4）：成功恒带只 `ok`＋`reply` 两键；仅异常条件（`complete:false`）另带 `complete_reason`（列表、可多值并存，缺席＝完整且干净）；error 只 `ok:false`＋`error{kind,message,hints}`。`target`/`release_id`/`elapsed_s` 与全部抽取/学习字段不再随通知交付。`webhook`/`webhook_error`/`webhook_error_detail` 等发送诊断只在 result。调用方先读通知投影、需要细节再读 result。**result 封闭白名单**（ADR-0027 决定 5）：成功只 `ok`/`reply`/`release_id`，仅异常条件加 `complete:false`＋`complete_reason`；过程细节（phase、轮次标量、facts 部分状态、记录路径、前置部分状态）只进台账，路径由放行 id 推导。成功（退出码 0）的 result：
+stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.result.json`（成功与 error 都写，逐字一致，是**最终交付**）；不再生成 `.notify.json`（ADR-0029 S2）。**通知投影**（ADR-0027 决定 4）是由 result 派生、作为 webhook POST 正文的唤醒载荷：成功恒带只 `ok`＋`reply` 两键；仅异常条件（`complete:false`）另带 `complete_reason`（列表、可多值并存，缺席＝完整且干净）；error 只 `ok:false`＋`error{kind,message,hints}`。`target`/`release_id`/`elapsed_s` 与全部抽取/学习字段不再随通知交付。`webhook_error` 发送诊断只在 result、不进 POST 正文。**result 封闭白名单**（ADR-0027 决定 5）：成功只 `ok`/`reply`/`release_id`，仅异常条件加 `complete:false`＋`complete_reason`；过程细节（phase、轮次标量、facts 部分状态、记录路径、前置部分状态）只进台账，路径由放行 id 推导。成功（退出码 0）的 result：
 
 ```json
-{"ok": true, "reply": "<回复全文>", "release_id": "<放行id>", "webhook": "off"}
+{"ok": true, "reply": "<回复全文>", "release_id": "<放行id>"}
 ```
 
 异常条件（回声异常/截断）另加 `"complete": false`＋`"complete_reason": [...]`；干净成功这两键缺席。
@@ -106,8 +106,7 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 - `reply`：**回复全文**（ADR-0027）——剥掉回声后、从本轮提示词之后到断轮段末尾的逐字原文；TUI 状态行等杂物原样保留，脚本不过滤、不改写；不设上限、不截断。识别责任在你：自行判断要不要用户拍板、结论为何。
 - `complete`/`complete_reason`：完整性标记，**仅异常条件出现**（缺席＝完整且干净）。`complete:false` 时 `complete_reason` 是列表、可多值并存，三个值：`echo_degraded`（回声剥离发散，reply 退回含回声行的段全文）、`whole_segment`（回声完全没命中，reply 退回整段回读、可能混旧轮）、`truncated`（回读触及 1000 行上限，开头可能已滚出范围——保守标记）。`complete:false` 不阻断投递、不新增 error，复核责任在调用方。折叠判据（ADR-0019）命中不再进值域，只写台账 `turn_fold_hits`（#149）。
 - **过程细节只进台账**（`runs/<放行id>.json`，路径由放行 id 推导，ADR-0027 决定 5）：`phase`/`task_name`/`target`/`target_address`/`reset`/`target_model`/`turn`/`status`/`chars`/`elapsed_s`/`prompt_sha256`/`anchor`，回读与断轮的 `echo_found`/`anchor_found`/`turn_cut_line`（1 起切点行号）/`turn_chars`/`turn_cut_layer`（断轮走的层：`aligned`／`anchor_fallback`／`whole`）/`turn_cut_skipped`（原文对齐实际跳过的行首装饰原文，按消耗次序）/`turn_fold_hits`（折叠判据命中行原文列表，未命中为空列表，#149）/`run_record`/`raw_record`/`turn_record`，以及全部 facts 部分状态（`launched`/`launch_sent`/`rebuilt`/`rebuilt_old_target`/`workspace`/`adopt_reason`/`space_created`/`pane_adopted`/`gift_cleanup_warning`/`reset_skipped`/`display_name`/`display_name_warning`/`space`/`space_selected`/`space_landed`/`space_target_warning`/`space_restore`/`space_restore_warning`）。这些不再随 result 交付，审计/回看读台账；部分状态（终端已建/启动已发/旧会话已死/空间已建/选中已还原）如实记。`turn` 是**终端级累计计数**（复活会话 turn>0 但会话空，ADR-0009）；`target` 恒为传入地址、`target_address` 为解析 t 号。记录文件：`runs/<放行id>.raw.md`（回读全文，最近 1000 行历史＋当前屏，含旧轮）、`runs/<放行id>.turn.md`（本轮原料，reply 的剥离输入；台账 `run_record`/`turn_record` 指它、`raw_record` 指 `.raw.md`）；`<id>.md` 不再写。前置部分状态（重置/切模型是否已发）看台账 phase 与 `reset_send`/`model_send` 收据。
-- `webhook`：完成通知状态（鉴权走 `Authorization: Bearer`）；`webhook_error`：仅失败时出现，HTTP 状态码（如 `"HTTP 401"`）或异常类名（如 `"URLError"`）。这些发送诊断由交付层追加进 result（封闭投影之外）。
-- `webhook_error_detail`：仅失败时出现，与 stderr 同一份脱敏诊断。字段：`type`（外层异常类名）、`reason_type`（`URLError.reason` 是异常时的类名）、`errno`/`errno_name`（可用时，如 `61`/`ECONNREFUSED`；DNS 给 `EAI_*`）、`is_timeout`（布尔）、`ssl_verify_code`（`SSLCertVerificationError.verify_code`，可用时）、`http_status`（仅 HTTPError）、`proxy`（`{"configured": "yes|no|unknown", "matches": "yes|no|unknown", "source": "env|system|bypass|none|unknown"}`：是否配置代理、本请求是否命中、代理来自环境变量还是系统配置）、`attempts`（总尝试次数），走过代理全败直连兜底仍失败时另带 `fallback_direct: true` 与 `fallback_error`（直连尝试的类名或 `"HTTP <码>"`；`webhook_error` 与主体字段保留主路由最后一次错误以对齐 `proxy`）。不含 URL、密钥、主机名、请求头或字符串形式的 reason；判断不了就标 `unknown`。
+- `webhook_error`：仅 webhook 发送失败时出现（缺席＝正常或关闭），单字符串：HTTP 状态码（如 `"HTTP 401"`）或 `"URLError:SSLEOFError"`。由交付层追加进 result（封闭投影之外）；stderr 只打这个标签。
 
 拿到结果整理成**选项卡**交给用户，原文不直接转给用户。失败（退出码 1；参数错误 2）的 result 返回 `{"ok": false, "release_id": "<放行id>", "error": {"kind", "message", "hints"}}`（已知完整性标记时另带 `complete`/`complete_reason`；过程细节看台账）；发 webhook 时只 POST `{"ok": false, "error": {"kind", "message", "hints"}}` 三键投影。kind 含义与调用方动作见 `REFERENCE.md`。监听只读随时可；仅报错时可直推（仍须放行）。
 
@@ -117,8 +116,7 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 - `runs/<放行id>.raw.md`：回读全文（审计，含被断轮切掉的旧轮）。
 - `runs/<放行id>.turn.md`：本轮原料（断轮段，剥回声的输入；台账 `turn_record` 与 `run_record` 都指它）。
 - `runs/<放行id>.json`：台账，先记账后发送；一个放行只跑一轮，至多发送成功三次（重置或启动前置＋切模型前置＋主任务各一次，新鲜会话跳过重置），台账存在即拒同 id 重发。台账记创建/复活/领养/重建各 phase，失败带部分状态。
-- `runs/<放行id>.notify.json`：通知投影＋通知记录（ADR-0014/0027），逐字记录实际 POST 正文（成功两键／异常条件加 complete:false＋complete_reason／error 三键），调用方先读它；字节与请求体相同、不追加换行。
-- `runs/<放行id>.result.json`：封闭白名单结果（最终交付）＋发送诊断，需要交付诊断时读它；过程审计/回看读台账；重发拒绝仍以台账为准。
+- `runs/<放行id>.result.json`：封闭白名单结果（最终交付）＋发送诊断（仅失败时 `webhook_error`）；过程审计/回看读台账；重发拒绝仍以台账为准。
 
 记录与台账都随 OS 临时清理、不持久：事后审计与拒重发保护止于重启（放行 id 每次唯一，跨重启复用风险低）。要长期留存某轮，自行另存。
 

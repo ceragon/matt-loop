@@ -9,8 +9,8 @@
 > `ok:false`＋`error{kind,message,hints}`；`target` 不再随通知交付，回传腿用调用方
 > 恒加载配置里写死的会话名字面量（ADR-0025）。识别回复内容的责任回到传话助手。
 
-词汇见根目录 `GLOSSARY.md`（传话助手、通知投影、通知记录、回复全文、调用方、单次唤醒成本）；
-通知形状与读取契约见 `loop/SKILL.md`「交付」、`loop/REFERENCE.md` 与 ADR-0014/0027。
+词汇见根目录 `GLOSSARY.md`（传话助手、通知投影、回复全文、调用方、单次唤醒成本）；
+通知形状与读取契约见 `loop/SKILL.md`「交付」、`loop/REFERENCE.md` 与 ADR-0027/0029。
 
 ## 定稿文本（逐字，不再改写或压缩）
 

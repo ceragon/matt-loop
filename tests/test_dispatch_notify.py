@@ -34,7 +34,7 @@ from unittest import mock
 
 import harness
 from fake_herdr import FakeHerdr
-from helpers import (ERROR_FIELDS, PROMPT, SCREEN, notify_fields, result_fields,
+from helpers import (ERROR_FIELDS, PROMPT, SCREEN, result_fields,
                      RESULT_DELIVERY_FIELDS, tmp_env, loop_root)
 
 # 成功恒带两键（ADR-0027 决定 4）；异常条件另加 complete:false＋complete_reason。

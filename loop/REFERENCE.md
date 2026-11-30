@@ -6,7 +6,7 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 ## error 返回契约
 
-失败退出码 1；参数/配置类错误退出码 2（argparse 报错无 JSON；`reset_required`、`split_required`、`launch_required`、`display_name_required`、`bad_args` 是预检拒发，退出码 2、有 JSON）。stdout 一行结果，同一字符串写 `.result.json`；已建立安全运行路径的 error 另写 `.notify.json`，其内容是 **error 通知三键投影**（ADR-0027 决定 4）：
+失败退出码 1；参数/配置类错误退出码 2（argparse 报错无 JSON；`reset_required`、`split_required`、`launch_required`、`display_name_required`、`bad_args` 是预检拒发，退出码 2、有 JSON）。stdout 一行结果，同一字符串写 `.result.json`；配置了 webhook 时另 POST 同一结果的 **error 通知三键投影**（ADR-0027 决定 4）：
 
 ```json
 {"ok": false, "error": {"kind": "…", "message": "…", "hints": ["…"]}}
@@ -18,9 +18,9 @@ result（stdout/`.result.json`）是封闭白名单（ADR-0027 决定 5）：
 {"ok": false, "release_id": "…", "error": {"kind": "…", "message": "…", "hints": ["…"]}}
 ```
 
-`release_id` 必带；已知完整性标记时（台账有 `complete` 键）另带 `complete`/`complete_reason`（回读后发生的错误不丢已判定的回读标记，只涉 `echo_degraded`／`whole_segment`／`truncated`；折叠命中已退出值域、只进台账 `turn_fold_hits`，#149）。其余过程细节与部分状态一律进台账（`runs/<放行id>.json`，路径由放行 id 推导），不再随 result 交付：`target`/`task_name`/`reset`/`target_model`/`elapsed_s`/`run_record`；前置部分状态（重置/切模型是否已发，看台账 phase 与 `reset_send`/`model_send` 收据，标明「前置已发／主任务未发」）；命名会话部分状态（ADR-0009）`target_address`（解析 t 号）、`launched`（本轮已建终端）、`launch_sent`（启动命令已发）、`rebuilt`/`rebuilt_old_target`（已 kill 占位者＋旧 t 号）、`workspace`（`adopted`/`failed`）、`adopt_reason`（`app_closed`/`keep_error`/`no_pane`/`space_not_found`/`space_ambiguous`/`select_error`）、`space_created`/`pane_adopted`（建空间与 pane 落地部分状态；#46 起 `pane_adopted` 在 keep 落地复核通过即报，不限建空间分支）、`gift_cleanup_warning`（赠送 shell 清理降级告警，#46，reason：`tab_close_error`/`finish_timeout`/`finish_poll_error`/`rm_error`；真终端已可见，整轮仍 adopted、不丢放行）、`reset_skipped`；显示名（ADR-0010）`display_name`（本轮传入显示名，尝试过 rename 就带）、`display_name_warning`（rename 失败告警，reason：`rename_error`/`rename_mismatch`/`no_tab`）；空间定位（ADR-0011，#43）`space`（本轮传入 `--space` 请求值，必传）、`space_selected`（解析出的目标空间 id，解析成功才带）、`space_landed`（pane 实际落进的空间 id，落地复核通过才带）、`space_target_warning`（pane 落进非目标空间告警，reason：`landed_elsewhere`，带 `actual`）、`space_restore`（还原选中结果：`restored`/`user_switched`/`not_needed`/`failed`）、`space_restore_warning`（还原失败告警，reason：`restore_error`/`restore_mismatch`）。这些告警都不丢放行。放行 id 本身非法（`bad_release_id`）或参数错误的 error 只有 stdout（及配置了时的 webhook）——没有可安全落盘的文件名，也不构造通知记录（不用非法 id 拼路径，不虚构记录已存在，ADR-0014）；其 webhook 正文仍是 error 三键投影。
+`release_id` 必带；已知完整性标记时（台账有 `complete` 键）另带 `complete`/`complete_reason`（回读后发生的错误不丢已判定的回读标记，只涉 `echo_degraded`／`whole_segment`／`truncated`；折叠命中已退出值域、只进台账 `turn_fold_hits`，#149）。其余过程细节与部分状态一律进台账（`runs/<放行id>.json`，路径由放行 id 推导），不再随 result 交付：`target`/`task_name`/`reset`/`target_model`/`elapsed_s`/`run_record`；前置部分状态（重置/切模型是否已发，看台账 phase 与 `reset_send`/`model_send` 收据，标明「前置已发／主任务未发」）；命名会话部分状态（ADR-0009）`target_address`（解析 t 号）、`launched`（本轮已建终端）、`launch_sent`（启动命令已发）、`rebuilt`/`rebuilt_old_target`（已 kill 占位者＋旧 t 号）、`workspace`（`adopted`/`failed`）、`adopt_reason`（`app_closed`/`keep_error`/`no_pane`/`space_not_found`/`space_ambiguous`/`select_error`）、`space_created`/`pane_adopted`（建空间与 pane 落地部分状态；#46 起 `pane_adopted` 在 keep 落地复核通过即报，不限建空间分支）、`gift_cleanup_warning`（赠送 shell 清理降级告警，#46，reason：`tab_close_error`/`finish_timeout`/`finish_poll_error`/`rm_error`；真终端已可见，整轮仍 adopted、不丢放行）、`reset_skipped`；显示名（ADR-0010）`display_name`（本轮传入显示名，尝试过 rename 就带）、`display_name_warning`（rename 失败告警，reason：`rename_error`/`rename_mismatch`/`no_tab`）；空间定位（ADR-0011，#43）`space`（本轮传入 `--space` 请求值，必传）、`space_selected`（解析出的目标空间 id，解析成功才带）、`space_landed`（pane 实际落进的空间 id，落地复核通过才带）、`space_target_warning`（pane 落进非目标空间告警，reason：`landed_elsewhere`，带 `actual`）、`space_restore`（还原选中结果：`restored`/`user_switched`/`not_needed`/`failed`）、`space_restore_warning`（还原失败告警，reason：`restore_error`/`restore_mismatch`）。这些告警都不丢放行。放行 id 本身非法（`bad_release_id`）或参数错误的 error 只有 stdout（及配置了时的 webhook）——没有可安全落盘的文件名（不用非法 id 拼路径）；其 webhook 正文仍是 error 三键投影。
 
-中途本地 IO 失败（磁盘满、权限变更、目录被清理等）由顶层兜底映射 `io_failed`（ADR-0024，#111）：退出码恒 1，走与其他 error 完全相同的出口——尽力写终态台账（`error:<kind>`＋`failed_at`）、通知记录/结果文件各自降级、webhook 照尝试、stdout 照输出。hints 按台账是否已开（首版台账成功落盘）机械分两态：**未开**（runs 创建/首写失败）→放行 id 未消耗、环境修复后**同放行 id** 重试；**已开**→id 已消耗、部分状态如实带出、修复后**新放行 id**（同 id 重试撞 `duplicate_release`）。message 带操作（异常类名）＋路径＋`OSError` 原文。有现成语义的读取点不归 `io_failed`：发送前 sha 复核读提示词失败→`prompt_unreadable`。不重试、不缓冲补写；IO 失败只停本轮，不杀不重发目标会话。
+中途本地 IO 失败（磁盘满、权限变更、目录被清理等）由顶层兜底映射 `io_failed`（ADR-0024，#111）：退出码恒 1，走与其他 error 完全相同的出口——尽力写终态台账（`error:<kind>`＋`failed_at`）、结果文件写失败降级到 stderr、webhook 照尝试、stdout 照输出。hints 按台账是否已开（首版台账成功落盘）机械分两态：**未开**（runs 创建/首写失败）→放行 id 未消耗、环境修复后**同放行 id** 重试；**已开**→id 已消耗、部分状态如实带出、修复后**新放行 id**（同 id 重试撞 `duplicate_release`）。message 带操作（异常类名）＋路径＋`OSError` 原文。有现成语义的读取点不归 `io_failed`：发送前 sha 复核读提示词失败→`prompt_unreadable`。不重试、不缓冲补写；IO 失败只停本轮，不杀不重发目标会话。
 
 ## error kind 表
 
@@ -82,37 +82,21 @@ result（stdout/`.result.json`）是封闭白名单（ADR-0027 决定 5）：
 
 发送门：首发只 `--if idle`；被拒（`status_mismatch`，零字节进入，不算重发）后 `hc get` 复核确认 `done`，补发前再核一次非 working/blocked，才不带 `--if` 补发一次；仍失败即 error。
 
-通知投影与通知记录（双产物，ADR-0014，ADR-0027 决定 4 修订）：dispatch 交付时同时写结果 `.result.json`（封闭白名单＋发送诊断）与 `.notify.json`（通知投影＋通知记录）。**统一读取契约**：DS Bot 与 Grok Bot 都先读 `notify.json`，需要交付诊断再读 `result.json`、需要过程审计/回看读台账；云端传话助手实际只取得 webhook 正文，`notify.json` 是发送端通知记录、不是云端可读本机文件。通知投影逐字来自本轮结果、不补造：
+通知投影（ADR-0027 决定 4；ADR-0029 S2 收成单产物）：dispatch 只写结果 `.result.json`（封闭白名单＋发送诊断），不再生成 `.notify.json`。**读取契约收成单文件**：调用方读 `result.json` 拿交付事实，过程审计/回看读台账；云端传话助手实际只取得 webhook POST 正文。POST 正文由结果派生（去掉 `release_id` 与发送诊断）、逐字来自本轮结果、不补造：
 
 - **成功**（`ok:true`）恒带只两键：`ok`、`reply`。仅异常条件（`complete:false`）另带 `complete:false`＋`complete_reason`（列表、可多值并存；缺席＝完整且干净）。
 - **error** 恒带只三键：`ok:false`＋`error{kind,message,hints}`。
 - `target` 不再随通知交付：传话助手用自己恒加载配置里写死的会话名字面量新建放行（ADR-0025）。`target`/`elapsed_s`/`run_record` 与全部过程/抽取/学习字段都不进通知；交付事实（含 `release_id`）读 result.json、过程细节读台账。
 
-`webhook`/`webhook_error`/`webhook_error_detail` 是 POST 后才产生的发送诊断，**只归 result**，绝不进通知投影/通知记录。投影只序列化一次；通知记录在首次 POST 前落盘，文件字节与实际请求体完全相同（不追加换行），主出口/代理重试/直连兜底复用同一组字节。无论 webhook 是否启用，只要已建立安全运行路径就生成通知投影与通知记录。**唤醒优先**：通知记录写失败仍尝试 POST，result 记 `notify_record_error`（异常类名）＋stderr 诊断；result 也不可写时 stderr/stdout 不声称记录完整；写失败不改退出码/`ok`、不递归生成第二条 error 通知。早期 error（非法放行 id 等）不构造通知记录，但 POST 正文仍是 error 三键投影。不新增 webhook 环境开关。
+`webhook_error` 是 POST 后才产生的发送诊断，**只归 result**，绝不进 POST 正文。投影只序列化一次，所有重试复用同一组字节。早期 error（非法放行 id 等）不写结果文件，但 POST 正文仍是 error 三键投影。不新增 webhook 环境开关。
 
-可选 webhook：env `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET` 都配才发，成功/报错都 POST **通知投影字节**（与 `notify.json` 完全相同，见上「通知投影与通知记录」），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时；发失败不连累整轮，result 记 `webhook: off/sent/failed`，失败另记 `webhook_error`（HTTP 状态码如 `"HTTP 401"`，或异常类名如 `"URLError"`）与 `webhook_error_detail`（脱敏诊断，stderr 打印同一份），结果文件仍是事实源。
+可选 webhook：env `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET` 都配才发，成功/报错都 POST **通知投影字节**（由结果派生，见上），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时；发失败不连累整轮，result 只在失败时记 `webhook_error` 单字符串（`"HTTP 401"` 或 `"URLError:SSLEOFError"`，缺席＝正常或关闭），结果文件仍是事实源；stderr 只打这个标签。
 
-webhook 出网默认跟随本机系统代理（见 ADR-0003）：标准 `http_proxy`/`https_proxy` 显式配置时优先（source=env）；否则读系统代理（macOS SystemConfiguration，source=system）；系统例外表或 `no_proxy` 命中则直连（source=bypass）；都没配是 none；探测失败为 unknown。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `0.5s`、`1.0s`）；若走了代理且 3 次全败，再传 `ProxyHandler({})` 强制跳过 env/系统代理真直连兜底 1 次（`4xx` 等非 5xx 状态码立刻失败、不重试也不兜底）。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
-
-`webhook_error_detail` 只收类名、数字、布尔和三态字符串，不收 `str(e)`/`repr(e)`/响应体/字符串 reason，避免 URL、密钥、主机名、请求头回显。字段：
-
-| 字段 | 含义 |
-| --- | --- |
-| `type` | 外层异常类名（如 `URLError`、`HTTPError`、`TimeoutError`；以主路由最后一次尝试为准以对齐 `proxy`） |
-| `reason_type` | `URLError.reason` 是异常时的类名（如 `ConnectionRefusedError`、`gaierror`、`SSLCertVerificationError`）；reason 是字符串时不出现 |
-| `errno` / `errno_name` | 可用的 errno 与名字（如 `61`/`ECONNREFUSED`；DNS 给 `EAI_NONAME`/`EAI_AGAIN`） |
-| `is_timeout` | 是否超时（外层或 reason 为 `TimeoutError`） |
-| `ssl_verify_code` | `SSLCertVerificationError.verify_code`（如 `18` 自签、`20` 缺中间证书；含义以 OpenSSL 为准） |
-| `http_status` | 仅 `HTTPError`：HTTP 状态码 |
-| `proxy.configured` / `proxy.matches` / `proxy.source` | 是否配置了代理 / 本请求是否实际命中 / 代理来源（`env`/`system`/`bypass`/`none`/`unknown`）；不输出代理地址或凭据 |
-| `attempts` | 本轮 webhook 总尝试次数（`4xx` 为 `1`；直连无代理全败为 `3`；走代理＋直连兜底全败为 `4`） |
-| `fallback_direct` / `fallback_error` | 仅当走了代理且 3 次全败后执行直连兜底仍失败时出现：`fallback_direct: true`，`fallback_error` 为直连那次的 `"HTTP <码>"` 或异常类名 |
-
-下一次 `failed` 时按证据读，不预设根因：`http_status` 非空＝已连上端点、按状态码（401 多为密钥；5xx 为服务端）；`is_timeout=true`＝超时；`errno_name` 为 `ECONNREFUSED`/`ECONNRESET`＝连接层被拒/被断；为 `EAI_*`＝DNS 解析失败；`ssl_verify_code` 非空＝证书校验失败；`proxy.source=system` 说明这次走的是本机系统代理，`bypass` 是例外表放行、`none` 是没配代理，`matches=yes` 时代理只是有嫌疑、仍须其它证据。诊断只记录事实，不关证书校验、不改系统代理设置；修法等下一次真实运行的证据再定。
+webhook 出网默认跟随本机系统代理（见 ADR-0003）：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `0.5s`、`1.0s`）；`4xx` 等非 5xx 状态码立刻失败、不重试；没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
 
 工具定位：`hc` 必需（脚本不再需要 `pi`）。先 `shutil.which`（尊重显式 PATH），找不到再探 `~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、nvm node bin（`~/.nvm/versions/node/*/bin`）；后台 job 缺 PATH 也能起，探不到才报 `missing_tool`。`uv` 不每轮要求，只在解释器 `<3.10` 的自举路径里探（探不到报 `python_too_old`；#129/#130 的判断）。调用方 `python3` 直跑即可：版本门 `>=3.10` 直跑，`<3.10` 由 `handle_old_python` 探 uv 并 `os.execv` 经 `uv run --no-python-downloads` 自举重跑（env `LOOP_UV_REEXEC` 防循环），uv 退居内部兜底，调用方不用管 PATH。
 
-本地记录归置：`$TMPDIR/loop`（`TMPDIR` 缺省回落 `tempfile.gettempdir()/loop`），`runs/` 放记录（台账/raw/turn/result/notify）、`releases/` 放放行提示词；CWD 无关、记录落同一处（路径由放行 id 推导），在哪跑都一样。全部随 OS 临时清理、不留持久审计，台账拒重发保护止于重启（放行 id 每次唯一，跨重启复用风险低）；脚本不加清理垫片。PATH 由 `find_tool` 兜底，调用方不需手写 export PATH 包装脚本。
+本地记录归置：`$TMPDIR/loop`（`TMPDIR` 缺省回落 `tempfile.gettempdir()/loop`），`runs/` 放记录（台账/raw/turn/result）、`releases/` 放放行提示词；CWD 无关、记录落同一处（路径由放行 id 推导），在哪跑都一样。全部随 OS 临时清理、不留持久审计，台账拒重发保护止于重启（放行 id 每次唯一，跨重启复用风险低）；脚本不加清理垫片。PATH 由 `find_tool` 兜底，调用方不需手写 export PATH 包装脚本。
 
 退役的学习数据（ADR-0027 决定 7）：脚本不再读写学习数据；存量目录留置不删，可整目录清理：
 
