@@ -33,7 +33,8 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     --launch 字面透传 shell 命令、
     --cwd 显式给目录（二者成对必填、无默认、脚本零映射）；需创建/复活却没传→launch_required
     （退出码 2、零发送、id 不消耗、补参同 id 重试）。启动命令是命令不是提示词：不抽取、不落
-    run_record，占前置发送槽。换 kind＝换 --target 到另一命名会话（--switch-agent 已移除）。
+    run_record，占前置发送槽。换 kind／cwd＝由人在 herdr-app 手动关 tab 后自然重建
+    （--switch-agent 已移除）。
   - 恒可见（领养，ADR-0009）：命名会话恒有 herdr-app pane。创建路径启动命令发出即领养
     （先于等 agent 就绪，#46：卡登录/授权/网络弹框也先可见，就绪失败另报状态不影响可见性）、
     既有/复活路径每轮预检（写台账前）经单一 app_json 咽喉：herdr-app status 探测（绝不用裸
@@ -57,7 +58,7 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     也还原；还原失败降级 space_restore_warning 不丢放行。pane 已在提前返回不抢。
   - 显示名层（ADR-0010）：--display-name 调用方显式传完整字符串，脚本不派生、不拼接、不理解、
     不校验式样，只机械校验（非空、1–64 字符、禁换行控制字符，非法 bad_args）＋落地。新鲜路径
-    （创建/复活/重建）必传，缺则 display_name_required（与 launch_required 同构：退出码 2、
+    （创建/复活）必传，缺则 display_name_required（与 launch_required 同构：退出码 2、
     零发送、id 不消耗、补参同 id 重试；两参同缺 launch_required 先报）；复用轮可选，传了就覆盖、
     不传不碰。落地时序：领养复核 pane 落地后、前置/主任务发送前，ls 定位 tab id→tab.rename
     →ls 复核 tab.name==显示名（命令成功不算数）；台账 naming phase。失败降级告警不丢放行：
@@ -72,10 +73,10 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
   - 会话起始 skill 纪律（ADR-0004；ADR-0029 S3 改认前置）：提示词行首出现
     /wayfinder、/grill-with-docs、/implement、/implement-spec、/prototype 之一且前置
     里没有重置命中（首词精确等于 /clear、/new、/compact，区分大小写、带参也算）时，
-    在 hc get ＋身份预检之后、写台账前校验：turn == 0（全新空会话）直接豁免放行；
+    在 hc get 之后、写台账前校验：turn == 0（全新空会话）直接豁免放行；
     turn > 0 或缺失时拒发（reset_required，退出码 2），放行 id 不消耗，补
     --prestep "/clear" 等同 id 可重试。
-    分流判定创建/复活/重建的新鲜会话视同 turn 0 豁免、不看终端 turn（turn 是终端级
+    分流判定创建/复活的新鲜会话视同 turn 0 豁免、不看终端 turn（turn 是终端级
     累计计数，复活会话 turn>0 但会话是空的，ADR-0009 修正 ADR-0007）。
     其前另有静态形态闸 split_required（ADR-0017，#61）：命中触发器且归一化 UTF-16
     码元 >700 或含内部换行（尾部换行不算）时，在工具查找/hc get 之前拒发（退出码 2、
@@ -487,7 +488,7 @@ def parse_args(argv=None):
                     "复活沿用终端原 cwd，不重写")
     ap.add_argument("--display-name", help="显示名（ADR-0010）：命名会话标签页上给人看的名字，"
                     "调用方显式传完整字符串（脚本不派生、不拼接、不理解、不校验式样）。"
-                    "创建/复活/重建三条新鲜路径必传（缺则 display_name_required，与 launch_required "
+                    "创建/复活两条新鲜路径必传（缺则 display_name_required，与 launch_required "
                     "同构：退出码 2、零发送、id 不消耗、补参同 id 重试）；复用轮可选——传了就覆盖 "
                     "tab 名、不传保持旧值。机械校验：非空、1–64 字符、禁换行与控制字符（非法 bad_args）。"
                     "落地 tab.rename＋ls 复核，失败降级 display_name_warning 不丢放行")

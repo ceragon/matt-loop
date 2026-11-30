@@ -99,9 +99,10 @@ Safety contract highlights:
   (`turn == 0`, or freshly created/revived) or explicitly reset session;
   otherwise the round is refused.
 - Named sessions are always visible in the herdr-app workspace (adoption is a
-  hard invariant; the app must stay open). Occupied names are reported, never
-  silently taken over; `--rebuild` kills only idle occupants, only with the
-  user's explicit authorization.
+  hard invariant; the app must stay open). Occupied names and unrecognized
+  foregrounds are reported, never silently taken over — the loop never kills
+  sessions; change kind/cwd by closing the tab in herdr-app and letting the
+  next round recreate it.
 - `blocked` states stop the round and surface to the caller — never swallowed.
 - Secrets never appear in stdout, result files, or stderr.
 
@@ -131,8 +132,7 @@ extraction backend, or learning settings.
      --target <session-name-or-terminal> \
      --release-id <unique-id> \
      --prompt-file <path-to-released-prompt.md> \
-     --space <workspace-space> \
-     --expect-proc <executor-agent-name>
+     --space <workspace-space>
    ```
 
    Use exactly one of `--prompt-file` or `--prompt-text "<inline text>"`.

@@ -851,7 +851,7 @@ _BRING_UP_RULES = (
 def do_create(state, herdr, request):
     """创建前置（ADR-0009，单形态 shell 包装）：hc run --bg --keep --no-parent --name
     --cwd -- zsh -l→打 loop=1 标签→等 shell 就绪→send 启动命令。
-    等 agent 就绪＋核身份拆在 wait_launch_agent（#46 Bug3：主流程在两者之间插领养，
+    等 agent 就绪拆在 wait_launch_agent（#46 Bug3：主流程在两者之间插领养，
     卡弹框也先可见）。名字唯一性由 herdr 仲裁（name_taken 竞态映射 launch_failed）。
     任一步失败整轮 launch_failed，ctx/台账带部分状态（终端已建/启动已发如实报）。"""
     state.phase("launch_running")
@@ -1403,7 +1403,7 @@ def bring_up(state, herdr):
         adopt(state, herdr, state.facts["target_address"], False)
         wait_launch_agent(state, herdr, request)
     elif route is Route.revive:
-        # 复活（ADR-0009）：不 run、不重写标签；原地重发启动命令→等 agent 就绪→核身份
+        # 复活（ADR-0009）：不 run、不重写标签；原地重发启动命令→等 agent 就绪
         # （领养已在预检做过）。名字/cwd/终端级历史不动，会话是空的。
         send_launch_command(state, herdr, request)
         wait_launch_agent(state, herdr, request)
