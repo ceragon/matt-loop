@@ -29,7 +29,6 @@ open 那一刻把已进 ctx 的 facts 全量补写进首版台账（键序稳定
 """
 import enum
 import hashlib
-import os
 import re
 import sys
 import tempfile
@@ -431,43 +430,24 @@ def prestep_specs(request, route):
 # ---------------------------------------------------------------- 空间匹配
 
 
+SPACE_NOT_FOUND_HINT = "核对目标空间名/id；空间不自动建，新机器先手动建一次目标空间"
+
+
 def parse_space(space, spaces):
-    """--space 三态解析（ADR-0011，#70 归一）：唯一匹配实现，领养路径使用。
+    """--space 两态解析（ADR-0011，ADR-0029 S5 收窄）：唯一匹配实现，领养路径使用。
 
-    三态：/ 或 ~ 开头→路径（expanduser＋normpath 归一后按 space.folder 匹配：
-    唯一→复用 id；零个→给出 new_space 提案 {name:目录名, folder:路径, focus:False}，
-    是否执行 space.new 由调用方决定；多个→space_ambiguous）；sp 前缀→id 直配
-    （不存在→space_not_found）；其余→名（唯一匹配；重名→bad_args；不存在→
-    space_not_found，名不自动建空间）。命中空间缺 id→space_not_found（不静默退化）。
+    两态：sp 前缀→id 直配（不存在→space_not_found）；其余→名（唯一匹配；
+    重名→bad_args；不存在→space_not_found，名不自动建空间）。路径态已随 S5
+    退场：`/` 或 `~` 开头的值不再按 folder 匹配、不再给新建提案，按名解析。
+    命中空间缺 id→space_not_found（不静默退化）。
 
-    返回 {"target_id": 解析出的 id 或 None, "new_space": space.new 参数或 None,
-    "error": None 或 {"reason", "message", "hint"}}：reason 为 space_ambiguous／
-    space_not_found／bad_args（名重名），hint 是附加改正指引（可为 None）。
-    纯函数：不做 I/O、不建空间、不 select、不抛错；「建不建空间」与错误映射
-    （adopt_failed 还是 bad_args、retry 前缀）是调用方策略，不进本函数。
+    返回 {"target_id": 解析出的 id 或 None, "error": None 或
+    {"reason", "message", "hint"}}：reason 为 space_not_found／bad_args（名重名），
+    hint 是附加改正指引（可为 None）。纯函数：不做 I/O、不建空间、不 select、
+    不抛错；错误映射（adopt_failed 还是 bad_args、retry 前缀）是调用方策略。
     """
-    result = {"target_id": None, "new_space": None, "error": None}
-    if space.startswith(("/", "~")):
-        path = os.path.normpath(str(Path(space).expanduser()))
-        matches = [sp for sp in spaces if sp.get("folder") == path]
-        if len(matches) > 1:
-            result["error"] = {
-                "reason": "space_ambiguous",
-                "message": f"--space 路径 {path} 按 folder 命中 {len(matches)} 个空间，无法定夺",
-                "hint": "改传空间 id（sp…）或唯一名消除歧义"}
-        elif matches:
-            sid = matches[0].get("id")
-            if sid:
-                result["target_id"] = sid
-            else:
-                result["error"] = {
-                    "reason": "space_not_found",
-                    "message": f"--space 路径 {path} 命中的空间缺 id，无法定位",
-                    "hint": None}
-        else:
-            result["new_space"] = {"name": os.path.basename(path),
-                                   "folder": path, "focus": False}
-    elif space.startswith("sp"):
+    result = {"target_id": None, "error": None}
+    if space.startswith("sp"):
         if any(sp.get("id") == space for sp in spaces):
             result["target_id"] = space
         else:
@@ -480,7 +460,7 @@ def parse_space(space, spaces):
             result["error"] = {
                 "reason": "space_not_found",
                 "message": f"--space 名 {space} 在 ls 里找不到",
-                "hint": "核对目标空间名/id/路径；名不自动建空间，传路径零匹配才建"}
+                "hint": SPACE_NOT_FOUND_HINT}
         elif len(matches) > 1:
             result["error"] = {
                 "reason": "bad_args",
@@ -500,12 +480,10 @@ def parse_space(space, spaces):
 
 @dataclass(frozen=True)
 class SpacePlan:
-    """--space 三态匹配的策略结果（ADR-0020 决定 7）：reuse／create／error。"""
+    """--space 两态匹配的策略结果（ADR-0020 决定 7；S5 收窄）：reuse／error。"""
 
     kind: str
     space_id: str | None = None
-    name: str | None = None
-    folder: str | None = None
     reason: str | None = None
     message: str | None = None
     hint: str | None = None
@@ -514,17 +492,14 @@ class SpacePlan:
 def plan_space(space, layout):
     """parse_space 之上的薄包装（ADR-0011 匹配规则唯一实现，ADR-0020 决定 7）。
 
-    只把三态结果映射成 reuse(space_id)／create(name, folder)／error(reason,
-    message, hint)；不重写匹配规则、不建空间、不 select、不抛错。
+    只把两态结果映射成 reuse(space_id)／error(reason, message, hint)；不重写
+    匹配规则、不建空间、不 select、不抛错。
     """
     parsed = parse_space(space, (layout.raw or {}).get("spaces") or [])
     if parsed["error"] is not None:
         err = parsed["error"]
         return SpacePlan(kind="error", reason=err["reason"],
                          message=err["message"], hint=err["hint"])
-    if parsed["new_space"] is not None:
-        new = parsed["new_space"]
-        return SpacePlan(kind="create", name=new["name"], folder=new["folder"])
     return SpacePlan(kind="reuse", space_id=parsed["target_id"])
 
 
@@ -1189,17 +1164,12 @@ def admit(state):
                 "bad_args", "--display-name 非法（须非空、1–64 字符、禁换行与控制字符）",
                 ["改正显示名后用同一放行 id 重试（零发送、id 不消耗）"],
                 returncode=2)
-    # --space 机械校验（#43 grill 定稿）：必传（argparse required）；空/纯空白 → bad_args；
-    # 路径形态须是已存在目录。
+    # --space 机械校验（#43 grill 定稿；ADR-0029 S5 收窄为名/id 两态）：必传
+    # （argparse required）；空/纯空白 → bad_args。路径态已退场，不再有目录存在性预检。
     state.fact("space", request.space, ledger=False)   # 请求值回显（传了就带，成功与 error 都带）
     if not request.space.strip():
         raise DispatchError("bad_args", "--space 非法（须非空）",
-                            ["传目标空间名/id/路径"], returncode=2)
-    if request.space.startswith(("/", "~")):
-        if not Path(request.space).expanduser().is_dir():
-            raise DispatchError("bad_args",
-                                f"--space 路径不是已存在目录：{request.space}",
-                                ["传已存在的目录路径，或改传空间名/id"], returncode=2)
+                            ["传目标空间名/id"], returncode=2)
     check_structure_and_tools(deps)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", request.release_id):
         raise DispatchError("bad_release_id", "放行 id 只允许字母数字与 ._-，且不以符号开头", [])
