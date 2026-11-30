@@ -109,7 +109,14 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 - **过程细节只进台账**（`runs/<放行id>.json`，路径由放行 id 推导，ADR-0027 决定 5）：`phase`/`task_name`/`target`/`target_address`/`prestep`/`turn`/`status`/`chars`/`elapsed_s`/`prompt_sha256`/`anchor`，回读与断轮的 `echo_found`/`anchor_found`/`turn_cut_line`（1 起切点行号）/`turn_chars`/`turn_cut_layer`（断轮走的层：`aligned`／`anchor_fallback`／`whole`）/`turn_cut_skipped`（原文对齐实际跳过的行首装饰原文，按消耗次序）/`turn_fold_hits`（折叠判据命中行原文列表，未命中为空列表，#149）/`run_record`/`raw_record`/`turn_record`，以及全部 facts 部分状态（`launched`/`launch_sent`/`workspace`/`adopt_reason`/`pane_adopted`/`reset_skipped`/`display_name`/`display_name_warning`/`space`/`space_selected`/`space_landed`/`space_restore`）。这些不再随 result 交付，审计/回看读台账；部分状态（终端已建/启动已发/旧会话已死/pane 已落地/选中已还原）如实记。`turn` 是**终端级累计计数**（复活会话 turn>0 但会话空，ADR-0009）；`target` 恒为传入地址、`target_address` 为解析 t 号。记录文件：`runs/<放行id>.raw.md`（回读全文，最近 1000 行历史＋当前屏，含旧轮）、`runs/<放行id>.turn.md`（本轮原料，reply 的剥离输入；台账 `run_record`/`turn_record` 指它、`raw_record` 指 `.raw.md`）；`<id>.md` 不再写。前置部分状态看台账 phase 与 `prestep` 逐条记录（`command`、是否 `skipped`、`send`/`done_at` 收据）。
 - `webhook_error`：仅 webhook 发送失败时出现（缺席＝正常或关闭），单字符串：HTTP 状态码（如 `"HTTP 401"`）或 `"URLError:SSLEOFError"`。由交付层追加进 result（封闭投影之外）；stderr 只打这个标签。
 
-拿到结果整理成**选项卡**交给用户，原文不直接转给用户。失败（退出码 1；参数错误 2）的 result 返回 `{"ok": false, "release_id": "<放行id>", "error": {"kind", "message", "hints"}}`（已知完整性标记时另带 `complete`/`complete_reason`；过程细节看台账）；发 webhook 时只 POST `{"ok": false, "error": {"kind", "message", "hints"}}` 三键投影。kind 含义与调用方动作见 `REFERENCE.md`。监听只读随时可；仅报错时可直推（仍须放行）。
+拿到结果整理成**选项卡**交给用户，原文不直接转给用户。**交回用户的形态**（调用方行为，脚本不参与判断）：
+
+- 要用户拍板——需要选择、批准、补充，或你自己拿不准——就出选项卡，不要把整段回复丢给用户让他自己找问题；其余情况一句话说清结论与下一步。
+- 选项标签直接标出推荐方：「执行侧推荐」「我的推荐」「（执行侧推荐，我不推荐）」等；没有推荐就明写「无推荐」。不得只写「推荐」二字，也不得替用户决定。
+- 题干写清为什么问、不同选项的影响是什么；只写已核验的事实，未经验证的明写成假设。
+- 用户已经答过、或本轮没有新内容的不重问、不重复汇报。
+
+失败（退出码 1；参数错误 2）的 result 返回 `{"ok": false, "release_id": "<放行id>", "error": {"kind", "message", "hints"}}`（已知完整性标记时另带 `complete`/`complete_reason`；过程细节看台账）；发 webhook 时只 POST `{"ok": false, "error": {"kind", "message", "hints"}}` 三键投影。kind 含义与调用方动作见 `REFERENCE.md`。监听只读随时可；仅报错时可直推（仍须放行）。
 
 ## 本地记录（`$TMPDIR/loop`，随 OS 临时清理）
 
