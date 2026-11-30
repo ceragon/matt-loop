@@ -34,10 +34,12 @@ degraded round without Herdr.
    of your choice and **record that location in your own private persistent
    memory**; the routine, `SKILL.md`, and this repo stay path-free, and command
    templates keep the relative form (`python3 scripts/dispatch.py`).
-5. **Probe the runtime**: `command -v python3` (needs 3.10+) and
-   `command -v uv` (only needed when `python3` is older; the script reboots
-   itself through `uv run --no-python-downloads`). Missing or too old → present
-   install steps and wait for approval.
+5. **Probe the runtime dependencies**: `command -v python3` (needs 3.10+) and
+   `command -v uv`. Both are prerequisites: when `python3` is older than 3.10,
+   the script bootstraps itself through `uv run --no-python-downloads`, so `uv`
+   is the bootstrap path, not an optional extra. Missing `python3`, a `python3`
+   older than 3.10, or missing `uv` → present install steps and wait for
+   approval.
 6. **Place `webhook.env` (only for webhook wake-ups)**: copy
    `loop/webhook.env.example` to `webhook.env` **beside `scripts/`** in the
    `loop/` directory, fill in your own values, `chmod 600`. The script reads it
@@ -138,10 +140,8 @@ the only path**: the script makes no model call and needs no API endpoint,
 extraction backend, or learning settings.
 
 1. Put the whole `loop/` directory (the deployment unit) where you like. For
-   webhook wake-ups, copy `loop/webhook.env.example` to `loop/webhook.env`
-   (beside `scripts/`), fill in your own values, and `chmod 600` — the script
-   reads it when `LOOP_WEBHOOK_URL` / `LOOP_WEBHOOK_SECRET` are absent, and the
-   process environment wins. Never commit real credentials.
+   webhook wake-ups, place and fill in `webhook.env` beside `scripts/` as
+   described in bootstrap step 6 above; never commit real credentials.
 2. Run one round:
 
    ```sh

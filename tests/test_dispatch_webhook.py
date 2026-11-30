@@ -29,7 +29,9 @@ proxy_resolution / clock 注入，断言只认 rc、stdout JSON、result.json �
      整组取文件；URL 来自 env、secret 来自文件的混搭永不发生。
   18 env 两键齐全时文件内容（哪怕合法）不被使用，行为与现状一致。
   19 文件来源的发送失败只留脱敏标签，secret/URL 不进 stdout/stderr/台账/result。
-  20 解析只取两键、不写 os.environ；默认路径由 `__file__` 推导，与 cwd 无关。
+  20 解析只取两键、不写 os.environ；解析失败路径 secret/URL 不进 stdout/stderr/台账/
+     result；默认路径由 `__file__` 推导，与 cwd 无关。
+  21 端到端 cwd 无关：env 缺失、文件两键，换另一个 cwd 跑同一轮，result 与 POST 同原 cwd。
 
 S2（ADR-0029）：直连兜底与 fallback_direct／fallback_error／webhook_error_detail 退场；
 失败只留 webhook_error 单字符串。变异验证钉子：`4xx` 不重试（6）、网络错重试 3 次（3/12）、
@@ -451,7 +453,10 @@ def main():
                   webhook_file=("LOOP_WEBHOOK_SECRET=" + FILE_SECRET).encode()
                   + b"\xff\xfe\n")
     assert r.rc == 0 and r.result["ok"] and posted == [], r.result
-    assert FILE_SECRET not in r.stdout + r.stderr
+    leaks = "\n".join((r.stdout, r.stderr,
+                       json.dumps(r.result, ensure_ascii=False),
+                       json.dumps(r.ledger, ensure_ascii=False)))
+    assert FILE_SECRET not in leaks and FILE_URL not in leaks, leaks
 
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "webhook.env"
@@ -478,6 +483,33 @@ def main():
         finally:
             os.chdir(orig)
     print("20 parse only two keys, no os.environ writes; default path cwd-independent ok")
+
+    # 21 验收 #2 端到端：env 缺失、文件两键齐全；换一个 cwd 跑同一轮，结果与原 cwd 一致。
+    #   文件位置经 Deps 注入为绝对路径，chdir 验证整条解析/发送链不依赖 cwd；harness 隔离
+    #   本地记录根、凭据文件与 http_open，不碰真实文件系统与真实 webhook。
+    posted.clear()
+    base = run_round("wh-cwd-1", ok_urlopen, env=(None, None), webhook_file=FILE_BOTH)
+    base_posts = list(posted)
+    assert base.rc == 0 and base.result["ok"], base.result
+    assert len(base_posts) == 1, base_posts
+
+    orig = os.getcwd()
+    with tempfile.TemporaryDirectory() as other_cwd:
+        os.chdir(other_cwd)
+        try:
+            posted.clear()
+            moved = run_round("wh-cwd-1", ok_urlopen, env=(None, None),
+                              webhook_file=FILE_BOTH)
+            moved_posts = list(posted)
+        finally:
+            os.chdir(orig)
+    assert moved.rc == 0 and moved.result["ok"], moved.result
+    assert moved.result == base.result, (base.result, moved.result)
+    assert len(moved_posts) == 1, moved_posts
+    for req, _timeout, _p in (base_posts[0], moved_posts[0]):
+        assert req.full_url == FILE_URL, req.full_url
+        assert req.get_header("Authorization") == "Bearer " + FILE_SECRET, req.headers
+    print("21 end-to-end cwd independence: same result and POST from another cwd ok")
 
     print("all webhook tests passed")
 

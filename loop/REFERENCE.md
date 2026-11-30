@@ -89,7 +89,7 @@ result（stdout/`.result.json`）是封闭白名单（ADR-0027 决定 5）：
 
 `webhook_error` 是 POST 后才产生的发送诊断，**只归 result**，绝不进 POST 正文。投影只序列化一次，所有重试复用同一组字节。早期 error（非法放行 id 等）不写结果文件，但 POST 正文仍是 error 三键投影。不新增 webhook 环境开关。
 
-可选 webhook：env `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET` 都配才发，成功/报错都 POST **通知投影字节**（由结果派生，见上），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时；发失败不连累整轮，result 只在失败时记 `webhook_error` 单字符串（`"HTTP 401"` 或 `"URLError:SSLEOFError"`，缺席＝正常或关闭），结果文件仍是事实源；stderr 只打这个标签。
+可选 webhook：凭据整组取自 env `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（两键齐全时整组用 env）；env 不齐全时整组回退到 `scripts/` 同级的 `webhook.env`（ADR-0030），文件缺任一键即静默 off；进程环境变量优先、不混搭。成功/报错都 POST **通知投影字节**（由结果派生，见上），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时；发失败不连累整轮，result 只在失败时记 `webhook_error` 单字符串（`"HTTP 401"` 或 `"URLError:SSLEOFError"`，缺席＝正常或关闭），结果文件仍是事实源；stderr 只打这个标签。
 
 webhook 出网默认跟随本机系统代理（见 ADR-0003）：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `0.5s`、`1.0s`）；`4xx` 等非 5xx 状态码立刻失败、不重试；没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
 
