@@ -126,8 +126,8 @@ str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、�
 （DS Bot 用 job 完成通知、Grok Bot 用 webhook，见 SKILL.md 交付清单），
 不要用 hc exec 或短超时包装器同步等。
 
-已裁定默认值（issue #16，2026-11-19）：墙钟 3600s（发送成功起计、不重置）、
-check-in 180s、落定静置 10s × 2 次、hc read --lines 1000（ADR-0013）。
+固定等待参数（ADR-0029 决定 5，固定常量、不可覆盖）：墙钟 3600s（发送成功起计、
+不重置）、check-in 180s、落定静置 10s × 2 次、hc read --lines 1000（ADR-0013）。
 """
 
 import argparse
