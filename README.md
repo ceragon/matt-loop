@@ -29,6 +29,22 @@ degraded round without Herdr.
    `--pi-model` flags. The delivered `reply` is the verbatim reply text; judging
    what it means is the caller's job (read the reply contract in
    `loop/SKILL.md`).
+4. **Obtain and place the whole `loop/` directory** — the deployment unit
+   (`SKILL.md`, `REFERENCE.md`, and `scripts/` together). Copy it to a directory
+   of your choice and **record that location in your own private persistent
+   memory**; the routine, `SKILL.md`, and this repo stay path-free, and command
+   templates keep the relative form (`python3 scripts/dispatch.py`).
+5. **Probe the runtime dependencies**: `command -v python3` (needs 3.10+) and
+   `command -v uv`. Both are prerequisites: when `python3` is older than 3.10,
+   the script bootstraps itself through `uv run --no-python-downloads`, so `uv`
+   is the bootstrap path, not an optional extra. Missing `python3`, a `python3`
+   older than 3.10, or missing `uv` → present install steps and wait for
+   approval.
+6. **Place `webhook.env` (only for webhook wake-ups)**: copy
+   `loop/webhook.env.example` to `webhook.env` **beside `scripts/`** in the
+   `loop/` directory, fill in your own values, `chmod 600`. The script reads it
+   when the two environment variables are absent; the process environment wins.
+   It is gitignored — never commit it.
 
 The full flag contract, result schema, and error kinds live in `loop/SKILL.md`
 and `loop/REFERENCE.md` — not repeated here.
@@ -123,8 +139,9 @@ and an executor agent (e.g. `claude`, `pi`, `codex`). **Zero configuration is
 the only path**: the script makes no model call and needs no API endpoint,
 extraction backend, or learning settings.
 
-1. Copy `loop/webhook.env.example`, fill in your own values, and keep it
-   **outside the repo** (`chmod 600`). Never commit real credentials.
+1. Put the whole `loop/` directory (the deployment unit) where you like. For
+   webhook wake-ups, place and fill in `webhook.env` beside `scripts/` as
+   described in bootstrap step 6 above; never commit real credentials.
 2. Run one round:
 
    ```sh

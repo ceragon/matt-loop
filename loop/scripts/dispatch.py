@@ -107,8 +107,9 @@ complete/complete_reason。过程细节（phase、轮次标量、facts 部分状
 中途本地 IO 失败（OSError）由顶层兜底映射 io_failed（退出码恒 1），走同一 error 出口；
 hints 按台账已开与否分两态（未开→同 id 重试；已开→新放行 id），有现成语义的读取点
 逐点包既有 kind（sha 复核→prompt_unreadable，ADR-0024）。
-可选 webhook 完成通知：env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，
-成功/报错都 POST 通知投影字节——由 result 派生（去掉 release_id 与发送诊断），只序列化
+可选 webhook 完成通知：env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，否则
+整组回退到 `scripts/` 同级的 webhook.env（ADR-0030；进程环境变量优先、不混搭），
+两处都不齐全就静默 off。成功/报错都 POST 通知投影字节——由 result 派生（去掉 release_id 与发送诊断），只序列化
 一次、重试复用；鉴权走 Authorization: Bearer，发失败不连累整轮。传输异常与 HTTP 5xx
 最多试 3 次（首发＋2 次重试，退避 0.5s、1s）；HTTP 4xx 立刻失败、不重试。全败时
 webhook_error 只记一个标签（"HTTP 401" 或 "URLError:SSLEOFError"），stderr 只打这个
@@ -400,11 +401,68 @@ def notify_projection(result):
     return out
 
 
+def default_webhook_env_path():
+    """webhook 凭据文件的默认位置：`scripts/` 同级（部署单元 loop/ 目录下）。
+    由本文件位置推导，不依赖 cwd——从任何工作目录运行都读同一个文件。"""
+    return Path(__file__).resolve().parent.parent / "webhook.env"
+
+
+# 只认这两个键；其余行（含多余键）忽略且不回显内容。
+WEBHOOK_ENV_KEYS = ("LOOP_WEBHOOK_URL", "LOOP_WEBHOOK_SECRET")
+
+
+def parse_webhook_env_file(path):
+    """解析 webhook.env：裸 `KEY=VALUE`，兼容 `export ` 前缀与成对单/双引号；
+    忽略空行与 `#` 注释行；无法识别的行静默忽略；只取 `LOOP_WEBHOOK_URL` 与
+    `LOOP_WEBHOOK_SECRET` 两键。不写 os.environ（避免子进程继承 secret）。
+    文件缺失/不可读/解码失败一律返回 {}（视同未配置），不抛错、不新建文件。"""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    values = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, sep, value = line.partition("=")
+        if not sep:
+            continue
+        key = key.strip()
+        if key not in WEBHOOK_ENV_KEYS:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        values[key] = value
+    return values
+
+
+def resolve_webhook_credentials(deps):
+    """整组解析 webhook 凭据（ADR-0030）：环境变量两键齐全就整组用环境变量；
+    否则整组取 `scripts/` 同级的 webhook.env，文件缺任一键即视为未配置。
+    不做键级混搭（不会出现 URL 来自环境变量、secret 来自文件）。返回 (url, secret)，
+    未配置时两者皆 None。"""
+    env_url = deps.env.get("LOOP_WEBHOOK_URL")
+    env_secret = deps.env.get("LOOP_WEBHOOK_SECRET")
+    if env_url and env_secret:
+        return env_url, env_secret
+    values = parse_webhook_env_file(deps.webhook_env_path)
+    url = values.get("LOOP_WEBHOOK_URL")
+    secret = values.get("LOOP_WEBHOOK_SECRET")
+    if url and secret:
+        return url, secret
+    return None, None
+
+
 def send_webhook(body, deps=None):
     """可选 webhook 完成通知（Grok Bot 等支持 webhook 唤醒的调用方用）。
-    env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，默认关。body 是由 result
-    派生的通知投影字节（notify_projection → json.dumps 一次），本函数不再序列化、
-    不改写：首发与所有重试复用同一组字节。
+    凭据整组取自进程环境变量（LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了），
+    否则整组取 `scripts/` 同级的 webhook.env（ADR-0030）；两处都不齐全就 off。
+    body 是由 result 派生的通知投影字节（notify_projection → json.dumps 一次），
+    本函数不再序列化、不改写：首发与所有重试复用同一组字节。
     鉴权走 Authorization: Bearer <密钥>，不进日志、不进 stdout。
     webhook 只是通知，结果文件才是事实源：发失败不连累整轮。
     出网跟随本机系统代理（见 proxy_for）：最多尝试 3 次（退避 0.5s、1.0s）；
@@ -412,8 +470,7 @@ def send_webhook(body, deps=None):
     "URLError:SSLEOFError"），stderr 只打这个标签，不含 URL/密钥/主机名/头内容。
     返回 (off/sent/failed, webhook_error)。"""
     deps = deps if deps is not None else Deps()
-    url = deps.env.get("LOOP_WEBHOOK_URL")
-    secret = deps.env.get("LOOP_WEBHOOK_SECRET")
+    url, secret = resolve_webhook_credentials(deps)
     if not url or not secret:
         return "off", None
     headers = {"Content-Type": "application/json",
@@ -504,14 +561,15 @@ def parse_args(argv=None):
 
 class Deps:
     """外部世界的注入面（ADR-0016 决定 3；P2 收口残留洞）：hc_json / app_json 命令层、
-    monotonic + sleep 时钟、只读 env、locate、http_open、run_cmd、proxy_resolution。
+    monotonic + sleep 时钟、只读 env、locate、http_open、run_cmd、proxy_resolution、
+    webhook_env_path（webhook 凭据文件，ADR-0030）。
     默认实现在**调用时**才解析模块级函数（不在构造时绑定）。
     hc_bin / app_bin 由管线在原有解析点填入，调用链不再逐层透传。
     管线（pipeline.py）不 import 本脚本，只按鸭子类型读这些方法。"""
 
     def __init__(self, *, hc_json=None, app_json=None, monotonic=None, sleep=None,
                  env=None, locate=None, http_open=None, run_cmd=None,
-                 proxy_resolution=None):
+                 proxy_resolution=None, webhook_env_path=None):
         self._hc_json = hc_json
         self._app_json = app_json
         self._monotonic = monotonic
@@ -521,6 +579,7 @@ class Deps:
         self._http_open = http_open
         self._run_cmd = run_cmd
         self._proxy_resolution = proxy_resolution
+        self._webhook_env_path = webhook_env_path
         self.hc_bin = None
         self.app_bin = None
 
@@ -555,6 +614,11 @@ class Deps:
 
     def proxy_resolution(self, url):
         return (self._proxy_resolution or proxy_for)(url)
+
+    @property
+    def webhook_env_path(self):
+        return (self._webhook_env_path if self._webhook_env_path is not None
+                else default_webhook_env_path())
 
 
 def request_from_args(args):

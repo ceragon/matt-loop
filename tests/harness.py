@@ -60,13 +60,15 @@ def default_locate(name, probe_dirs=None):
 
 
 def run(argv, *, world, env=None, locate=None, http_open=None,
-        run_cmd=None, clock=None, proxy_resolution=None):
+        run_cmd=None, clock=None, proxy_resolution=None, webhook_env_path=None):
     """装配 Deps、跑一轮 dispatch.main、整理返回码与产物。
 
     world：FakeHerdr（两个命令层入口填进 Deps 的 hc_json/app_json 字段）。
     env：隔离环境变量映射（交给 Deps.env；不再改写 os.environ）。测试须带
     TMPDIR：本地记录根由生产同一推导从它得到（TMPDIR/loop），不落到真实 /tmp/loop。
     locate/http_open/run_cmd/proxy_resolution：可选依赖覆盖；clock 缺省虚拟时钟。
+    webhook_env_path：凭据文件路径；缺省指到隔离 TMPDIR 下（不存在），测试不碰
+    真实 checkout 里可能存在的 loop/webhook.env。
     返 SimpleNamespace：rc、stdout、stderr、result（stdout JSON）、
     ledger（落盘 JSON，存在才读）、各产物路径与 loop_dir。
     """
@@ -74,11 +76,14 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
     env_map = dict(env or {})
     assert env_map.get("TMPDIR"), "harness.run 须经 env 注入 TMPDIR（隔离本地记录根）"
     locate = locate if locate is not None else default_locate
+    if webhook_env_path is None:
+        webhook_env_path = Path(env_map["TMPDIR"]) / "webhook.env"
     deps = dispatch.Deps(hc_json=world.hc_json, app_json=world.app_json,
                          monotonic=clock.monotonic, sleep=clock.sleep,
                          env=env_map, locate=locate, http_open=http_open,
                          run_cmd=run_cmd,
-                         proxy_resolution=proxy_resolution)
+                         proxy_resolution=proxy_resolution,
+                         webhook_env_path=webhook_env_path)
     out, err = io.StringIO(), io.StringIO()
     # 依赖全经 Deps 注入（含 env），不触碰任何模块全局或 os.environ。
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
