@@ -23,7 +23,7 @@ from pathlib import Path
 import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
 import pipeline
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, SCREEN, world, result_fields
+from helpers import PROMPT, SCREEN, world, result_fields, tmp_env, loop_root
 
 
 def make_deps(fake_world, *, env=None):
@@ -43,11 +43,7 @@ def make_request(td, rid, *, extra_launch=False):
         target_model=None,
         launch="claude --dangerously-skip-permissions" if extra_launch else None,
         cwd="/proj" if extra_launch else None, display_name=None,
-        space="main", rebuild=False, expect_proc=None,
-        loop_dir=str(Path(td) / ".loop"),
-        timing=pipeline.Timing(
-            wall_clock=5.0, check_in=1.0, settle_seconds=0.01, settle_checks=2,
-            adopt_timeout=0.05, adopt_poll=0.001))
+        space="main", rebuild=False, expect_proc=None)
 
 
 class BoomWorld:
@@ -64,7 +60,7 @@ def main():
     # 1 成功一轮：run 返回 Outcome，交付路径已定但文件不由 run 写
     w = world()
     with tempfile.TemporaryDirectory() as td:
-        out = pipeline.run(make_request(td, "pipe-ok-1"), make_deps(w))
+        out = pipeline.run(make_request(td, "pipe-ok-1"), make_deps(w, env=tmp_env(td)))
         assert out.returncode == 0, out.payload
         # 封闭白名单投影（ADR-0027 决定 5 改判）：干净成功只 ok/reply/release_id。
         assert out.payload["ok"] is True and "phase" not in out.payload, out.payload
@@ -73,9 +69,9 @@ def main():
         assert out.payload["release_id"] == "pipe-ok-1", out.payload
         assert "next_skill" not in out.payload, out.payload
         assert "extract_backend" not in out.payload and "run_record" not in out.payload
-        assert out.result_path == Path(td) / ".loop/runs/pipe-ok-1.result.json"
-        assert out.notify_path == Path(td) / ".loop/runs/pipe-ok-1.notify.json"
-        ledger = Path(td) / ".loop/runs/pipe-ok-1.json"
+        assert out.result_path == loop_root(td) / "runs/pipe-ok-1.result.json"
+        assert out.notify_path == loop_root(td) / "runs/pipe-ok-1.notify.json"
+        ledger = loop_root(td) / "runs/pipe-ok-1.json"
         assert ledger.is_file(), "run 仍写台账"
         led = json.loads(ledger.read_text(encoding="utf-8"))
         assert led["phase"] == "done" and led["run_record"].endswith("pipe-ok-1.turn.md"), led
@@ -87,7 +83,7 @@ def main():
     with tempfile.TemporaryDirectory() as td:
         req = make_request(td, "pipe-early-1", extra_launch=True)
         req = dataclasses.replace(req, cwd=None)   # --launch 缺 --cwd
-        out = pipeline.run(req, make_deps(world()))
+        out = pipeline.run(req, make_deps(world(), env=tmp_env(td)))
         assert out.returncode == 2, out.payload
         assert out.payload["error"]["kind"] == "bad_args", out.payload
         assert out.result_path is None and out.notify_path is None, out
@@ -101,9 +97,9 @@ def main():
     w.screen("t99", SCREEN)
     w.fail("get", kind="bogus")     # 分流 get 异常（非 not_found）→ 原生 kind 穿透
     with tempfile.TemporaryDirectory() as td:
-        out = pipeline.run(make_request(td, "pipe-err-1"), make_deps(w))
+        out = pipeline.run(make_request(td, "pipe-err-1"), make_deps(w, env=tmp_env(td)))
         assert out.returncode != 0 and out.payload["ok"] is False, out.payload
-        ledger = Path(td) / ".loop/runs/pipe-err-1.json"
+        ledger = loop_root(td) / "runs/pipe-err-1.json"
         # 分流在台账 open 之前失败 → 预检失败零写入（id 不消耗）
         assert not ledger.exists(), "预检失败零写入"
     print("3 DispatchError -> error Outcome, no exception OK")
@@ -111,7 +107,7 @@ def main():
     # 4 非预期异常照旧冒泡
     with tempfile.TemporaryDirectory() as td:
         try:
-            pipeline.run(make_request(td, "pipe-boom-1"), make_deps(BoomWorld()))
+            pipeline.run(make_request(td, "pipe-boom-1"), make_deps(BoomWorld(), env=tmp_env(td)))
             raise AssertionError("非预期异常须原样冒泡")
         except RuntimeError as e:
             assert str(e) == "probe boom", e
@@ -122,7 +118,7 @@ def main():
     #   缺的键不补造 null；此后 fact() 照旧即时镜像。
     with tempfile.TemporaryDirectory() as td:
         req = make_request(td, "pipe-backfill-1")
-        state = pipeline.RunState(req, make_deps(world()))
+        state = pipeline.RunState(req, make_deps(world(), env=tmp_env(td)))
         state.task_name = "pipe-backfill"
         # 预检期（台账未开）facts 以非字典序进 ctx；open 前零写入。
         for k, v in (("workspace", "adopted"),
@@ -137,8 +133,8 @@ def main():
         admitted = pipeline.Admitted(
             text=PROMPT, first_line=first, anchor=first[:24],
             sha=hashlib.sha256(pf.read_bytes()).hexdigest(), prompt_path=pf,
-            raw_path=Path(td) / ".loop/runs/pipe-backfill-1.raw.md",
-            turn_path=Path(td) / ".loop/runs/pipe-backfill-1.turn.md")
+            raw_path=loop_root(td) / "runs/pipe-backfill-1.raw.md",
+            turn_path=loop_root(td) / "runs/pipe-backfill-1.turn.md")
         pipeline.open_ledger(state, admitted)
         led = json.loads(state.ledger_path.read_text(encoding="utf-8"))
         keys = list(led)
@@ -147,8 +143,8 @@ def main():
         assert all(led[k] == state.facts[k] for k in backfilled), led
         pos = [keys.index(k) for k in backfilled]
         assert pos == sorted(pos), "补写键序稳定（字典序），与 facts 写入次序无关"
-        assert keys.index("rebuild") < pos[0] and pos[-1] < keys.index("params"), \
-            "补写段落在请求回显之后、params 之前"
+        assert keys.index("rebuild") < pos[0] and pos[-1] < keys.index("phase"), \
+            "补写段落在请求回显之后、phase 之前"
         assert "adopt_reason" not in led, "缺的键不补造 null"
         # open 后 fact() 照旧即时镜像。
         state.fact("launched", True)

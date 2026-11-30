@@ -43,10 +43,14 @@ _MISSING = object()
 
 def normalize_text(text, tmp_dir):
     """路径与时间戳占位符化：临时目录 → <TMP>，ISO 时间戳 → <TS>。
-    只动这两类非契约值；字段名、枚举、消息文案一律逐字保留。"""
+    只动这两类非契约值；字段名、枚举、消息文案一律逐字保留。
+
+    本地记录根按生产推导是 `TMPDIR/loop`；快照占位符沿用既有的 `<TMP>/.loop`，
+    这样目录名变化不进入业务金样（路径本来就不是契约）。"""
     if text is None:
         return None
-    text = str(text).replace(str(tmp_dir), "<TMP>")
+    text = str(text).replace(str(Path(tmp_dir) / "loop"), "<TMP>/.loop")
+    text = text.replace(str(tmp_dir), "<TMP>")
     return _TS_RE.sub("<TS>", text)
 
 
@@ -61,17 +65,30 @@ def normalize_obj(obj, tmp_dir):
     return obj
 
 
+class SnapshotClock(harness.VirtualClock):
+    """快照专用虚拟时钟：固定落定静置（SETTLE_SECONDS）不推进虚拟时间。
+
+    落定静置是「等屏幕稳定」的过程量，S1 后不再是可配旋钮；它的 10 秒常量若计进
+    台账 `elapsed_s`，金样会因固定默认值而非业务变化漂移。快照只固定业务时刻，
+    静置本身仍照常执行（读屏幕、判稳定），只是不记账到虚拟墙钟。
+    """
+
+    def sleep(self, s):
+        if s == harness.pipeline.SETTLE_SECONDS:
+            return
+        super().sleep(s)
+
+
 def argv(td, rid, *, target="t99", prompt=_PROMPT,
-         space="main", extra=(), wall_clock="5"):
-    """装配基础 argv（与 helpers.argv 同形，多 target/prompt/space/wall_clock 旋钮）。
-    prompt 由调用方给，便于 split/reset 等文本闸场景；文件落在 td 内。"""
+         space="main", extra=()):
+    """装配基础 argv（与 helpers.argv 同形，多 target/prompt/space 旋钮）。
+    prompt 由调用方给，便于 split/reset 等文本闸场景；文件落在 td 内。
+    记录根不随 argv 传：run_case 经 env 注入 TMPDIR（生产推导得 td/loop）。"""
     pf = Path(td) / "prompt.md"
     pf.write_text(prompt, encoding="utf-8")
     return ["--target", target, "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-            "--space", space, "--wall-clock", wall_clock, "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2",
-            "--adopt-timeout", "0.05", "--adopt-poll", "0.001", *extra]
+            "--prompt-file", str(pf),
+            "--space", space, *extra]
 
 
 class SnapshotWorld:
@@ -189,7 +206,11 @@ def run_case(name, world, tmp_dir, argv_list, *, update=False,
              screen_after_run=None, wait_reason=None, **harness_kwargs):
     """包装世界 → 跑一轮 → 组装快照 → 比对。返回 harness 结果供场景断言。"""
     argv_list = list(argv_list)
-    ledger_path = (Path(argv_list[argv_list.index("--loop-dir") + 1]) / "runs"
+    harness_kwargs.setdefault("env", {"TMPDIR": str(tmp_dir)})
+    if harness_kwargs.get("clock") is None:
+        harness_kwargs["clock"] = SnapshotClock()
+    loop_root = Path(harness_kwargs["env"]["TMPDIR"]) / "loop"
+    ledger_path = (loop_root / "runs"
                    / (argv_list[argv_list.index("--release-id") + 1] + ".json"))
     world = SnapshotWorld(world, ledger_path, str(tmp_dir),
                           screen_after_run=screen_after_run,

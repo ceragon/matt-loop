@@ -37,7 +37,7 @@ from unittest import mock
 import harness
 from harness import dispatch
 from helpers import (ERROR_FIELDS, PROMPT, world, notify_fields, result_fields,
-                     RESULT_DELIVERY_FIELDS)
+                     RESULT_DELIVERY_FIELDS, tmp_env)
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -80,13 +80,10 @@ def run_round(rid, opener, *, env=(URL, SECRET), w=None, proxy_res=None,
         pf = Path(td) / "prompt.md"
         pf.write_text(PROMPT, encoding="utf-8")
         argv = ["--target", "t99", "--release-id", rid,
-                "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-                "--space", "main",
-                "--wall-clock", "5", "--check-in", "1",
-                "--settle-seconds", "0.01", "--settle-checks", "2", *extra_argv]
+                "--prompt-file", str(pf), "--space", "main", *extra_argv]
         return harness.run(
             argv, world=w if w is not None else world(),
-            env={"LOOP_WEBHOOK_URL": env[0], "LOOP_WEBHOOK_SECRET": env[1]},
+            env=tmp_env(td, LOOP_WEBHOOK_URL=env[0], LOOP_WEBHOOK_SECRET=env[1]),
             http_open=opener,
             proxy_resolution=proxy_res if proxy_res is not None else (lambda url: ({}, "none")),
             clock=clock)

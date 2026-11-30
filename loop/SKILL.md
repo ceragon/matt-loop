@@ -47,8 +47,8 @@ python3 scripts/dispatch.py \
 - `--rebuild`（默认不传，ADR-0009）：**强制重建**，仅用户明示授权 kill 重建后传，只在 `session_occupied` 占位分支生效（其余分流误传 `bad_args`）。只杀 idle/done 占位者，working/blocked/未自报 → `rebuild_busy` 拒杀；kill 后同名新建，台账 `rebuilt:true`＋旧 t 号，kill 后创建失败也带部分状态可审计。放行必贴「将 kill <名字>（占位者摘要）并重建」。
 - **换 kind＝同名 `--rebuild`**（ADR-0015）：经用户显式授权 kill idle/done 占位者后同名重建，`--expect-proc` 同步改新 kind；换 `--target` 到另一命名会话降为约定外逃生门（get-or-create 机制仍在，旧会话保留可切回）。`--switch-agent`/`--exit-command`/`--exit-keys` 已整条移除（ADR-0007 superseded by ADR-0009）。
 - **命名与任务边界（ADR-0015/0025）**：会话名＝成品字面量（照抄不拼装）、显示名每轮覆盖、新任务两件套、cwd/常驻空间/换 kind/存量纪律见下「命名与任务边界」小节。
-- 等待默认值一般不用动：墙钟 3600 秒（主任务发送成功起计）、check-in 180 秒、落定静置 10 秒 × 2 次（`--wall-clock` / `--check-in` / `--settle-seconds` / `--settle-checks` 可覆盖）。读取固定 `hc read --lines 1000`（ADR-0013）：回读最近 1000 行拼接历史＋当前屏，再按提示词回声断轮切出本轮段。**超过 1000 行历史的回复开头仍不可得**——回读全文不等于无限完整历史，回复全文也不提供超出该范围的保证；触及 1000 行上限将标 `complete:false`＋`truncated`（保守标记）。hc 自报 `complete` 只记台账、不作完成判据。
-- `--loop-dir` 默认 `$TMPDIR/loop`（随 OS 临时清理，记录不持久）；`--prompt-file` 传 `$TMPDIR/loop/releases/<放行id>.txt`。
+- 等待参数固定：墙钟 3600 秒（主任务发送成功起计）、check-in 180 秒、落定静置 10 秒 × 2 次，均无覆盖口（ADR-0029）。读取固定 `hc read --lines 1000`（ADR-0013）：回读最近 1000 行拼接历史＋当前屏，再按提示词回声断轮切出本轮段。**超过 1000 行历史的回复开头仍不可得**——回读全文不等于无限完整历史，回复全文也不提供超出该范围的保证；触及 1000 行上限将标 `complete:false`＋`truncated`（保守标记）。hc 自报 `complete` 只记台账、不作完成判据。
+- 本地记录根固定为 `$TMPDIR/loop`（`TMPDIR` 缺省回落系统临时目录，随 OS 临时清理、记录不持久）；`--prompt-file` 传 `$TMPDIR/loop/releases/<放行id>.txt`。
 
 ## 命名与任务边界（ADR-0015/0025）
 
@@ -85,7 +85,7 @@ loop 只有传话三职责：交回结果、呈报拍板、回传原话。识别
 
 ## 交付：后台跑＋完成通知
 
-一轮最长约等于 `--wall-clock`（默认 3600 秒），脚本本身不调模型。用调用方自己的后台任务跑 dispatch、靠完成通知收结果。**双产物（ADR-0014，#52 阶段一）**：dispatch 同时写 `$TMPDIR/loop/runs/<放行id>.notify.json`（通知投影＋通知记录）与 `<放行id>.result.json`（封闭白名单结果＋发送诊断）。**统一读取契约**：所有调用方都**先读 `notify.json`**（成功只 ok＋reply 两键，仅异常条件带 complete:false＋complete_reason；error 只 ok:false＋error{kind,message,hints}），需要交付诊断再读 `result.json`、需要过程审计/回看读台账：
+一轮最长约 3600 秒，脚本本身不调模型。用调用方自己的后台任务跑 dispatch、靠完成通知收结果。**双产物（ADR-0014，#52 阶段一）**：dispatch 同时写 `$TMPDIR/loop/runs/<放行id>.notify.json`（通知投影＋通知记录）与 `<放行id>.result.json`（封闭白名单结果＋发送诊断）。**统一读取契约**：所有调用方都**先读 `notify.json`**（成功只 ok＋reply 两键，仅异常条件带 complete:false＋complete_reason；error 只 ok:false＋error{kind,message,hints}），需要交付诊断再读 `result.json`、需要过程审计/回看读台账：
 
 - **DS Bot（默认）**：`run_in_background` 跑 dispatch → job 完成通知唤醒 → 先读通知投影、需要细节再读 result/台账。
 - **Grok Bot**：配 `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（示例见 `webhook.env.example`），dispatch 完成时 POST **通知投影字节**（与 `notify.json` 完全相同）唤醒它 → 先读通知投影、需要细节再读 result/台账。云端传话助手实际只取得 webhook 正文；`notify.json` 是发送端通知记录，不是云端可读本机文件。通知不再带 `target`：回传腿用你自己恒加载配置里写死的会话名字面量（ADR-0025）。
@@ -111,7 +111,7 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 
 拿到结果整理成**选项卡**交给用户，原文不直接转给用户。失败（退出码 1；参数错误 2）的 result 返回 `{"ok": false, "release_id": "<放行id>", "error": {"kind", "message", "hints"}}`（已知完整性标记时另带 `complete`/`complete_reason`；过程细节看台账）；发 webhook 时只 POST `{"ok": false, "error": {"kind", "message", "hints"}}` 三键投影。kind 含义与调用方动作见 `REFERENCE.md`。监听只读随时可；仅报错时可直推（仍须放行）。
 
-## 本地记录（默认 `$TMPDIR/loop`，随 OS 临时清理）
+## 本地记录（`$TMPDIR/loop`，随 OS 临时清理）
 
 - `releases/<放行id>.txt`：放行提示词（调用方写，dispatch 原文照发）。
 - `runs/<放行id>.raw.md`：回读全文（审计，含被断轮切掉的旧轮）。

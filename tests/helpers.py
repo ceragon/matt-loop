@@ -58,13 +58,24 @@ def timeout_clock():
 
 
 def argv(td, rid, extra=()):
-    """写提示词文件并装配基础 argv（t99/main 空间、虚拟墙钟 5、快速落定）。"""
+    """写提示词文件并装配基础 argv（t99/main 空间）。记录根不随 argv 传：
+    测试经 tmp_env(td) 注入 TMPDIR，生产推导得 td/loop。"""
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     return ["--target", "t99", "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-            "--space", "main", "--wall-clock", "5", "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2", *extra]
+            "--prompt-file", str(pf), "--space", "main", *extra]
+
+
+def tmp_env(td, **extra):
+    """本机记录根隔离：TMPDIR 指向测试临时目录；生产推导再拼 /loop。"""
+    env = {"TMPDIR": str(td)}
+    env.update(extra)
+    return env
+
+
+def loop_root(td):
+    """生产推导下的本地记录根：TMPDIR/loop。"""
+    return Path(td) / "loop"
 
 
 # error 通知里 error 子对象的键（ADR-0027 决定 4）：测试侧字面重述、不 import

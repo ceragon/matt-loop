@@ -64,13 +64,15 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
     """装配 Deps、跑一轮 dispatch.main、整理返回码与产物。
 
     world：FakeHerdr（两个命令层入口填进 Deps 的 hc_json/app_json 字段）。
-    env：隔离环境变量映射（交给 Deps.env；不再改写 os.environ）。
+    env：隔离环境变量映射（交给 Deps.env；不再改写 os.environ）。测试须带
+    TMPDIR：本地记录根由生产同一推导从它得到（TMPDIR/loop），不落到真实 /tmp/loop。
     locate/http_open/run_cmd/proxy_resolution：可选依赖覆盖；clock 缺省虚拟时钟。
     返 SimpleNamespace：rc、stdout、stderr、result（stdout JSON）、
     ledger/notify（落盘 JSON，存在才读）、各产物路径与 loop_dir。
     """
     clock = clock if clock is not None else VirtualClock()
     env_map = dict(env or {})
+    assert env_map.get("TMPDIR"), "harness.run 须经 env 注入 TMPDIR（隔离本地记录根）"
     locate = locate if locate is not None else default_locate
     deps = dispatch.Deps(hc_json=world.hc_json, app_json=world.app_json,
                          monotonic=clock.monotonic, sleep=clock.sleep,
@@ -83,7 +85,7 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
         rc = dispatch.main(list(argv), deps=deps)
     stdout = out.getvalue()
     result = json.loads(stdout.strip()) if stdout.strip() else None
-    loop_dir = _argv_value(argv, "--loop-dir")
+    loop_dir = str(pipeline.local_loop_dir(deps))
     rid = _argv_value(argv, "--release-id")
     runs = Path(loop_dir) / "runs" if loop_dir and rid else None
     ledger_path = runs / (rid + ".json") if runs else None

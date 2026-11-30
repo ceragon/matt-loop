@@ -12,24 +12,22 @@
 
 T4（ADR-0021）：本文件业务用例已迁 FakeHerdr＋harness.run（唯一 CLI 缝）。
 R（ADR-0021，#104）：残留兼容面（FakeHc/FakeApp/run_case/import 期环境写入）已删，
-棘轮白名单条目随之删除；隔离由 harness.run 的 Deps.env 注入承担（默认空映射，
-不读 os.environ、不写模块全局）。
-共享常量与 world 构造器迁 helpers 单一出处；ADR-0027 后不再有抽取桩；_argv 带 reset/落定参数，留本地。
+棘轮白名单条目随之删除；隔离由 harness.run 的 Deps.env 注入承担（TMPDIR 指向临时
+目录，不读 os.environ、不写模块全局）。
+共享常量与 world 构造器迁 helpers 单一出处；ADR-0027 后不再有抽取桩；_argv 带 reset 参数，留本地。
 """
 import tempfile
 from pathlib import Path
 
 import harness
-from helpers import PROMPT, SCREEN, world, timeout_clock
+from helpers import PROMPT, SCREEN, world, timeout_clock, tmp_env
 
 
-def _argv(td, rid, reset=None, settle_seconds="0.01", settle_checks="2"):
+def _argv(td, rid, reset=None):
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     a = ["--target", "t99", "--release-id", rid,
-         "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-         "--space", "main", "--check-in", "1",
-         "--settle-seconds", settle_seconds, "--settle-checks", settle_checks]
+         "--prompt-file", str(pf), "--space", "main"]
     if reset is not None:
         a += ["--reset", reset]
     return a
@@ -41,7 +39,7 @@ def main():
     # 1 向后兼容：不传 --reset
     w = world()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-compat-1"), world=w)
+        r = harness.run(_argv(td, "reset-compat-1"), world=w, env=tmp_env(td))
     assert r.rc == 0 and r.result["ok"], r.result
     assert w.sends == [("t99", PROMPT, True)], w.sends
     assert "reset" not in r.result and r.ledger["reset"] == "none"
@@ -51,14 +49,14 @@ def main():
     # 1b --reset none 显式
     w = world()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-compat-2", reset="none"), world=w)
+        r = harness.run(_argv(td, "reset-compat-2", reset="none"), world=w, env=tmp_env(td))
     assert r.rc == 0 and w.sends == [("t99", PROMPT, True)] and r.ledger["reset"] == "none"
     print("1b --reset none: single main send ok")
 
     # 2 reset=clear：两条发送，前置在前
     w = world()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-clear-1", reset="clear"), world=w)
+        r = harness.run(_argv(td, "reset-clear-1", reset="clear"), world=w, env=tmp_env(td))
     assert r.rc == 0 and r.result["ok"], r.result
     assert w.sends == [("t99", "/clear", True), ("t99", PROMPT, True)], w.sends
     assert "reset" not in r.result and r.ledger["reset"] == "clear"
@@ -70,7 +68,7 @@ def main():
     for rst in ("new", "compact"):
         w = world()
         with tempfile.TemporaryDirectory() as td:
-            r = harness.run(_argv(td, "reset-lit-" + rst, reset=rst), world=w)
+            r = harness.run(_argv(td, "reset-lit-" + rst, reset=rst), world=w, env=tmp_env(td))
         assert r.rc == 0 and w.sends[0] == ("t99", "/" + rst, True), (rst, w.sends)
         assert r.ledger["reset"] == rst
     print("2b reset=new/compact: literal /new /compact ok")
@@ -79,7 +77,7 @@ def main():
     w = world()
     w.fail("send", "error", kind="status_mismatch", nth=1)
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-refuse-pre", reset="clear"), world=w)
+        r = harness.run(_argv(td, "reset-refuse-pre", reset="clear"), world=w, env=tmp_env(td))
     assert r.rc == 1 and not r.result["ok"], r.result
     assert r.result["error"]["kind"] == "send_refused", r.result
     # reset_sent=False ⟺ 台账无 reset_send 收据（前置未发出）；reset 类型归台账。
@@ -93,7 +91,7 @@ def main():
     w = world()
     w.fail("send", "error", kind="status_mismatch", nth=2)
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-refuse-main", reset="clear"), world=w)
+        r = harness.run(_argv(td, "reset-refuse-main", reset="clear"), world=w, env=tmp_env(td))
     assert r.rc == 1 and not r.result["ok"], r.result
     assert r.result["error"]["kind"] == "send_refused", r.result
     # reset_sent=True ⟺ 台账有 reset_send 收据（前置已发出）；reset 类型归台账。
@@ -109,9 +107,8 @@ def main():
     w = world()
     w.screen_sequence("t99", ["变一", "变二", "变三"])
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-settle-change", reset="clear",
-                              settle_seconds="1", settle_checks="2"),
-                        world=w, clock=timeout_clock())
+        r = harness.run(_argv(td, "reset-settle-change", reset="clear"),
+                        world=w, env=tmp_env(td), clock=timeout_clock())
     assert r.rc == 1 and r.result["error"]["kind"] == "timeout", r.result
     assert w.sends == [("t99", "/clear", True)], w.sends   # 主任务未发
     assert r.ledger["phase"] == "error:timeout", r.ledger
@@ -119,7 +116,7 @@ def main():
     w = world()
     w.screen_sequence("t99", ["变一", "变二", SCREEN])
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(_argv(td, "reset-settle-stable", reset="clear"), world=w)
+        r = harness.run(_argv(td, "reset-settle-stable", reset="clear"), world=w, env=tmp_env(td))
     assert r.rc == 0 and r.result["ok"], r.result
     assert w.sends == [("t99", "/clear", True), ("t99", PROMPT, True)], w.sends
     assert r.ledger["phase"] == "done" and r.ledger.get("reset_done_at"), r.ledger

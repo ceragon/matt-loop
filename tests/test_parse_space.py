@@ -18,7 +18,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, NAME
+from helpers import PROMPT, NAME, tmp_env
 
 
 def _spaces():
@@ -129,10 +129,7 @@ def _cli_argv(td, rid, target, space, extra=()):
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     return ["--target", target, "--release-id", rid, "--prompt-file", str(pf),
-            "--loop-dir", str(Path(td) / ".loop"), "--space", space,
-            "--wall-clock", "5", "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2",
-            "--adopt-timeout", "0.05", "--adopt-poll", "0.001", *extra]
+            "--space", space, *extra]
 
 
 def test_caller_zero_match_policies():
@@ -148,7 +145,8 @@ def test_caller_zero_match_policies():
         w.add_space(id="sp1", name="main", folder="/tmp/example-other")
         with tempfile.TemporaryDirectory() as td:
             r = harness.run(_cli_argv(td, "ps-adopt-zero", NAME, path,
-                                      ("--expect-proc", "claude")), world=w)
+                                      ("--expect-proc", "claude")), world=w,
+                            env=tmp_env(td))
             assert r.rc == 0 and r.result["ok"], r.result
             # 既有路径预检领养：space_created 不进 result/台账，建空间经 app_calls 复核。
             assert "space_created" not in r.result, r.result

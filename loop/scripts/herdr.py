@@ -464,7 +464,7 @@ class Herdr:
     def keep(self, address, within, poll):
         """terminal.keep ＋落地轮询复核；窗口耗尽抛 stage=no_pane。
 
-        within／poll 是调用方策略（管线传 --adopt-timeout/--adopt-poll），
+        within／poll 是调用方策略（管线传 ADOPT_TIMEOUT_S／ADOPT_POLL_S），
         网关不藏默认值。"""
         self._app(["do", "terminal.keep", json.dumps({"terminal": address})],
                   QUERY_GUARD_S, op="keep", stage="keep_command",

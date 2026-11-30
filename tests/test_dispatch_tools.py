@@ -11,7 +11,7 @@
 import tempfile
 
 import harness
-from helpers import PROMPT, argv, world
+from helpers import PROMPT, argv, world, tmp_env
 
 
 def locate_missing(*missing):
@@ -26,7 +26,7 @@ def run_tools_case(rid, *, env=None, missing=()):
     返回 (world, run 结果)；断言仍在各用例里。"""
     w = world()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(argv(td, rid), world=w, env=env,
+        r = harness.run(argv(td, rid), world=w, env=tmp_env(td, **(env or {})),
                         locate=locate_missing(*missing))
     return w, r
 

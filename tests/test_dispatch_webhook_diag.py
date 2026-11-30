@@ -38,7 +38,7 @@ from unittest import mock
 
 import harness
 from harness import dispatch
-from helpers import PROMPT, world, notify_fields
+from helpers import PROMPT, world, notify_fields, tmp_env
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -82,14 +82,10 @@ def run_case(rid, opener, proxy_res=None):
     with tempfile.TemporaryDirectory() as td:
         pf = Path(td) / "prompt.md"
         pf.write_text(PROMPT, encoding="utf-8")
-        ld = Path(td) / ".loop"
         argv = ["--target", "t99", "--release-id", rid,
-                "--prompt-file", str(pf), "--loop-dir", str(ld),
-                "--space", "main",
-                "--wall-clock", "5", "--check-in", "1",
-                "--settle-seconds", "0.01", "--settle-checks", "2"]
+                "--prompt-file", str(pf), "--space", "main"]
         r = harness.run(argv, world=world(),
-                        env={"LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET},
+                        env=tmp_env(td, LOOP_WEBHOOK_URL=URL, LOOP_WEBHOOK_SECRET=SECRET),
                         http_open=opener, proxy_resolution=proxy_res)
         result_text = r.result_path.read_text(encoding="utf-8")
         notify_bytes = r.notify_path.read_bytes()

@@ -40,7 +40,7 @@ from unittest import mock
 import harness
 from fake_herdr import FakeHerdr
 from helpers import (ERROR_FIELDS, PROMPT, SCREEN, notify_fields, result_fields,
-                     RESULT_DELIVERY_FIELDS)
+                     RESULT_DELIVERY_FIELDS, tmp_env, loop_root)
 
 # 成功恒带两键（ADR-0027 决定 4）；异常条件另加 complete:false＋complete_reason。
 # 测试侧字面钉死，不 import dispatch 常量——契约漂移即红。
@@ -115,21 +115,18 @@ def run_round(rid, opener=None, env_on=True, extra_argv=(), w=None, holder=None,
     try:
         pf = Path(td) / "prompt.md"
         pf.write_text(PROMPT, encoding="utf-8")
-        ld = Path(td) / ".loop"
+        ld = loop_root(td)
         if holder is not None:
             holder["ld"] = ld
         argv = ["--target", "t99", "--release-id", rid,
-                "--prompt-file", str(pf), "--loop-dir", str(ld),
-                "--space", "main",
-                "--wall-clock", "5", "--check-in", "1",
-                "--settle-seconds", "0.01", "--settle-checks", "2", *extra_argv]
+                "--prompt-file", str(pf), "--space", "main", *extra_argv]
         posted = []
         if opener is None:
             def opener(req, timeout, proxies):
                 posted.append((req.data, proxies))
                 return FakeResp()
-        env = {"LOOP_WEBHOOK_URL": URL if env_on else None,
-               "LOOP_WEBHOOK_SECRET": SECRET if env_on else None}
+        env = tmp_env(td, LOOP_WEBHOOK_URL=URL if env_on else None,
+                      LOOP_WEBHOOK_SECRET=SECRET if env_on else None)
         r = harness.run(
             argv, world=w if w is not None else _world(screen),
             env=env,

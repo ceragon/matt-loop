@@ -34,7 +34,7 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, LAUNCH, NAME, DISPLAY, timeout_clock
+from helpers import PROMPT, LAUNCH, NAME, DISPLAY, timeout_clock, tmp_env, loop_root
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
@@ -48,15 +48,12 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         td = tempfile.mkdtemp()
     pf = Path(td) / "prompt.md"
     pf.write_text(prompt, encoding="utf-8")
-    ld = Path(td) / ".loop"
+    ld = loop_root(td)
     if pre_ledger:
         (ld / "runs").mkdir(parents=True, exist_ok=True)
         (ld / "runs" / (rid + ".json")).write_text("{}", encoding="utf-8")
     argv = ["--target", target, "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(ld),
-            "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2",
-            "--adopt-timeout", "0.05", "--adopt-poll", "0.001"]
+            "--prompt-file", str(pf)]
     if launch is not None:
         argv += ["--launch", launch]
     if cwd is not None:
@@ -75,7 +72,7 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         argv += ["--target-model", model]
     if space is not None:
         argv += ["--space", space]
-    r = harness.run(argv, world=w, clock=clock)
+    r = harness.run(argv, world=w, env=tmp_env(td), clock=clock)
     if r.ledger is not None:
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"
