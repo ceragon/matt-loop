@@ -105,9 +105,9 @@ def main():
     seen = []
     deps = deps_with(lambda argv, ts: (seen.append(list(argv)), ns(0, "{}"))[1])
     deps.hc_json(["send", "--", "t99", "-开头文本"], 120)
-    deps.app_json(["do", "tab.close", "{}"], 30)
+    deps.app_json(["do", "tab.rename", "{}"], 30)
     assert seen[0] == ["/fake/hc", "send", "--json", "--", "t99", "-开头文本"]
-    assert seen[1] == ["/fake/herdr-app", "do", "tab.close", "{}"]
+    assert seen[1] == ["/fake/herdr-app", "do", "tab.rename", "{}"]
     print("10 argv assembly: --json right after hc subcommand, app passthrough")
 
     # 11 噪声护栏（T5d 自 turn_cut slice8 并入，#50/#99）：其余纯文本 stderr/stdout
