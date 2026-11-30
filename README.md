@@ -135,6 +135,10 @@ extraction backend, or learning settings.
      --space <workspace-space>
    ```
 
+   `--space` takes a workspace **space name or id** (`sp…`). The space must
+   already exist — the loop never creates one, so create it once in herdr-app
+   before the first round.
+
    Use exactly one of `--prompt-file` or `--prompt-text "<inline text>"`.
 
 The full flag contract, result schema, and error kinds are documented in
