@@ -4,6 +4,10 @@ status: accepted
 
 # 台账 journal：台账文件独立成 `Journal`，结果投影留在 `RunState`
 
+> 注记（ADR-0029）：S1 删除台账的 `params` 段（时间旋钮与 `loop_dir` 改常量／推导后
+> 不再入账）；决定 3 里交付层写失败的 `notify_record_error` 随 S2 的 `notify.json`
+> 退役一并退场。`Journal` 接口、写入时序、「open 即消耗放行 id」与其余键表不变。
+
 > 注记（ADR-0027）：决定 6 的 `next_skill_feedback`/`learning_warning` 两键接缝
 > 随学习线退役，决定 4 的键表随之收缩（成功/error 键清单由实施切片重述）；
 > `Journal` 本身与其余决定不动。详见 ADR-0027。

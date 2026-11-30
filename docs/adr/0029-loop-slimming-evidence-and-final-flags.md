@@ -115,7 +115,7 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | 0018 | 补·注记 | 引用的 `--adopt-timeout`／`--adopt-poll`、三态空间、`notify.json` 退场 |
 | 0020 | 注记 | flag 数 20→9、`Timing` 删、前置改按序循环、新增 `prompt-text`、`notify_path` 删 |
 | 0021 | 补·注记 | 纯重构批的「外部契约零 diff」不适用于本批；`--space` 实施票收窄 |
-| 0022 | 注记 | 台账 `params` 段删除 |
+| 0022 | 注记 | 台账 `params` 段删除；通知记录写失败键随 S2 退场 |
 | 0024 | 补·注记 | `notify_record_error` 随 S2 退场；`io_failed` 兜底不变 |
 | 0027 | 注记 | 决定 4／5 的投递细节随 `notify.json` 退役；补记 `--prompt-text` 入口 |
 

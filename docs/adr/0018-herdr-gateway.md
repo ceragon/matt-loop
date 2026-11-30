@@ -4,6 +4,10 @@ status: accepted
 
 # herdr 领域网关：封装命令字面量，seam 不动
 
+> 注记（ADR-0029）：本 ADR 引用的 `--adopt-timeout`／`--adopt-poll` 已由 S1 删除
+> （网关改收现有常量）；`--space` 三态解析在 S5 收窄为名／id 两态（路径态与建空间
+> 退场）；`notify.json` 于 S2 退役。网关 interface、命令字面量与其余决定不变。
+
 > 补记（#133 冗余清理）：决定 5 的操作清单在实现收敛后有细节更新，决定本身不变。
 > - `send`／`resend` 的回执不再带 `resent` 与 `turn` 字段：补发事实由管线从两个操作
 >   的返回布尔写入既有台账键 `resent`，`turn` 等命令原始事实留在 `raw`——台账与对外
