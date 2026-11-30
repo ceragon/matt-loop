@@ -1,8 +1,8 @@
 {
  "scenario": "find_app_bin_missing_tool",
  "rc": 1,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-missing-app-1\", \"error\": {\"kind\": \"missing_tool\", \"message\": \"PATH 与常见目录里都找不到 herdr-app\", \"hints\": [\"恒可见不变量要求 herdr-app；装上后重试\"]}, \"webhook\": \"off\"}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-missing-app-1\", \"error\": {\"kind\": \"missing_tool\", \"message\": \"PATH 与常见目录里都找不到 herdr-app\", \"hints\": [\"恒可见不变量要求 herdr-app；装上后重试\"]}, \"webhook\": \"off\"}\n",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-missing-app-1\", \"error\": {\"kind\": \"missing_tool\", \"message\": \"PATH 与常见目录里都找不到 herdr-app\", \"hints\": [\"恒可见不变量要求 herdr-app；装上后重试\"]}}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-missing-app-1\", \"error\": {\"kind\": \"missing_tool\", \"message\": \"PATH 与常见目录里都找不到 herdr-app\", \"hints\": [\"恒可见不变量要求 herdr-app；装上后重试\"]}}\n",
  "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"missing_tool\", \"message\": \"PATH 与常见目录里都找不到 herdr-app\", \"hints\": [\"恒可见不变量要求 herdr-app；装上后重试\"]}}",
  "ledger_final": null,
  "phase_sequence": [],

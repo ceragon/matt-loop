@@ -95,31 +95,24 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     记录、releases/ 放放行提示词；随 OS 临时清理、不留持久审计，台账拒重发保护止于
     重启（放行 id 每次唯一）。PATH 由 find_tool 兜底，不需手写包装脚本。
 
-交付（双产物，ADR-0014，#52 阶段一；ADR-0027 决定 5 改判收窄 result）：stdout 一行
-JSON，同一字符串同时写 $TMPDIR/loop/runs/<放行id>.result.json（成功与 error 都写）；
-另写 <放行id>.notify.json（通知投影＋通知记录，逐字记录实际 POST 正文）。result 封闭
-白名单：成功只 ok/reply/release_id，仅异常条件加 complete:false＋complete_reason
-（缺席＝完整且干净）；error 只 ok:false/release_id/error{kind,message,hints}，已知
-完整性标记时加 complete/complete_reason。过程细节（phase、轮次标量、facts 部分状态、
-记录路径、前置部分状态）只进台账，路径可由 release_id 推导（runs/<放行id>.json、
-.raw.md 回读全文、.turn.md 本轮原料）；<id>.md 不再写。通知契约（ADR-0027 决定 4）
-不变：成功恒带只 ok＋reply 两键；仅异常条件带 complete:false＋complete_reason（列表、
-可多值并存）；error 只 ok:false＋error{kind,message,hints} 三键；target 不再随通知
-交付（调用方用恒加载配置里写死的会话名字面量，ADR-0025）。调用方（DS Bot/Grok Bot）
-统一先读 notify.json、需要交付诊断再读 result.json、需要过程审计/回看读台账。台账记
-过程，结果文件记最终交付，重发拒绝仍以台账为准。
+交付（ADR-0027 决定 5；ADR-0029 S2 收成单产物）：stdout 一行 JSON，同一字符串同时写
+$TMPDIR/loop/runs/<放行id>.result.json（成功与 error 都写）。result 封闭白名单：成功只
+ok/reply/release_id，仅异常条件加 complete:false＋complete_reason（缺席＝完整且干净）；
+error 只 ok:false/release_id/error{kind,message,hints}，已知完整性标记时加
+complete/complete_reason。过程细节（phase、轮次标量、facts 部分状态、记录路径、前置
+部分状态）只进台账，路径可由 release_id 推导（runs/<放行id>.json、.raw.md 回读全文、
+.turn.md 本轮原料）；<id>.md 不再写。webhook 失败时 result 另加 webhook_error 单字符串
+（缺席＝正常或关闭），不进 POST 正文。台账记过程，结果文件记最终交付，重发拒绝仍以
+台账为准。
 中途本地 IO 失败（OSError）由顶层兜底映射 io_failed（退出码恒 1），走同一 error 出口；
 hints 按台账已开与否分两态（未开→同 id 重试；已开→新放行 id），有现成语义的读取点
 逐点包既有 kind（sha 复核→prompt_unreadable，ADR-0024）。
 可选 webhook 完成通知：env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，
-成功/报错都 POST 通知投影字节（与 notify.json 完全相同，只序列化一次、重试复用；
-鉴权走 Authorization: Bearer），发失败不连累整轮。顺序：构造投影→序列化→写通知记录→
-首次 POST→重试→写结果＋stdout；通知记录写失败仍唤醒，result 记 notify_record_error
-（类名）＋stderr 诊断，不改退出码/ok、不递归第二条 error 通知。结果记 webhook:
-off/sent/failed，失败另记 webhook_error（HTTP 状态码或异常类名）与 webhook_error_detail
-（脱敏诊断：异常类名、reason 类名、errno/errno_name、是否超时、SSL 验证错误码、HTTP
-状态码、代理是否配置/是否命中）；这些发送诊断由交付层追加进 result、不进通知投影。不收
-str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、头内容。stderr 打印同一份诊断。
+成功/报错都 POST 通知投影字节——由 result 派生（去掉 release_id 与发送诊断），只序列化
+一次、重试复用；鉴权走 Authorization: Bearer，发失败不连累整轮。传输异常与 HTTP 5xx
+最多试 3 次（首发＋2 次重试，退避 0.5s、1s）；HTTP 4xx 立刻失败、不重试。全败时
+webhook_error 只记一个标签（"HTTP 401" 或 "URLError:SSLEOFError"），stderr 只打这个
+标签；不收 str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、头内容。
 出网默认跟随本机系统代理：标准 http_proxy/https_proxy 显式配置时优先，否则读
 系统代理（macOS），系统例外表或 no_proxy 命中则直连；只作用于 webhook POST，
 不改证书校验、不关代理、不换网络策略。长任务用调用方自己的后台任务跑、靠完成通知收结果
@@ -131,12 +124,9 @@ str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、�
 """
 
 import argparse
-import errno
 import json
 import os
 import shutil
-import socket
-import ssl
 import subprocess
 import sys
 import time
@@ -227,15 +217,15 @@ from turn import (  # noqa: E402,F401
 # `complete:false`＋`complete_reason`（列表、可多值并存，缺席＝完整且干净）；
 # error 通知只 `ok:false`＋`error{kind,message,hints}` 三键。
 # `target` 不再随通知交付——传话助手用自己恒加载配置里写死的会话名字面量新建放行
-# （ADR-0025）。webhook/webhook_error/webhook_error_detail 是 POST 后才产生的发送
-# 诊断，由交付层追加进 result，绝不进投影。
+# （ADR-0025）。webhook_error 是 POST 后才产生的发送诊断，由交付层追加进 result，
+# 绝不进投影。
 NOTIFY_SUCCESS_FIELDS = ("ok", "reply")
 # error 投影裁的是 error 子对象的键（外层恒 ok:false＋error），命名带上 OBJECT 防误读。
 NOTIFY_ERROR_OBJECT_FIELDS = ("kind", "message", "hints")
 
 # 可选 webhook 的 POST 超时：只是完成通知，短超时即可，发失败不连累整轮。
 WEBHOOK_TIMEOUT_S = 10.0
-# webhook 主出口重试退避（共 3 次：首发 + 2 次重试）；全败且用了代理时再直连兜底 1 次。
+# webhook 主出口重试退避（共 3 次：首发 + 2 次重试，无直连兜底）。
 WEBHOOK_RETRY_DELAYS = (0.5, 1.0)
 
 
@@ -336,91 +326,31 @@ def app_json(app_bin, args, timeout_s, run=None):
     return data
 
 
-def _errno_label(obj, num):
-    """给 errno 数字配一个名字。gaierror 先查 socket.EAI_*（DNS 负数/平台值，
-    如 macOS 的 8 不是 POSIX 的 8）；其余先查 errno.errorcode。查不到就给 None。"""
-    if not isinstance(num, int):
-        return None
-    if not isinstance(obj, socket.gaierror):
-        name = errno.errorcode.get(num)
-        if name:
-            return name
-    names = sorted(n for n in dir(socket)
-                   if n.startswith("EAI_") and getattr(socket, n) == num)
-    return names[0] if names else None
-
-
-def _proxy_bypass(host):
-    """系统例外表或显式 no_proxy 任一命中即直连。检查失败按未命中处理。"""
-    if not host:
-        return False
-    fns = [getattr(urllib.request, "proxy_bypass_macosx_sysconf", None),
-           getattr(urllib.request, "proxy_bypass_environment", None)]
-    for fn in fns:
-        if fn is None:
-            continue
-        try:
-            if fn(host):
-                return True
-        except Exception:
-            continue
-    return False
-
-
-def webhook_proxy_resolution(url):
-    """决定 webhook 这一发怎么出网，返回 (proxies, source)。
-
-    默认跟随本机系统代理：标准环境变量 http_proxy/https_proxy 显式配置时优先
-    （source=env）；否则读系统代理（macOS SystemConfiguration，source=system）；
-    系统例外表或 no_proxy 命中则直连（source=bypass），没配代理是 none。
-    只作用于 webhook 的 POST，不改进程全局代理，也不动证书校验。
+def proxy_for(url):
+    """webhook 出网代理（ADR-0003，ADR-0029 S2 收窄）：只认 http/https 键，
+    环境变量显式配置优先，为空读系统代理；例外表或 no_proxy 命中、非 http(s)
+    目标则直连。返回 proxies dict（空＝直连）；不报来源、不改全局、不动证书校验。
     注意不能用 getproxies() 直接判：只设了 no_proxy/非标准 *_proxy 时它也会返回
-    非空字典，却没有任何 http/https 键，urllib 实际不会走代理。"""
+    非空字典，却没有任何 http/https 键。"""
     try:
-        env = urllib.request.getproxies_environment()
+        proxies = {k: v for k, v in urllib.request.getproxies_environment().items()
+                   if k in ("http", "https")}
     except Exception:
-        env = {}
-    explicit = {k: v for k, v in env.items() if k in ("http", "https")}
-    if explicit:
-        return explicit, "env"
-    try:
-        mac = getattr(urllib.request, "getproxies_macosx_sysconf", None)
-        if mac is not None:
-            system = mac() or {}
-        else:
-            # 其它平台：getproxies() 已覆盖环境变量/Windows 注册表，
-            # 只保留 urllib 真会分派的 scheme 键。
-            system = {k: v for k, v in urllib.request.getproxies().items()
-                      if k in ("http", "https")}
-    except Exception:
-        return {}, "unknown"
-    if not system:
-        return {}, "none"
+        proxies = {}
+    if not proxies:
+        try:
+            mac = getattr(urllib.request, "getproxies_macosx_sysconf", None)
+            raw = mac() if mac is not None else urllib.request.getproxies()
+        except Exception:
+            return {}
+        proxies = {k: v for k, v in raw.items() if k in ("http", "https")}
     parts = urllib.parse.urlsplit(url)
     scheme, host = parts.scheme.lower(), parts.hostname
-    if not host or scheme not in ("http", "https"):
-        return {}, "none"
-    if _proxy_bypass(host):
-        return {}, "bypass"
-    if scheme in system:
-        return {scheme: system[scheme]}, "system"
-    return {}, "none"
-
-
-def _proxy_diagnostic(url, resolve=None):
-    """与 webhook_proxy_resolution 同源：只报是否配置、是否实际命中、来源
-    （env/system/bypass/none/unknown），不输出代理地址、端口、用户名或密码。
-    resolve 是代理决议函数（Deps.proxy_resolution 注入）；不传走模块级默认。"""
-    try:
-        proxies, source = (resolve or webhook_proxy_resolution)(url)
-    except Exception:
-        return {"configured": "unknown", "matches": "unknown", "source": "unknown"}
-    if source == "unknown":
-        return {"configured": "unknown", "matches": "unknown", "source": "unknown"}
-    if proxies:
-        return {"configured": "yes", "matches": "yes", "source": source}
-    return {"configured": "yes" if source == "bypass" else "no",
-            "matches": "no", "source": source}
+    if not proxies or not host or scheme not in ("http", "https"):
+        return {}
+    if urllib.request.proxy_bypass(host):
+        return {}
+    return {scheme: proxies[scheme]} if scheme in proxies else {}
 
 
 def webhook_open(req, timeout, proxies):
@@ -430,59 +360,22 @@ def webhook_open(req, timeout, proxies):
     return opener.open(req, timeout=timeout)
 
 
-def webhook_error_detail(exc, url, resolve=None):
-    """把 webhook 失败整理成脱敏诊断对象。只收类名、数字、布尔与枚举字符串：
-    不读 str(e)/repr(e)/响应体，不记录字符串 reason（可能带主机/地址）、
-    URL、密钥或请求头。未知项直接省略，代理状态未知标 "unknown"。
-    resolve 是代理决议函数（Deps.proxy_resolution 注入）；不传走模块级默认。"""
-    reason = getattr(exc, "reason", None)
-    detail = {
-        "type": type(exc).__name__,
-        "is_timeout": isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError),
-        "proxy": _proxy_diagnostic(url, resolve),
-    }
-    if isinstance(exc, urllib.error.HTTPError):
-        # HTTPError 是 URLError 子类；只保留状态码，服务端 reason 短语不收。
-        detail["http_status"] = exc.code
-        return detail
-    if isinstance(reason, BaseException):
-        detail["reason_type"] = type(reason).__name__
-    errno_obj, errno_val = None, None
-    for obj in (reason, exc):
-        # SSLError/SSLCertVerificationError 的 errno 是 OpenSSL 错误码，不是系统
-        # errno（如 1 会被误读成 EPERM）；证书校验码单独在 ssl_verify_code 里给。
-        if isinstance(obj, ssl.SSLError):
-            continue
-        if isinstance(obj, BaseException):
-            v = getattr(obj, "errno", None)
-            if isinstance(v, int):
-                errno_obj, errno_val = obj, v
-                break
-    if errno_val is not None:
-        detail["errno"] = errno_val
-        label = _errno_label(errno_obj, errno_val)
-        if label:
-            detail["errno_name"] = label
-    for obj in (reason, exc):
-        if isinstance(obj, ssl.SSLCertVerificationError):
-            code = getattr(obj, "verify_code", None)
-            if isinstance(code, int):
-                detail["ssl_verify_code"] = code
-            break
-    return detail
-
-
 def _is_retryable_webhook_error(exc):
-    """4xx（含 401/403/404）属于认证或请求错，不重试也不直连兜底；
-    传输层异常与 HTTP 5xx 可重试。"""
+    """4xx（含 401/403/404）属于认证或请求错，不重试；传输层异常与 HTTP 5xx
+    可重试。"""
     if isinstance(exc, urllib.error.HTTPError):
         return 500 <= exc.code < 600
     return True
 
 
 def _webhook_error_label(exc):
+    """失败只留一个脱敏标签：HTTP 状态码，或「外层类名[:reason 类名]」。
+    字符串 reason 为可能带主机/地址的自由文本，不进标签。"""
     if isinstance(exc, urllib.error.HTTPError):
         return f"HTTP {exc.code}"
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, BaseException):
+        return f"{type(exc).__name__}:{type(reason).__name__}"
     return type(exc).__name__
 
 
@@ -493,8 +386,8 @@ def notify_projection(result):
     可多值并存（echo_degraded/whole_segment/truncated），缺席＝完整且
     干净。折叠判据命中只进台账 turn_fold_hits，不进通知（#149）。error 通知只
     `ok:false`＋`error{kind,message,hints}` 三键，部分状态只进
-    台账、发送诊断只归 result。`target` 不再随通知交付（ADR-0025）。投影在 POST 前构造，
-    故不含 webhook/webhook_error/webhook_error_detail 等发送后才产生的诊断。"""
+    台账、发送诊断只归 result。`target` 不再随通知交付（ADR-0025）。投影在 POST 前
+    由 result 派生，故天然不含 release_id 与 webhook_error 等发送诊断。"""
     if not result.get("ok"):
         err = result.get("error") or {}
         return {"ok": False,
@@ -508,78 +401,49 @@ def notify_projection(result):
 
 def send_webhook(body, deps=None):
     """可选 webhook 完成通知（Grok Bot 等支持 webhook 唤醒的调用方用）。
-    env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，默认关。body 是调用方
-    预先序列化好的通知投影字节（notify_projection → json.dumps 一次），本函数不再
-    序列化、不改写：首发与所有重试、直连兜底复用同一组字节（ADR-0014）。
+    env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，默认关。body 是由 result
+    派生的通知投影字节（notify_projection → json.dumps 一次），本函数不再序列化、
+    不改写：首发与所有重试复用同一组字节。
     鉴权走 Authorization: Bearer <密钥>，不进日志、不进 stdout。
     webhook 只是通知，结果文件才是事实源：发失败不连累整轮。
-    出网默认跟随本机系统代理（见 webhook_proxy_resolution）：主出口最多尝试 3 次
-    （退避 0.5s、1.0s）；若用了代理且 3 次均因瞬态/5xx 失败，再强制直连（proxies={}）
-    兜底 1 次；HTTP 4xx 等非 5xx 状态码立刻失败、不重试也不兜底。
-    返回 (off/sent/failed, webhook_error, webhook_error_detail)；失败时
-    webhook_error 与 webhook_error_detail 保留主出口最后一次错误（与 detail["proxy"]
-    一致），另带 attempts（总尝试次数），走过直连兜底时附 fallback_direct 与
-    fallback_error，stderr 打印同一份脱敏诊断，都不含 URL/密钥/主机名/头内容。"""
+    出网跟随本机系统代理（见 proxy_for）：最多尝试 3 次（退避 0.5s、1.0s）；
+    HTTP 4xx 立刻失败、不重试。失败只留一个脱敏标签（"HTTP 401" 或
+    "URLError:SSLEOFError"），stderr 只打这个标签，不含 URL/密钥/主机名/头内容。
+    返回 (off/sent/failed, webhook_error)。"""
     deps = deps if deps is not None else Deps()
     url = deps.env.get("LOOP_WEBHOOK_URL")
     secret = deps.env.get("LOOP_WEBHOOK_SECRET")
     if not url or not secret:
-        return "off", None, None
+        return "off", None
     headers = {"Content-Type": "application/json",
                "Authorization": "Bearer " + secret}
-    proxies, _source = deps.proxy_resolution(url)
-    attempts = 0
-    primary_exc = None
-    max_primary = 1 + len(WEBHOOK_RETRY_DELAYS)
-    for i in range(max_primary):
-        attempts += 1
+    proxies = deps.proxy_resolution(url)
+    exc = None
+    for i in range(1 + len(WEBHOOK_RETRY_DELAYS)):
         try:
-            # 每次新建 Request：urllib ProxyHandler.proxy_open 会原地改写 req.host，复用会污染直连兜底
+            # 每次新建 Request：urllib ProxyHandler.proxy_open 会原地改写 req.host。
             req = urllib.request.Request(url, data=body, headers=headers, method="POST")
             with deps.http_open(req, WEBHOOK_TIMEOUT_S, proxies) as resp:
                 resp.read()
-            return "sent", None, None
+            return "sent", None
         except Exception as e:
-            primary_exc = e
+            exc = e
             if not _is_retryable_webhook_error(e):
                 break
             if i < len(WEBHOOK_RETRY_DELAYS):
                 deps.sleep(WEBHOOK_RETRY_DELAYS[i])
-    fallback_exc = None
-    fallback_direct = False
-    if proxies and _is_retryable_webhook_error(primary_exc):
-        fallback_direct = True
-        attempts += 1
-        try:
-            req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-            with deps.http_open(req, WEBHOOK_TIMEOUT_S, {}) as resp:
-                resp.read()
-            return "sent", None, None
-        except Exception as e:
-            fallback_exc = e
-    err = _webhook_error_label(primary_exc)
-    detail = webhook_error_detail(primary_exc, url, deps.proxy_resolution)
-    detail["attempts"] = attempts
-    if fallback_direct:
-        detail["fallback_direct"] = True
-        if fallback_exc is not None:
-            detail["fallback_error"] = _webhook_error_label(fallback_exc)
-    # 不打印 URL/密钥/头内容；状态码/类名定位失败面，detail 给证据，结果文件仍是事实源。
-    sys.stderr.write("[dispatch] webhook 发送失败：%s %s（结果文件仍是事实源）\n"
-                     % (err, json.dumps(detail, ensure_ascii=False, sort_keys=True)))
-    return "failed", err, detail
+    err = _webhook_error_label(exc)
+    # 不打印 URL/密钥/头内容；标签定位失败面，结果文件仍是事实源。
+    sys.stderr.write("[dispatch] webhook 发送失败：%s（结果文件仍是事实源）\n" % err)
+    return "failed", err
 
 
 def emit_result(deps, obj, result_path, notify_path):
-    """双产物交付（ADR-0014，#52 阶段一）。顺序：构造通知投影 → 只序列化一次 →
-    写通知记录 notify.json → 首次 POST → 必要重试（复用同一组字节）→ 写结果
-    result.json 并输出 stdout。通知记录字节与实际请求体完全相同（不追加换行），
-    无论 webhook 是否启用都生成。通知记录写失败仍尝试 POST，result 记
-    notify_record_error（异常类名）、stderr 打印诊断；不改退出码与 ok，不递归
-    生成第二条 error 通知。webhook: off/sent/failed 等发送诊断由本交付层追加进
-    result（封闭白名单投影之外），不进通知投影。stdout 一行 JSON，与结果文件逐字一致。尚未建立安全运行
-    路径的早期 error（result_path/notify_path 为 None）不构造通知记录，保留既有
-    error 输出与发送行为。"""
+    """交付（ADR-0027 决定 5；ADR-0029 S2 收窄发送诊断）：构造通知投影 → 只序列化
+    一次 → 首次 POST → 必要重试（复用同一组字节）→ 写结果 result.json 并输出
+    stdout（逐字一致）。webhook 失败时只在 result 追加 `webhook_error` 单字符串
+    （缺席＝正常或关闭），不进通知投影。尚未建立安全运行路径的早期 error
+    （result_path/notify_path 为 None）保留既有 error 输出与发送行为。"""
     body = json.dumps(notify_projection(obj), ensure_ascii=False).encode("utf-8")
     if notify_path is not None:
         try:
@@ -589,12 +453,9 @@ def emit_result(deps, obj, result_path, notify_path):
             obj["notify_record_error"] = type(e).__name__
             sys.stderr.write("[dispatch] 通知记录写入失败：%s %s（仍尝试唤醒；结果文件仍是事实源）\n"
                              % (type(e).__name__, e))
-    status, wh_err, wh_detail = send_webhook(body, deps)
-    obj["webhook"] = status
+    _status, wh_err = send_webhook(body, deps)
     if wh_err is not None:
         obj["webhook_error"] = wh_err
-        if wh_detail is not None:
-            obj["webhook_error_detail"] = wh_detail
     line = json.dumps(obj, ensure_ascii=False)
     if result_path is not None:
         try:
@@ -707,7 +568,7 @@ class Deps:
         return (self._run_cmd or run_cmd)(argv, timeout_s)
 
     def proxy_resolution(self, url):
-        return (self._proxy_resolution or webhook_proxy_resolution)(url)
+        return (self._proxy_resolution or proxy_for)(url)
 
 
 def request_from_args(args):

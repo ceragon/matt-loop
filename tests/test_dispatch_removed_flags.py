@@ -36,7 +36,7 @@ def main():
                 monotonic=lambda: 0.0, sleep=lambda s: None,
                 env={"TMPDIR": str(td)},
                 locate=lambda name, probe_dirs=None: "/fake/" + name,
-                proxy_resolution=lambda url: ({}, "none"))
+                proxy_resolution=lambda url: {})
             out, err = io.StringIO(), io.StringIO()
             try:
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

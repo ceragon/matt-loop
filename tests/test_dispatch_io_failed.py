@@ -81,7 +81,7 @@ def run_round(rid, w, *, setup=None, env=None):
                  "LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET,
                  **(env or {})},
             http_open=opener,
-            proxy_resolution=lambda url: ({}, "none"))
+            proxy_resolution=lambda url: {})
         result_text = (r.result_path.read_text(encoding="utf-8")
                        if r.result_path.is_file() else None)
         notify_bytes = (r.notify_path.read_bytes()

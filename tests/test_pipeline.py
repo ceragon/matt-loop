@@ -32,7 +32,7 @@ def make_deps(fake_world, *, env=None):
         hc_json=fake_world.hc_json, app_json=fake_world.app_json,
         monotonic=clock.monotonic, sleep=clock.sleep,
         env=dict(env or {}), locate=lambda name, probe_dirs=None: "/fake/" + name,
-        proxy_resolution=lambda url: ({}, "none"))
+        proxy_resolution=lambda url: {})
 
 
 def make_request(td, rid, *, extra_launch=False):

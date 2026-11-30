@@ -82,10 +82,10 @@ def loop_root(td):
 # dispatch 常量——契约漂移即红。
 ERROR_FIELDS = ("kind", "message", "hints")
 
-# result.json 封闭白名单之外、由交付层 emit_result 追加的发送诊断（ADR-0014/0027）：
-# 断言投影封闭性时先扣除这些键。测试侧字面重述、不 import dispatch 常量。
-RESULT_DELIVERY_FIELDS = frozenset(
-    {"webhook", "webhook_error", "webhook_error_detail", "notify_record_error"})
+# result.json 封闭白名单之外、由交付层 emit_result 追加的发送诊断（ADR-0027/0029 S2）：
+# 断言投影封闭性时先扣除这些键。webhook 成功/关闭不产生任何键；失败只加一个
+# webhook_error 单字符串。测试侧字面重述、不 import dispatch 常量。
+RESULT_DELIVERY_FIELDS = frozenset({"webhook_error"})
 
 
 def result_fields(res):
