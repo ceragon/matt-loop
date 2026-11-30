@@ -34,7 +34,7 @@ from fake_herdr import FakeHerdr
 from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
-def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
+def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
               expect_proc=None, reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
@@ -57,8 +57,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if rebuild:
-        argv += ["--rebuild"]
     if expect_proc is not None:
         argv += ["--expect-proc", expect_proc]
     if reset is not None:

@@ -501,10 +501,6 @@ def parse_args(argv=None):
                     "与 --cwd 独立（空间 folder 未必"
                     "等于终端 cwd）。只在需要 keep（pane 缺）时生效：目标≠当前 shown 才 "
                     "space.select→keep→复核→还原选中（用户接管即跳过）；pane 已在提前返回不抢")
-    ap.add_argument("--rebuild", action="store_true",
-                    help="强制重建（ADR-0009）：仅用户明示授权 kill 重建后传；只在 session_occupied 占位分支生效"
-                    "（其余分流误传 bad_args），只杀 idle/done 占位者（working/blocked 报 rebuild_busy），"
-                    "kill 后同名新建；放行必贴「将 kill <名字>（占位者摘要）并重建」")
     ap.add_argument("--expect-proc", help="身份预检：前台进程应含此子串（认 argv[0]/status.app，如 grok/claude；"
                     "foreground.name 不可靠——claude 实测为版本号，不作判据）")
     args = ap.parse_args(argv)
@@ -586,7 +582,6 @@ def request_from_args(args):
         cwd=args.cwd,
         display_name=args.display_name,
         space=args.space,
-        rebuild=args.rebuild,
         expect_proc=args.expect_proc,
     )
 

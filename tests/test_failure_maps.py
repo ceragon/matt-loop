@@ -125,14 +125,6 @@ def main():
     ])
     print("6 shell/agent ready tables: same op/stage, distinct prefixes ok")
 
-    # ---- 重建 kill 占位者 ----
-    check(pipeline._KILL_RULES, [
-        (failure("kill", None, "unavailable"),
-         ("launch_failed", "重建 kill 占位者失败：boom",
-          ["h1", "占位者未死；本轮停止，经用户放行后另起一轮"])),
-    ])
-    print("7 rebuild-kill table: launch_failed ok")
-
     # ---- await_result：wait_change 包装，未包装 get 原样穿透（显式 PASS 之二） ----
     check(pipeline._AWAIT_RESULT_RULES, [
         (failure("wait_change", None, "unavailable"),
@@ -141,7 +133,7 @@ def main():
         (failure("session", None, "unavailable"), None),
         (failure("session", None, "blocked"), None),
     ])
-    print("8 await-result table: wait wrapped, unwrapped get passes (explicit PASS) ok")
+    print("7 await-result table: wait wrapped, unwrapped get passes (explicit PASS) ok")
 
     # ---- 领养（app 源；hints 由调用方换成 retry，映射只给 reason/文案） ----
     check(pipeline._ADOPT_OPEN_RULES, [
@@ -160,7 +152,7 @@ def main():
         (failure("selected_space", None, "app_failed", source="app"),
          ("keep_error", "space.new 后 status 复核失败：boom", ["h1"])),
     ])
-    print("9 adopt tables: open/create/recheck map to adopt_reason + prefix ok")
+    print("8 adopt tables: open/create/recheck map to adopt_reason + prefix ok")
 
     # ---- keep 落地：三种领域失败 + 兜底 ----
     check(pipeline._KEEP_RULES, [
@@ -174,7 +166,7 @@ def main():
         (failure("keep", "something_else", "app_failed", source="app"),
          ("keep_error", "terminal.keep 失败：boom", ["h1"])),
     ])
-    print("10 keep table: keep_command/keep_poll/no_pane + catch-all ok")
+    print("9 keep table: keep_command/keep_poll/no_pane + catch-all ok")
 
     # ---- focus 进入：复核不符带「，keep 未发」后缀；其余 select_error ----
     check(pipeline._FOCUS_RULES, [
@@ -185,12 +177,12 @@ def main():
         (failure("focus", "space_verify", "app_failed", source="app"),
          ("select_error", "space.select 失败：boom", ["h1"])),
     ])
-    print("11 focus table: mismatch suffix + catch-all select_error ok")
+    print("10 focus table: mismatch suffix + catch-all select_error ok")
 
     # ---- op/stage 隔离：不属于该表的失败原样穿透（不是漏写） ----
-    passed(pipeline._SEND_RULES, failure("kill", None, "unavailable"))
+    passed(pipeline._SEND_RULES, failure("note", None, "unavailable"))
     passed(pipeline._ADOPT_OPEN_RULES, failure("focus", None, "app_failed", source="app"))
-    print("12 op/stage isolation: failures outside a table pass through ok")
+    print("11 op/stage isolation: failures outside a table pass through ok")
 
     print("ALL FAILURE MAP TESTS PASSED")
 

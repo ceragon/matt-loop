@@ -101,23 +101,21 @@ def main():
            lambda: w.hc_json(None, ["run", "--name", "claude-test", "--", "zsh", "-l"], 120))
     print("6 run creates shell terminal, name_taken arbitrated")
 
-    # 7 label/kill/rm：标签增删、kill 置 finished、rm 的 live 拒绝（schema kind=live）
+    # 7 label/rm：标签增删、rm 的 live 拒绝（schema kind=live）
     w = FakeHerdr()
     w.add_terminal(address="t99", name="claude-test")
-    r = w.hc_json(None, ["label", "t99", "loop=1", "loop-agent=claude"], 30)
+    r = w.hc_json(None, ["label", "t99", "loop=1"], 30)
     contract.check("hc.label", r)
-    assert r["labels"] == {"loop": "1", "loop-agent": "claude"}
-    w.hc_json(None, ["label", "t99", "loop-agent="], 30)
-    assert w.hc_json(None, ["get", "t99"], 30)["labels"] == {"loop": "1"}
+    assert r["labels"] == {"loop": "1"}
+    w.hc_json(None, ["label", "t99", "loop="], 30)
+    assert w.hc_json(None, ["get", "t99"], 30)["labels"] == {}
     raises("live", lambda: w.hc_json(None, ["rm", "t99"], 30))
-    r = w.hc_json(None, ["kill", "t99"], 120)
-    contract.check("hc.kill", r)
-    assert r["state"] == "finished"
+    w.session_killed_externally("t99")
     r = w.hc_json(None, ["rm", "t99"], 30)
     contract.check("hc.rm", r)
     assert r["removed"] == "t99"
     raises("not_found", lambda: w.hc_json(None, ["rm", "t99"], 30))
-    print("7 label/kill/rm semantics")
+    print("7 label/rm semantics")
 
     # 8 启动效果：agent 起来 / stuck_shell 卡壳 / die 死亡 / dialog 弹框 / wrong_agent
     for effect, check in [

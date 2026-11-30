@@ -7,7 +7,7 @@
 R（ADR-0021，#104）：残留兼容面（NamedFakeHc/run_case/从 reset 转口 FakeApp 的跨文件
 import/import 期环境写入）已删，棘轮白名单条目随之删除；隔离由 harness.run 的
 Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局）。
-共享常量迁 helpers 单一出处；run_round/_runs/_labels/_kills 活助手留本地。
+共享常量迁 helpers 单一出处；run_round/_runs/_labels 活助手留本地。
 覆盖：
   1 CLI 静态契约：--launch/--cwd 成对（单传 bad_args rc2）；--switch-agent/--exit-command/
     --exit-keys 已移除（argparse 拒）。
@@ -17,10 +17,8 @@ Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局
   2b 创建＋新鲜豁免：reset_skipped、切模型照跑、起始 skill 豁免、每条发送恰一次。
   3 复活快乐路径（不 run/不重写标签/终端级 turn 保留）；3b 复活新鲜豁免（turn>0 不看）；
     3c 复活 launch_required 同 id 重试。
-  4 占位呈报（无标签/标签不符）；4c 重建 idle 占位者（rebuilt＋旧 t 号）；
-    4d rebuild_busy（working/blocked/未自报拒杀）；4e --rebuild 误传 bad_args；
-    4f rebuild 缺 launch 先报 launch_required；4g kill 后 name_taken 竞态部分状态；
-    4h 标签符但前台身份不符→占位呈报＋--rebuild 可重建。
+  4 占位呈报（无标签/标签不符）；4h 标签符但前台身份不符→占位呈报。
+    （S4 起 loop 永不 kill 会话：重建路径与 --rebuild 已删。）
   5 finished→同名创建旧留审计；5b 创建 launch_required 同 id 重试；5c 非法会话名 bad_args；
     5d-5h launch_failed 各部分状态（发送失败/超时/终端死亡/身份不符/标签失败）；
     5i duplicate_release 优先；5j 复活 launch_failed 变体（发送失败/超时/死亡）。
@@ -37,7 +35,7 @@ from fake_herdr import FakeHerdr
 from helpers import PROMPT, LAUNCH, NAME, DISPLAY, timeout_clock, tmp_env, loop_root
 
 
-def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
+def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
               expect_proc=None, reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main",
               clock=None):
@@ -62,8 +60,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if rebuild:
-        argv += ["--rebuild"]
     if expect_proc is not None:
         argv += ["--expect-proc", expect_proc]
     if reset is not None:
@@ -87,10 +83,6 @@ def _labels(w):
     return [c for c in w.hc_calls if c[0] == "label"]
 
 
-def _kills(w):
-    return [c[1] for c in w.hc_calls if c[0] == "kill"]
-
-
 def _gets(w, addr):
     return sum(1 for c in w.hc_calls if c[0] == "get" and c[1] == addr)
 
@@ -98,8 +90,8 @@ def _gets(w, addr):
 def main():
     # 1 CLI 静态契约
     base = ["--target", NAME, "--release-id", "r1", "--prompt-file", "p.txt", "--space", "main"]
-    a = dispatch.parse_args(base + ["--launch", LAUNCH, "--cwd", "/proj", "--rebuild"])
-    assert a.launch == LAUNCH and a.cwd == "/proj" and a.rebuild is True
+    a = dispatch.parse_args(base + ["--launch", LAUNCH, "--cwd", "/proj"])
+    assert a.launch == LAUNCH and a.cwd == "/proj"
     for removed in (("--switch-agent", LAUNCH), ("--exit-command", "/exit"),
                     ("--exit-keys", "ctrl+d")):
         try:
@@ -214,7 +206,7 @@ def main():
     rc, res, led, td = run_round(w, "revive-happy-1",
                                  launch=LAUNCH, cwd="/proj", expect_proc="claude")
     assert rc == 0 and res["ok"], res
-    assert _runs(w) == [] and _labels(w) == [] and _kills(w) == [], "复活不 run/不重写标签/不 kill"
+    assert _runs(w) == [] and _labels(w) == [], "复活不 run/不重写标签"
     assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
     assert led["target"] == NAME and led["target_address"] == "t50", res
     assert "launched" not in led and led["turn"] == 8, res
@@ -266,7 +258,7 @@ def main():
     assert rc == 1 and res["error"]["kind"] == "session_occupied", res
     msg = res["error"]["message"]
     assert "t60" in msg and "grok" in msg and "turn=3" in msg and "idle" in msg, msg
-    assert w.sends == [] and _runs(w) == [] and _kills(w) == [] and led is None
+    assert w.sends == [] and _runs(w) == [] and led is None
     print("4 occupied (no loop label): session_occupied reports address/fg/turn/state, no side effects ok")
 
     # 4b 占位：loop 标签符不符（loop-agent=grok ≠ expect-proc claude）→ session_occupied
@@ -277,90 +269,11 @@ def main():
     w.add_tab(sp, terminals=["t60"])
     rc, res, led, td = run_round(w, "occ-label-1", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "session_occupied", res
-    assert w.sends == [] and _runs(w) == [] and _kills(w) == []
+    assert w.sends == [] and _runs(w) == []
     print("4b occupied (label mismatch): session_occupied ok")
 
-    # 4c 强制重建 idle 占位者：kill 旧→同名创建→打标签→启动→领养→主任务；
-    #    台账 rebuilt:true＋旧 t 号；台账 rebuild phase
-    w = FakeHerdr()
-    w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3, labels={})
-    w.add_space(name="main")
-    w.will_launch(LAUNCH, "agent")
-    rc, res, led, td = run_round(w, "rebuild-ok-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", rebuild=True)
-    assert rc == 0 and res["ok"], res
-    assert _kills(w) == [NAME], _kills(w)
-    runs = _runs(w)
-    assert len(runs) == 1 and runs[0][runs[0].index("--name") + 1] == NAME
-    new_addr = led["target_address"]
-    assert led["rebuilt"] is True and led["rebuilt_old_target"] == "t60", res
-    assert led["target_address"] == new_addr and led["launched"] is True, res
-    assert led["target"] == NAME and led["workspace"] == "adopted"
-    assert led["rebuilt"] is True and led["rebuilt_old_target"] == "t60"
-    assert w.sends[-1] == (new_addr, PROMPT, True), w.sends
-    print("4c rebuild idle occupant: kill->create->launch->adopt->main, rebuilt+old t reported ok")
-
-    # 4d rebuild 拒杀 working/blocked/未自报：rebuild_busy，零 kill、id 不消耗
-    for st in ("working", "blocked", None):
-        w = FakeHerdr()
-        if st is None:
-            w.add_terminal(address="t60", name=NAME, fg="shell", turn=3, labels={})
-        else:
-            w.add_terminal(address="t60", name=NAME, fg="wrong", status=st, turn=3, labels={})
-        sp = w.add_space(name="main")
-        w.add_tab(sp, terminals=["t60"])
-        rc, res, led, td = run_round(w, "rebuild-busy-%s" % st,
-                                     launch=LAUNCH, cwd="/proj", rebuild=True)
-        assert rc == 1 and res["error"]["kind"] == "rebuild_busy", (st, res)
-        assert _kills(w) == [] and w.sends == [] and led is None, st
-    print("4d rebuild working/blocked/unreported: rebuild_busy, never kill, id unconsumed ok")
-
-    # 4e --rebuild 误传（非占位分流）：bad_args rc2、零发送、id 不消耗
-    for scenario in ("existing", "create", "revive"):
-        w = FakeHerdr()
-        sp = w.add_space(name="main")
-        if scenario == "existing":
-            w.add_terminal(address="t50", name=NAME, fg="agent", turn=5,
-                           labels={"loop": "1", "loop-agent": "claude"})
-            w.add_tab(sp, terminals=["t50"])
-        elif scenario == "revive":
-            w.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
-                           labels={"loop": "1", "loop-agent": "claude"})
-            w.add_tab(sp, terminals=["t50"])
-        rc, res, led, td = run_round(w, "rebuild-misuse-%s" % scenario,
-                                     launch=LAUNCH, cwd="/proj", expect_proc="claude",
-                                     rebuild=True)
-        assert rc == 2 and res["error"]["kind"] == "bad_args", (scenario, res)
-        assert w.sends == [] and _kills(w) == [] and _runs(w) == [] and led is None
-    print("4e --rebuild misuse on existing/create/revive: bad_args rc2, id unconsumed ok")
-
-    # 4f rebuild 缺 --launch：launch_required 先于 rebuild_busy（预检顺序）
-    w = FakeHerdr()
-    w.add_terminal(address="t60", name=NAME, fg="wrong", status="working", turn=3, labels={})
-    sp = w.add_space(name="main")
-    w.add_tab(sp, terminals=["t60"])
-    rc, res, led, td = run_round(w, "rebuild-nolaunch-1", rebuild=True)
-    assert rc == 2 and res["error"]["kind"] == "launch_required", res
-    assert _kills(w) == [] and led is None
-    print("4f rebuild without --launch: launch_required before rebuild_busy ok")
-
-    # 4g kill 后创建失败（name_taken 竞态）：launch_failed 带部分状态（旧会话已死、新会话未成）
-    w = FakeHerdr()
-    w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3, labels={})
-    w.add_space(name="main")
-    w.fail("run", "error", kind="name_taken")
-    rc, res, led, td = run_round(w, "rebuild-race-1", launch=LAUNCH, cwd="/proj",
-                                 rebuild=True)
-    assert rc == 1 and res["error"]["kind"] == "launch_failed", res
-    assert "name_taken" in res["error"]["message"], res
-    assert _kills(w) == [NAME] and len(_runs(w)) == 1
-    assert led["rebuilt"] is True and led["rebuilt_old_target"] == "t60", res
-    assert "launched" not in led, "新会话未成"
-    assert led["phase"] == "error:launch_failed" and led["rebuilt"] is True
-    print("4g kill-then-create name_taken race: launch_failed with rebuilt partial state ok")
-
     # 4h 占位：loop 标签符但前台是别的 agent（身份不符）→ session_occupied 呈报；
-    #    --rebuild 可重建（kill idle 占位者→同名创建），不被误拒 bad_args
+    #    不建不 kill、零发送、id 不消耗（loop 永不 kill 会话，换 kind 靠人手动关 tab）
     w = FakeHerdr()
     w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3,
                    labels={"loop": "1", "loop-agent": "claude"})
@@ -369,13 +282,8 @@ def main():
     rc, res, led, td = run_round(w, "occ-fg-1", expect_proc="claude")
     assert rc == 1 and res["error"]["kind"] == "session_occupied", res
     assert "t60" in res["error"]["message"] and "grok" in res["error"]["message"]
-    assert _kills(w) == [] and w.sends == [] and led is None
-    w.will_launch(LAUNCH, "agent")
-    rc, res, led, td = run_round(w, "occ-fg-rebuild", expect_proc="claude",
-                                 launch=LAUNCH, cwd="/proj", rebuild=True)
-    assert rc == 0 and res["ok"], res
-    assert _kills(w) == [NAME] and led["rebuilt"] is True and led["launched"] is True
-    print("4h occupied (labeled, foreign foreground): reported; --rebuild works ok")
+    assert _runs(w) == [] and w.sends == [] and led is None
+    print("4h occupied (labeled, foreign foreground): reported, no create/kill ok")
 
     # 5 finished→同名创建：旧条目按 t 号留审计，名字解析到新 live
     w = FakeHerdr()

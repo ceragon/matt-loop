@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""test_gate_route.py — 分流后闸纯函数 gate_route(route, session, request)（P1，ADR-0020 决定 4）。
+"""test_gate_route.py — 分流后闸纯函数 gate_route(route, session, request)（P1，ADR-0020 决定 4；ADR-0029 S4）。
 
 跑法：python3 tests/test_gate_route.py
 缝：dispatch.gate_route 纯函数直调（无 I/O、不碰 ctx/台账）。表驱动覆盖原次序：
-占位四后缀文案 → launch_required → display_name_required → 非法会话名 →
-rebuild_busy，并逐个钉相邻双命中（占位先于新鲜闸、launch 先于 display_name、
-display_name 先于非法名、非法名/display_name 先于 rebuild_busy）。
+占位四后缀文案 → launch_required → display_name_required → 非法会话名，
+并逐个钉相邻双命中（占位先于新鲜闸、launch 先于 display_name、
+display_name 先于非法名）。
 """
 from types import SimpleNamespace
 
@@ -29,7 +29,7 @@ WRONG_STATUS = {"app": "grok", "state": "idle"}
 
 
 def req(**over):
-    kw = {"target": "claude-test", "expect_proc": "claude", "rebuild": False,
+    kw = {"target": "claude-test", "expect_proc": "claude",
           "launch": "zsh -l", "display_name": "Test Tab"}
     kw.update(over)
     return SimpleNamespace(**kw)
@@ -37,7 +37,7 @@ def req(**over):
 
 R = dispatch.Route
 OCCUPIED_HINTS = [
-    "呈报占位者给用户；确需重建须经用户显式授权后带 --rebuild（只杀 idle/done）",
+    "呈报占位者给用户；请用户在 herdr-app 手动关 tab 后重试（换 kind／cwd 同一做法）",
     "或换 --target 到另一命名会话；不建不 kill、零发送、id 不消耗",
 ]
 LAUNCH_HINTS = [
@@ -51,7 +51,6 @@ DISPLAY_HINTS = [
 NAME_HINTS = [
     "--target 推荐传会话名（<kind>-<repo> 或 bot slug）；t 号是保留地址、不能作名字",
 ]
-BUSY_HINTS = ["等占位者落定或请用户到屏幕前处理；kill 只在 idle/done 时执行"]
 
 
 def err(kind, message, hints, returncode):
@@ -119,7 +118,7 @@ CASES = [
      req(display_name=None),
      err("display_name_required", "目标是空闲 shell，复活需要 --display-name",
          DISPLAY_HINTS, 2)),
-    # —— 非法会话名（create/rebuild 才查） ——
+    # —— 非法会话名（只有 create 才查） ——
     ("创建：非法会话名（含空格）→ bad_args",
      R.create, None, req(target="Bad Name"),
      err("bad_args", "--target Bad Name 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
@@ -128,34 +127,8 @@ CASES = [
      R.create, None, req(target="t7"),
      err("bad_args", "--target t7 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
          NAME_HINTS, 2)),
-    ("重建：非法名先于 rebuild_busy（双命中）",
-     R.rebuild, sess(address="t64", turn=3, labels={}, foreground=WRONG_FG,
-                     status={"app": "grok", "state": "working"}),
-     req(target="T7"),
-     err("bad_args", "--target T7 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
-         NAME_HINTS, 2)),
     ("复活：不查会话名（空闲 shell 已有名字）", R.revive,
      sess(foreground=SHELL_FG, status=None), req(target="Anything Goes"), None),
-    # —— rebuild_busy（最后一道） ——
-    ("重建：占位者 working → rebuild_busy",
-     R.rebuild, sess(address="t65", turn=3, labels={}, foreground=WRONG_FG,
-                     status={"app": "grok", "state": "working"}),
-     req(),
-     err("rebuild_busy", "占位者状态是 working，不是 idle/done，拒杀", BUSY_HINTS, 1)),
-    ("重建：占位者未自报 → rebuild_busy",
-     R.rebuild, sess(address="t66", turn=3, labels={}, foreground=WRONG_FG,
-                     status=None),
-     req(),
-     err("rebuild_busy", "占位者状态是 未自报，不是 idle/done，拒杀", BUSY_HINTS, 1)),
-    ("重建双命中：缺 display_name 先于 rebuild_busy",
-     R.rebuild, sess(address="t67", turn=3, labels={}, foreground=WRONG_FG,
-                     status={"app": "grok", "state": "working"}),
-     req(display_name=None),
-     err("display_name_required", "强制重建需要 --display-name", DISPLAY_HINTS, 2)),
-    ("重建：idle 占位者 → 放行", R.rebuild,
-     sess(address="t68", turn=3, labels={}, foreground=WRONG_FG,
-          status={"app": "grok", "state": "idle"}),
-     req(), None),
     # —— 既有路径不查新鲜闸 ——
     ("既有：缺 launch/display_name 也不报错（复用轮）",
      R.existing, sess(), req(launch=None, display_name=None), None),

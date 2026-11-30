@@ -15,7 +15,6 @@
   "cwd": "/proj",
   "display_name": "LoopEng_测试任务",
   "space": "<TMP>/newspace",
-  "rebuild": false,
   "phase": "done",
   "created_at": "<TS>",
   "target_address": "t100",
@@ -98,7 +97,6 @@
     "cwd": "/proj",
     "display_name": "LoopEng_测试任务",
     "space": "<TMP>/newspace",
-    "rebuild": false,
     "phase": "launch_running",
     "created_at": "<TS>"
    }

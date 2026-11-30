@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""test_classify.py — 五路分流纯函数 classify(session|None, request)（P1，ADR-0020 决定 4）。
+"""test_classify.py — 四路分流纯函数 classify(session|None, request)（P1，ADR-0020 决定 4；ADR-0029 S4）。
 
 跑法：python3 tests/test_classify.py
 缝：dispatch.classify 纯函数直调（无 I/O、无全局替换、不碰 ctx）。
-request 是鸭子类型：本函数只读 expect_proc 与 rebuild 两个字段；P2 的冻结
-Request 可直接接上。表驱动覆盖五路分流、标签/身份/shell 判定、
-occupied→rebuild 升格、--rebuild 误传、非 live/finished → not_idle。
+request 是鸭子类型：本函数只读 expect_proc（S4 第一个切片；身份判据的下一个切片会
+一并收掉）。表驱动覆盖四路分流、标签/身份/shell 判定、非 live/finished → not_idle。
 """
 from types import SimpleNamespace
 
@@ -30,17 +29,11 @@ WRONG_STATUS = {"app": "grok", "state": "idle"}
 
 
 def req(**over):
-    kw = {"expect_proc": "claude", "rebuild": False}
+    kw = {"expect_proc": "claude"}
     kw.update(over)
     return SimpleNamespace(**kw)
 
 
-MISUSE = {
-    "kind": "bad_args",
-    "message": "--rebuild 只在 session_occupied 占位分支生效，其余分流误传",
-    "hints": ["去掉 --rebuild；强制重建仅用于用户显式授权 kill 占位者后同名重建"],
-    "returncode": 2,
-}
 NOT_IDLE = {"kind": "not_idle", "message": "目标终端已结束，不发送",
             "hints": [], "returncode": 1}
 
@@ -62,15 +55,6 @@ CASES = [
     ("前台 shell 但 status 非 null（异常态）→ 占位",
      sess(foreground=SHELL_FG, status={"app": "x", "state": "idle"}),
      req(), "occupied"),
-    ("occupied＋--rebuild → 强制重建升格",
-     sess(labels={}), req(rebuild=True), "rebuild"),
-    ("occupied＋--rebuild 但占位者 working → 仍是 rebuild（busy 由 gate_route 报）",
-     sess(labels={}, status={"app": "grok", "state": "working"}),
-     req(rebuild=True), "rebuild"),
-    ("--rebuild 误传创建分流 → bad_args", None, req(rebuild=True), MISUSE),
-    ("--rebuild 误传既有分流 → bad_args", sess(), req(rebuild=True), MISUSE),
-    ("--rebuild 误传复活分流 → bad_args",
-     sess(foreground=SHELL_FG, status=None), req(rebuild=True), MISUSE),
     ("live 但状态既非 live 也非 finished → not_idle",
      sess(state="ended"), req(), NOT_IDLE),
 ]
@@ -99,12 +83,12 @@ def main():
                 raise AssertionError(f"{label}: 未抛错")
         print(f"{i} {label} ok")
 
-    # fresh 派生：create/revive/rebuild 为新鲜会话，existing/occupied 不是
+    # fresh 派生：create/revive 为新鲜会话，existing/occupied 不是
     assert {r for r in dispatch.Route if r.is_fresh} == {
-        dispatch.Route.create, dispatch.Route.revive, dispatch.Route.rebuild}
+        dispatch.Route.create, dispatch.Route.revive}
     assert not dispatch.Route.existing.is_fresh
     assert not dispatch.Route.occupied.is_fresh
-    print("fresh derivation (create/revive/rebuild) ok")
+    print("fresh derivation (create/revive) ok")
     print("ALL CLASSIFY TESTS PASSED")
 
 

@@ -146,7 +146,7 @@ class FakeHerdr:
     # ---- 旋钮：故障与延迟共用「命令、模式、参数」三元组 ----
 
     # noop（命令成功但效果不落地）只对写命令有意义；只读命令声明即报错。
-    _NOOP_OK = frozenset({"send", "label", "kill", "rm", "terminal.keep",
+    _NOOP_OK = frozenset({"send", "label", "rm", "terminal.keep",
                           "space.select", "space.new", "tab.close", "tab.rename"})
     # 延迟组合白名单：land_after＝效果在第 N 次观察时落地；vanish＝条目直接被收走。
     _DELAY_OK = frozenset({("terminal.keep", "land_after"),
@@ -175,7 +175,7 @@ class FakeHerdr:
                              "nth": nth, "n": 0})
 
     # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋5 个 do）。
-    _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "kill", "rm",
+    _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "rm",
                             "status", "ls", "space.new", "space.select",
                             "terminal.keep", "tab.close", "tab.rename"})
 
@@ -311,11 +311,6 @@ class FakeHerdr:
                         d["labels"][k] = v
                     else:
                         d["labels"].pop(k, None)
-            ret = self._terminal_json(d)
-        elif cmd == "kill":
-            d = self._require(args[1])
-            if not noop:
-                self._finish(d, reason="killed", exit_code=None)
             ret = self._terminal_json(d)
         elif cmd == "rm":
             d = self._terminals.get(args[1])

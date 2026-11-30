@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """test_dispatch_removed_flags.py — 已删 flag 的硬切验收（ADR-0029 决定 6）。
 
-S1 删掉的 7 个时间/记录旋钮，以及 S3 删掉的 `--reset`／`--target-model`：
-旧 flag 传给新版：argparse 原生 rc 2、stderr 报 unrecognized argument、零发送、
-不开台账、不消耗放行 id；不包装成 loop 的 JSON error（stdout 为空）。
+S1 删掉的 7 个时间/记录旋钮、S3 删掉的 `--reset`／`--target-model`，以及 S4
+删掉的 `--rebuild`／`--expect-proc`：旧 flag 传给新版：argparse 原生 rc 2、
+stderr 报 unrecognized argument、零发送、不开台账、不消耗放行 id；不包装成
+loop 的 JSON error（stdout 为空）。
 """
 import contextlib
 import io
@@ -14,26 +15,29 @@ import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
 from harness import dispatch
 from helpers import argv, world
 
-# 逐个删掉的 flag 及其示例值（值形态只用于让 argparse 走到「未知参数」）。
+# 逐个删掉的 flag 及其示例 argv（值形态只用于让 argparse 走到「未知参数」；
+# --rebuild 是原先的开关，无值）。
 REMOVED = (
-    ("--wall-clock", "5"),
-    ("--check-in", "1"),
-    ("--settle-seconds", "0.01"),
-    ("--settle-checks", "2"),
-    ("--adopt-timeout", "0.05"),
-    ("--adopt-poll", "0.001"),
-    ("--loop-dir", "example-loop"),
+    ("--wall-clock", ["--wall-clock", "5"]),
+    ("--check-in", ["--check-in", "1"]),
+    ("--settle-seconds", ["--settle-seconds", "0.01"]),
+    ("--settle-checks", ["--settle-checks", "2"]),
+    ("--adopt-timeout", ["--adopt-timeout", "0.05"]),
+    ("--adopt-poll", ["--adopt-poll", "0.001"]),
+    ("--loop-dir", ["--loop-dir", "example-loop"]),
     # S3：前置命令合并为可重复的 --prestep（不留别名）。
-    ("--reset", "clear"),
-    ("--target-model", "example-model"),
+    ("--reset", ["--reset", "clear"]),
+    ("--target-model", ["--target-model", "example-model"]),
+    # S4：loop 永不 kill 会话。
+    ("--rebuild", ["--rebuild"]),
 )
 
 
 def main():
-    for flag, value in REMOVED:
+    for flag, extra in REMOVED:
         w = world()
         with tempfile.TemporaryDirectory() as td:
-            a = argv(td, "removed-" + flag.lstrip("-"), extra=[flag, value])
+            a = argv(td, "removed-" + flag.lstrip("-"), extra=extra)
             # 即使 argparse 误收，也只在假世界里跑，绝不碰真实 hc/herdr。
             deps = dispatch.Deps(
                 hc_json=w.hc_json, app_json=w.app_json,

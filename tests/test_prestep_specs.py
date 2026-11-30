@@ -6,7 +6,7 @@
   - 可重复前置按给出次序保留，不设上限；
   - 重置闸判据：去首尾空白按空白切首词、精确等于 /clear /new /compact，
     区分大小写、带参数也算、首词不精确（/clear-all）不算；
-  - 新鲜会话（create/revive/rebuild）逐条跳过重置命中，其余前置照跑。
+  - 新鲜会话（create/revive）逐条跳过重置命中，其余前置照跑。
 """
 from types import SimpleNamespace
 
@@ -46,8 +46,6 @@ CASES = [
      (spec("/clear", True, skipped=True), spec("/model opus", False))),
     ("复活（新鲜）只跳过重置命中", req("/model opus", "/new"), R.revive,
      (spec("/model opus", False), spec("/new", True, skipped=True))),
-    ("强制重建（新鲜）同规则", req("/compact"), R.rebuild,
-     (spec("/compact", True, skipped=True),)),
     ("新鲜会话没有重置命中 → 不记跳过", req("/model opus"), R.create,
      (spec("/model opus", False),)),
 ]

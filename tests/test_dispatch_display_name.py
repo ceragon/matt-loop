@@ -33,7 +33,7 @@ from fake_herdr import FakeHerdr
 from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
-def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
+def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
               expect_proc=None, reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
@@ -56,8 +56,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if rebuild:
-        argv += ["--rebuild"]
     if expect_proc is not None:
         argv += ["--expect-proc", expect_proc]
     if reset is not None:
@@ -91,10 +89,6 @@ def _runs(w):
     return [c for c in w.hc_calls if c[0] == "run"]
 
 
-def _kills(w):
-    return [c[1] for c in w.hc_calls if c[0] == "kill"]
-
-
 def main():
     # T1 创建缺 --display-name（launch/cwd 齐）：display_name_required rc2、
     #    零发送、无台账（id 不消耗）；补参同 id 重试成功
@@ -112,31 +106,24 @@ def main():
     assert led["display_name"] == DISPLAY, res
     print("T1 create display_name_required: rc2 id unconsumed, same-id retry ok")
 
-    # T2 复活/重建缺 --display-name：同 T1（rc2、零发送/零 kill、id 不消耗、补参同 id 重试）
-    for scenario in ("revive", "rebuild"):
-        w = FakeHerdr()
-        if scenario == "revive":
-            w.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
-                           labels={"loop": "1", "loop-agent": "claude"})
-            _main_space(w, panes=("t50",))
-            kw = {}
-        else:
-            w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle",
-                           turn=3, labels={})
-            _main_space(w, panes=("t60",))
-            kw = {"rebuild": True}
-        w.will_launch(LAUNCH, "agent")
-        td = tempfile.mkdtemp()
-        rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
-                                    cwd="/proj", expect_proc="claude", display_name=None,
-                                    td=td, **kw)
-        assert rc == 2 and res["error"]["kind"] == "display_name_required", (scenario, res)
-        assert w.sends == [] and _runs(w) == [] and _kills(w) == [] and led is None, scenario
-        rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
-                                    cwd="/proj", expect_proc="claude", display_name=DISPLAY,
-                                    td=td, **kw)
-        assert rc == 0 and res["ok"] and led["display_name"] == DISPLAY, (scenario, res)
-    print("T2 revive/rebuild display_name_required: rc2 id unconsumed, same-id retry ok")
+    # T2 复活缺 --display-name：同 T1（rc2、零发送、id 不消耗、补参同 id 重试）
+    scenario = "revive"
+    w = FakeHerdr()
+    w.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
+                   labels={"loop": "1", "loop-agent": "claude"})
+    _main_space(w, panes=("t50",))
+    w.will_launch(LAUNCH, "agent")
+    td = tempfile.mkdtemp()
+    rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
+                                cwd="/proj", expect_proc="claude", display_name=None,
+                                td=td)
+    assert rc == 2 and res["error"]["kind"] == "display_name_required", (scenario, res)
+    assert w.sends == [] and _runs(w) == [] and led is None, scenario
+    rc, res, led, _ = run_round(w, "dn-%s-req" % scenario, launch=LAUNCH,
+                                cwd="/proj", expect_proc="claude", display_name=DISPLAY,
+                                td=td)
+    assert rc == 0 and res["ok"] and led["display_name"] == DISPLAY, (scenario, res)
+    print("T2 revive display_name_required: rc2 id unconsumed, same-id retry ok")
 
     # T3 机械校验边界：空/65 字/含换行/含控制字符 → bad_args rc2、零发送、id 不消耗；
     #    任何分流都校验（创建＋既有两条路径都试）。64 字中文含空格通过；不校验式样。

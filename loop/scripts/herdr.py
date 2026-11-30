@@ -83,7 +83,7 @@ _PROCESS_KINDS = frozenset({"missing_tool", "tool_timeout", "hc_output",
 
 @dataclass(frozen=True)
 class Session:
-    """一次 hc get / run / label / kill 的领域投影；raw 供台账逐字记录。"""
+    """一次 hc get / run / label 的领域投影；raw 供台账逐字记录。"""
 
     address: str | None
     state: str | None
@@ -431,10 +431,6 @@ class Herdr:
                 op="read", source="hc", stage="missing_text", detail=raw,
                 partial_facts={"raw": raw})
         return Readback(text=text, raw=raw)
-
-    def kill(self, target):
-        """kill 目标；返回值无人消费（结束状态经 `session()` 读回）。"""
-        self._hc(["kill", target], SEND_GUARD_S, op="kill")
 
     # ---- 空间簇 ----
 

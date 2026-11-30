@@ -43,7 +43,7 @@ def make_request(td, rid, *, extra_launch=False):
         prestep=(),
         launch="claude --dangerously-skip-permissions" if extra_launch else None,
         cwd="/proj" if extra_launch else None, display_name=None,
-        space="main", rebuild=False, expect_proc=None)
+        space="main", expect_proc=None)
 
 
 class BoomWorld:
@@ -142,7 +142,7 @@ def main():
         assert all(led[k] == state.facts[k] for k in backfilled), led
         pos = [keys.index(k) for k in backfilled]
         assert pos == sorted(pos), "补写键序稳定（字典序），与 facts 写入次序无关"
-        assert keys.index("rebuild") < pos[0] and pos[-1] < keys.index("phase"), \
+        assert keys.index("space") < pos[0] and pos[-1] < keys.index("phase"), \
             "补写段落在请求回显之后、phase 之前"
         assert "adopt_reason" not in led, "缺的键不补造 null"
         # open 后 fact() 照旧即时镜像。

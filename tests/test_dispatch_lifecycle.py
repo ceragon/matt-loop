@@ -27,7 +27,7 @@ from fake_herdr import FakeHerdr
 from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
-def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
+def run_round(w, rid, *, target=NAME, launch=None, cwd=None,
               expect_proc=None, reset=None, model=None, prompt=PROMPT,
               pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
@@ -50,8 +50,6 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         display_name = DISPLAY if launch is not None else None
     if display_name is not None:
         argv += ["--display-name", display_name]
-    if rebuild:
-        argv += ["--rebuild"]
     if expect_proc is not None:
         argv += ["--expect-proc", expect_proc]
     if reset is not None:
@@ -96,18 +94,7 @@ def main():
     assert rc == 0 and res["ok"], res
     runs = _runs(w)
     assert len(runs) == 1 and "--no-parent" in runs[0], runs
-    # 重建路径同形状
-    w = FakeHerdr()
-    w.add_terminal(address="t60", name=NAME, fg="wrong", status="idle", turn=3, labels={})
-    w.add_space(name="main")
-    w.will_launch(LAUNCH, "agent")
-    rc, res, led, td = run_round(w, "life-noparent-rebuild",
-                                 launch=LAUNCH, cwd="/proj", expect_proc="claude",
-                                 rebuild=True)
-    assert rc == 0 and res["ok"], res
-    runs = _runs(w)
-    assert len(runs) == 1 and "--no-parent" in runs[0], runs
-    print("1 Bug1 no-parent: create/rebuild hc run carries --no-parent ok")
+    print("1 Bug1 no-parent: create hc run carries --no-parent ok")
 
     # 2 Bug3：卡弹框 → 领养先于等就绪执行，会话可见（恒可见不变量），整轮停、不发主任务
     w = FakeHerdr()

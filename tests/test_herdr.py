@@ -211,16 +211,14 @@ def session_operations():
     h, _ = make_herdr(w)
     s = h.create_session("claude-test", "/proj")
     assert s.address and s.live and s.turn == 0
-    h.label_session("claude-test", ["loop=1", "loop-agent=claude"])
-    assert h.session("claude-test").labels == {"loop": "1", "loop-agent": "claude"}
+    h.label_session("claude-test", ["loop=1"])
+    assert h.session("claude-test").labels == {"loop": "1"}
     w.screen(s.address, "屏幕内容")
     assert h.read("claude-test", 10) == "屏幕内容"
     change = h.wait_change("claude-test", 1)
     assert isinstance(change, Change)
     assert change.reason == "status" and change.raw["terminal"] == s.address
-    h.kill("claude-test")
-    assert h.session(s.address).finished is True
-    print("13 create_session/label_session/read/wait_change/kill effects observable")
+    print("13 create_session/label_session/read/wait_change effects observable")
 
     # read 缺 text 键不得静默返回 None：按输出层失败抛 HerdrFailure（hc_output）
     def read_without_text(hc_bin, args, timeout_s):

@@ -163,7 +163,6 @@ class Request:
     cwd: str | None
     display_name: str | None
     space: str
-    rebuild: bool
     expect_proc: str | None
 
 
@@ -294,17 +293,16 @@ def check_structure_and_tools(deps):
 
 
 class Route(enum.Enum):
-    """五路分流结果（ADR-0020 决定 4）；is_fresh 取代可变的局部 fresh。"""
+    """四路分流结果（ADR-0020 决定 4；ADR-0029 S4）；is_fresh 取代可变的局部 fresh。"""
 
     create = "create"
     revive = "revive"
-    rebuild = "rebuild"
     existing = "existing"
     occupied = "occupied"
 
     @property
     def is_fresh(self):
-        return self in (Route.create, Route.revive, Route.rebuild)
+        return self in (Route.create, Route.revive)
 
 
 def _label_ok(session, expect_proc):
@@ -315,12 +313,12 @@ def _label_ok(session, expect_proc):
 
 
 def classify(session, request):
-    """五路分流纯函数（ADR-0020 决定 4）：create／revive／rebuild／existing／occupied。
+    """四路分流纯函数（ADR-0020 决定 4；ADR-0029 S4）：create／revive／existing／occupied。
 
     session 为 None（not_found）或 state=="finished"→create；状态既非 live 也非
     finished 时抛 not_idle（原生语义不变）。live 按 loop 标签、前台 shell/agent
-    身份判定；occupied 且 --rebuild → rebuild（升格并入）；--rebuild 误传其他
-    分流 → bad_args。无 I/O、不碰 ctx；request 只读 expect_proc 与 rebuild。
+    身份判定；loop 永不 kill 会话，占位只呈报。无 I/O、不碰 ctx；request 只读
+    expect_proc。
     """
     if session is None or session.state == "finished":
         route = Route.create
@@ -334,21 +332,14 @@ def classify(session, request):
         route = Route.existing    # 前台 agent 身份符＋标签符→既有路径
     else:
         route = Route.occupied    # 别的 agent/程序（身份不符），或 shell 异常态
-    if route is Route.occupied and request.rebuild:
-        route = Route.rebuild
-    if request.rebuild and route is not Route.rebuild:
-        raise DispatchError(
-            "bad_args", "--rebuild 只在 session_occupied 占位分支生效，其余分流误传",
-            ["去掉 --rebuild；强制重建仅用于用户显式授权 kill 占位者后同名重建"],
-            returncode=2)
     return route
 
 
 def gate_route(route, session, request):
     """分流后闸纯函数（ADR-0020 决定 4）：原次序逐字——
 
-    占位报 session_occupied（四种后缀文案在此构造）→ 新鲜路径 launch_required →
-    display_name_required → 非法会话名（create/rebuild）→ rebuild_busy。
+    占位报 session_occupied（后缀文案在此构造）→ 新鲜路径 launch_required →
+    display_name_required → 非法会话名（create）。
     只读输入、只抛既有 DispatchError；不写 ctx/台账。
     """
     if route is Route.occupied:
@@ -368,14 +359,13 @@ def gate_route(route, session, request):
             f"会话名 {request.target} 被占用：{session.address or request.target} "
             f"前台={fg_desc} turn={session.turn} 状态={session.status_state or '未自报'}"
             + suffix,
-            ["呈报占位者给用户；确需重建须经用户显式授权后带 --rebuild（只杀 idle/done）",
+            ["呈报占位者给用户；请用户在 herdr-app 手动关 tab 后重试（换 kind／cwd 同一做法）",
              "或换 --target 到另一命名会话；不建不 kill、零发送、id 不消耗"],
         )
     if not route.is_fresh:
         return
     why = {"create": "目标会话不存在或已死，创建",
-           "revive": "目标是空闲 shell，复活",
-           "rebuild": "强制重建"}[route.value]
+           "revive": "目标是空闲 shell，复活"}[route.value]
     if not request.launch:
         raise DispatchError(
             "launch_required",
@@ -390,7 +380,7 @@ def gate_route(route, session, request):
             ["补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）",
              "显示名须随放行一并贴出，见 SKILL.md"],
             returncode=2)
-    if route in (Route.create, Route.rebuild) and (
+    if route is Route.create and (
             not SESSION_NAME_RE.match(request.target)
             or RESERVED_ID_RE.match(request.target)):
         raise DispatchError(
@@ -398,12 +388,6 @@ def gate_route(route, session, request):
             f"--target {request.target} 不是合法会话名（1–32 位 a-z0-9-_），无法创建",
             ["--target 推荐传会话名（<kind>-<repo> 或 bot slug）；t 号是保留地址、不能作名字"],
             returncode=2)
-    if route is Route.rebuild and session.status_state not in ("idle", "done"):
-        raise DispatchError(
-            "rebuild_busy",
-            f"占位者状态是 {session.status_state or '未自报'}，不是 idle/done，拒杀",
-            ["等占位者落定或请用户到屏幕前处理；kill 只在 idle/done 时执行"],
-        )
 
 
 @dataclass(frozen=True)
@@ -1410,7 +1394,6 @@ def open_ledger(state, admitted):
         "cwd": request.cwd,
         "display_name": request.display_name,
         "space": request.space,
-        "rebuild": request.rebuild,
     }
     # 预检期 facts 全量补写（ADR-0022 决定 2 改判，ADR-0027 决定 5 配套）：预检领养
     # （既有/复活路径）在写台账前，无 phase 可记；open 时已进 ctx 的 facts
@@ -1426,29 +1409,15 @@ def open_ledger(state, admitted):
     state.journal.open(initial)
 
 
-# 重建 kill 占位者。
-_KILL_RULES = (
-    Rule("kill", None, kind="launch_failed", prefix="重建 kill 占位者失败：",
-         hints=("占位者未死；本轮停止，经用户放行后另起一轮",)),
-)
-
-
 def bring_up(state, herdr):
-    """阶段 6 bring_up：Route 三选一（create/rebuild 前置链、revive 原地复活、existing 空）。"""
+    """阶段 6 bring_up：Route 三选一（create 前置链、revive 原地复活、existing 空）。
+
+    loop 永不 kill 会话（ADR-0029 S4）：换 kind／cwd 由人在 herdr-app 手动关 tab，
+    下一轮 finished → create 自然重建。
+    """
     request = state.request
     route = state.route
-    if route in (Route.create, Route.rebuild):
-        if route is Route.rebuild:
-            # 强制重建（ADR-0009，用户显式授权）：只杀 idle/done 占位者（预检已核）。
-            state.phase("rebuild_killing")
-            try:
-                herdr.kill(request.target)
-            except HerdrFailure as e:
-                raise translate(e, _KILL_RULES)
-            state.fact("rebuilt", True)
-            state.fact("rebuilt_old_target", state.facts.get("target_address"))
-            state.phase(None, rebuilt=True,
-                        rebuilt_old_target=state.facts["rebuilt_old_target"])
+    if route is Route.create:
         do_create(state, herdr, request)
         adopt(state, herdr, state.facts["target_address"], False)
         wait_launch_agent(state, herdr, request)
@@ -1630,7 +1599,7 @@ def _error_outcome(state, e):
 def _run(state):
     """一轮的直线编排；13 个具名阶段次序一步不动（ADR-0020 决定 5）。
 
-    分流只发生一次（locate 的 Route），此后五路共用同一条直线。
+    分流只发生一次（locate 的 Route），此后四路共用同一条直线。
     """
     herdr = Herdr(state.deps)
     admitted = admit(state)
