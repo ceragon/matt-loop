@@ -28,7 +28,7 @@ python3 scripts/dispatch.py \
   --target <会话名（推荐，成品字面量）或t号（仅逃生门/人工调试）> --release-id <放行id> --prompt-file <提示词文件> \
   --space <目标空间：名/id> \
   --prestep "<斜杠命令>" \
-  --launch "<shell 启动命令>" --cwd <工作目录>   # 首轮/目标可能缺失时带；--prestep 可选、可重复、按序发送
+  --launch "<shell 启动命令>" --cwd <工作目录> --display-name <显示名>   # 首轮/目标可能缺失时带（display-name 新鲜路径必传、复用轮可选）；--prestep 可选、可重复、按序发送
 ```
 
 提示词入口二选一：`--prompt-file <路径>` 或 `--prompt-text "<内联原文>"`；同传报 `bad_args`，都不传沿用原缺参错误。

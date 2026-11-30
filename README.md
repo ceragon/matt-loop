@@ -132,7 +132,8 @@ extraction backend, or learning settings.
      --target <session-name-or-terminal> \
      --release-id <unique-id> \
      --prompt-file <path-to-released-prompt.md> \
-     --space <workspace-space>
+     --space <workspace-space> \
+     --display-name <display-name>   # required on create/revive; optional on reuse
    ```
 
    `--space` takes a workspace **space name or id** (`sp…`). The space must
@@ -140,6 +141,10 @@ extraction backend, or learning settings.
    before the first round.
 
    Use exactly one of `--prompt-file` or `--prompt-text "<inline text>"`.
+   When the target must be created or revived (missing/finished/idle shell),
+   also pass `--launch "<shell command>" --cwd <dir>`; `--display-name` is
+   required on that fresh path. Repeat `--prestep "<slash command>"` for
+   pre-steps sent in order before the main task.
 
 The full flag contract, result schema, and error kinds are documented in
 `loop/SKILL.md` and `loop/REFERENCE.md` (in Chinese).
