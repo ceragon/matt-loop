@@ -89,7 +89,7 @@ loop 只有传话三职责：交回结果、呈报拍板、回传原话。识别
 一轮最长约 3600 秒，脚本本身不调模型。用调用方自己的后台任务跑 dispatch、靠完成通知收结果。**单产物（ADR-0029 S2）**：dispatch 只写 `$TMPDIR/loop/runs/<放行id>.result.json`（封闭白名单结果＋发送诊断），不再生成 `.notify.json`。**读取契约收成单文件**：所有调用方都读 `result.json`（成功只 ok＋reply＋release_id，仅异常条件带 complete:false＋complete_reason；error 只 ok:false＋release_id＋error{kind,message,hints}），需要过程审计/回看读台账：
 
 - **DS Bot（默认）**：`run_in_background` 跑 dispatch → job 完成通知唤醒 → 先读通知投影、需要细节再读 result/台账。
-- **Grok Bot**：配 `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（示例见 `webhook.env.example`），dispatch 完成时 POST **通知投影字节**（由 result 派生，去掉 `release_id` 与发送诊断）唤醒它 → 云端传话助手实际只取得 webhook 正文，需要过程审计/回看读台账。通知不再带 `target`：回传腿用你自己恒加载配置里写死的会话名字面量（ADR-0025）。
+- **Grok Bot**：配 `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（示例见 `webhook.env.example`；也可把它们写进 `scripts/` 同级的 `webhook.env`，脚本自己读，进程环境变量优先），dispatch 完成时 POST **通知投影字节**（由 result 派生，去掉 `release_id` 与发送诊断）唤醒它 → 云端传话助手实际只取得 webhook 正文，需要过程审计/回看读台账。通知不再带 `target`：回传腿用你自己恒加载配置里写死的会话名字面量（ADR-0025）。
 - **其他调用方**：仿 DS Bot（后台任务＋完成通知，同一读取契约）。
 
 结果文件永远是交付事实源（过程事实源是台账）；webhook 只是通知，发失败不连累整轮：result 成功/关闭不记任何 webhook 键，只在失败时加 `webhook_error` 单字符串（HTTP 状态码如 `"HTTP 401"`，或 `"URLError:SSLEOFError"`；不含 URL/密钥），stderr 只打这个标签。发送诊断**只归 result**，不进 POST 正文。POST 正文只序列化一次，所有重试复用同一组字节。早期 error（非法放行 id 等未建立安全运行路径）不写结果文件，但 POST 正文仍是 error 三键投影。webhook POST 默认跟随本机系统代理：标准 `http_proxy`/`https_proxy` 显式配置时优先，否则读系统代理；系统例外表或 `no_proxy` 命中则直连（内网、localhost 不受影响）。选定出口对传输异常与 `HTTP 5xx` 最多试 3 次（退避 0.5s、1s），`4xx` 立刻失败不重不退，没有直连兜底。短超时包装器（`hc exec` 默认 60 秒/上限 600 秒、超时不够的 bash）会到点把 dispatch 连同子进程杀掉、留下 `phase=waiting` 台账——给不了足够超时就用上面的后台路径。
