@@ -21,33 +21,37 @@ def req(*presteps):
     return SimpleNamespace(prestep=tuple(presteps))
 
 
-def spec(command, reset, skipped=False):
-    return dispatch.Prestep(command=command, reset=reset, skipped=skipped)
+def spec(command, skipped=False):
+    return dispatch.Prestep(command=command, skipped=skipped)
 
 
 # (用例名, request, route, 期望 specs 元组)
+# 重置判据只在新鲜路由上改变 skipped，故判据用例都跑 create/revive；
+# 既有会话不跳过任何前置。
 CASES = [
     ("无前置 → 空", req(), R.existing, ()),
-    ("/clear → 重置命中", req("/clear"), R.existing,
-     (spec("/clear", True),)),
-    ("/new 带参数也算重置", req("/new now"), R.existing,
-     (spec("/new now", True),)),
-    ("/compact 去首尾空白后命中", req("  /compact  "), R.existing,
-     (spec("/compact", True),)),
-    ("/CLEAR 区分大小写、不算重置", req("/CLEAR"), R.existing,
-     (spec("/CLEAR", False),)),
-    ("/clear-all 首词不精确、不算重置", req("/clear-all"), R.existing,
-     (spec("/clear-all", False),)),
-    ("/model 非重置", req("/model opus"), R.existing,
-     (spec("/model opus", False),)),
+    ("/clear → 重置命中", req("/clear"), R.create,
+     (spec("/clear", skipped=True),)),
+    ("/new 带参数也算重置", req("/new now"), R.create,
+     (spec("/new now", skipped=True),)),
+    ("/compact 去首尾空白后命中", req("  /compact  "), R.create,
+     (spec("/compact", skipped=True),)),
+    ("/CLEAR 区分大小写、不算重置", req("/CLEAR"), R.create,
+     (spec("/CLEAR"),)),
+    ("/clear-all 首词不精确、不算重置", req("/clear-all"), R.create,
+     (spec("/clear-all"),)),
+    ("/model 非重置", req("/model opus"), R.create,
+     (spec("/model opus"),)),
+    ("既有会话的重置命令照发、不跳过", req("/clear"), R.existing,
+     (spec("/clear"),)),
     ("多条前置按给出次序保留", req("/model opus", "/clear"), R.existing,
-     (spec("/model opus", False), spec("/clear", True))),
+     (spec("/model opus"), spec("/clear"))),
     ("创建（新鲜）逐条跳过重置命中，其余照跑", req("/clear", "/model opus"), R.create,
-     (spec("/clear", True, skipped=True), spec("/model opus", False))),
+     (spec("/clear", skipped=True), spec("/model opus"))),
     ("复活（新鲜）只跳过重置命中", req("/model opus", "/new"), R.revive,
-     (spec("/model opus", False), spec("/new", True, skipped=True))),
+     (spec("/model opus"), spec("/new", skipped=True))),
     ("新鲜会话没有重置命中 → 不记跳过", req("/model opus"), R.create,
-     (spec("/model opus", False),)),
+     (spec("/model opus"),)),
 ]
 
 

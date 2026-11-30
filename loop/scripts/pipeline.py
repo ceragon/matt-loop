@@ -394,10 +394,9 @@ def gate_route(route, session, request):
 
 @dataclass(frozen=True)
 class Prestep:
-    """一条前置命令（ADR-0029 S3）：字面命令、是否命中重置闸、新鲜会话是否跳过。"""
+    """一条前置命令（ADR-0029 S3）：字面命令、新鲜会话是否跳过。"""
 
     command: str
-    reset: bool
     skipped: bool
 
 
@@ -415,7 +414,7 @@ def is_reset_prestep(command):
 def prestep_specs(request, route):
     """前置按序计划（ADR-0029 S3）：可重复、按给出次序逐条产 spec，不设上限。
 
-    每条记字面命令（去首尾空白）、是否重置命中、新鲜会话是否跳过。新鲜会话
+    每条记字面命令（去首尾空白）、新鲜会话是否跳过。新鲜会话
     （create/revive）只跳过重置命中，其余前置（如 /model）照跑。
     纯函数：无 I/O、不碰台账。
     """
@@ -423,8 +422,7 @@ def prestep_specs(request, route):
     for raw in request.prestep:
         command = raw.strip()
         reset = is_reset_prestep(command)
-        specs.append(Prestep(command=command, reset=reset,
-                             skipped=reset and route.is_fresh))
+        specs.append(Prestep(command=command, skipped=reset and route.is_fresh))
     return tuple(specs)
 
 
