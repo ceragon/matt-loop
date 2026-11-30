@@ -4,6 +4,9 @@ status: accepted
 
 # 折叠判据实证替换与降级为标记
 
+> 注记（ADR-0029）：证据段的扫描对象里的 `.notify.json` 随 S2 退役（ADR-0014 被
+> ADR-0029 supersede）；此后取证只看 `.result.json` 与台账。折叠判据本身不变。
+
 > 注记（ADR-0027）：判据替换与降级为标记（决定 1–4）继续有效；决定 5 的通知
 > 白名单扩展随 ADR-0026/0027 退役——`complete`/`complete_reason` 改为仅异常才
 > 条件携带；决定 6 的学习结算随学习线退役。「`ok:true` 不蕴含 `complete:true`」

@@ -4,6 +4,12 @@ status: accepted
 
 # 会话起始 skill 必须重置目标会话
 
+> 注记（ADR-0029）：本 ADR 的机械闸口径不变（行首会话起始 skill＋`turn > 0`＋未
+> 重置拒发，`turn == 0` 豁免）。`--reset` 旗标由可重复的 `--prestep` 取代（S3），
+> 闸改认「前置首词精确等于 `/clear`／`/new`／`/compact`」（带参数也算、区分大小写）；
+> 新鲜会话对每条重置命中都跳过，`reset_skipped` 只记被跳过的。重置命令本身由调用方
+> 经 `--prestep` 字面传入。
+
 > 补记（ADR-0017，#61）：本 ADR 的机械闸（行首会话起始 skill＋turn>0＋none 拒发）不变；其前新增静态预检 `split_required`——命中触发器且提示词超体积或多行时先拒发（命令行必须单独单行一轮），先于 `reset_required`，口径与证据见 ADR-0017。
 
 > 补记（ADR-0015，#62）：本 ADR 的机械闸（行首会话起始 skill＋turn>0＋none 拒发）不变；「新任务首轮推荐重置（不限起始 skill）」属建议层延伸纪律，不新增机械拒发，见 ADR-0015 决定 7。

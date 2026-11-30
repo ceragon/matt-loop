@@ -4,6 +4,10 @@ status: accepted
 
 # 测试缝先于网关：`Deps` 注入加命令级 `FakeHerdr`
 
+> 注记（ADR-0029）：决定 8 里「结果文件与通知记录写失败」中的**通知记录**部分随
+> `notify.json` 退役（S2）；结果文件写失败仍用真实临时目录、把目标路径占成已存在
+> 目录来测，其余测试缝决定不变。
+
 > 补记（ADR-0023，#84）：「待⑤收口」的环境变量洞至此完全收口——除 `learning.enabled(env)`
 > 外，`learning_dir(env)`（含以 `env["HOME"]` 取代 `Path.home()`）与学习事件时间戳
 > （走 `deps.now`）也都经 `Deps` 注入，由 `learning.open(env, now, fact)` 在 `admit` 里

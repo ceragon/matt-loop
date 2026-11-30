@@ -4,6 +4,17 @@ status: accepted
 
 # 一轮管线：`run(request, deps) → Outcome`，直线阶段加 `RunState`
 
+> 注记（ADR-0029）：决定 1 的「20 个 flag」与七个时间旋钮收成 `Timing` 随 S1 改判
+> ——六个时间旋钮（`extract_timeout` 已先由 ADR-0027 退役）改常量、`--loop-dir` 改由
+> `TMPDIR` 推导，`Timing` 类、`Request.loop_dir` 与台账 `params` 段删除；终态 flag
+> 为 9 个（见 ADR-0029）。决定 2 的 `Outcome.notify_path` 与决定 14 快照里的
+> `notify.json` 随 S2 退役。决定 5 的 `send_prestep` 由 S3 改为「前置按序循环」：
+> `--prestep` 可重复、逐条等落定再发，`Request.reset`／`target_model` 并成 `prestep`
+> 元组，`prestep_specs` 产出逐条 spec；决定 3 的受理新增 `--prompt-text` 与
+> `--prompt-file` 二选一校验（S3）。决定 4 的 `Route.rebuild` 与决定 5 里 bring_up
+> 的强制重建分支随 S4 退役，分流五路变四路。管线结构（`run`／`RunState`／
+> `classify`／`gate_route`／直线阶段）与其余决定不变。
+
 > 注记（ADR-0027）：15 阶段中 `learning_prepare`、`learning_settle` 与
 > `extract_verify` 的抽取/校验/注入语义退役（回读→断轮→剥回声→投递的直线不变）；
 > 决定 13 的学习缝与 `deps.extract`/`Extraction` 退役；决定 10 模块布局中

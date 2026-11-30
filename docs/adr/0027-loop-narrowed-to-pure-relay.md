@@ -4,6 +4,14 @@ status: accepted
 
 # loop 收窄为纯传话工具：抽取与学习整线退役，reply＝剥回声断轮段
 
+> 注记（ADR-0029）：决定 4 与决定 5 的投递细节随 S2 退役——`notify.json`（通知投影／
+> 通知记录）整文件删除，webhook POST 正文改由 `result.json` 派生，故「通知记录落盘
+> 先于 POST」「先 notify 后 result」与 `notify_record_error` 降级分支退场；「唤醒优先」
+> 「字节一致、只序列化一次」「早期 error 路径安全」仍有效，超大正文 POST 失败改看
+> 单字符串 `webhook_error`。决定 5 的 result 封闭白名单本身不变。另：`--prompt-text`
+> 为提示词输入的第二种入口（S3），内联原文仍逐字落盘到 `releases/<放行id>.txt` 并对
+> 落盘内容算 sha256 进台账，`prompt_path`／`prompt_sha256` 语义与「不进 result」不变。
+
 > 补记（ADR-0028，#145）：决定 2 的「回声首行标记按 target kind 归一——claude ❯、
 > agy >，只认实证形态、不猜其他」注记被 **supersede**——断轮与剥回声改以提示词
 > 原文为锚（原文对齐），符号枚举从逻辑彻底删除；决定 2 的 reply 语义、「完整消耗

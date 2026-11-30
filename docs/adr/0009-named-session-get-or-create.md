@@ -4,6 +4,14 @@ status: accepted
 
 # 命名会话 get-or-create：报错驱动创建＋shell 包装＋恒可见
 
+> 注记（ADR-0029）：S4 收窄会话管理——决定 4 的 `loop-agent=<expect-proc>` 标签与
+> `--expect-proc` 身份旁证退役（身份改认 `loop=1` 标签＋`status.app` 非空，两份重复
+> 的 `identity_ok` 合并）；决定 5 的强制重建路径与 `--rebuild` 退役（loop 永不 kill
+> 会话，`rebuild_busy`／`rebuild_misuse` 随之删除），分流五路变四路（创建、复活、
+> 既有、占位）；决定 7 的「一轮至多发送成功三次」改判为「每条前置与主任务各发送成功
+> 恰一次」（S3）。决定 2／3／6／8 的 get-or-create、shell 包装、创建参数、恒可见
+> 不变量仍有效（决定 8 的空间条款早已由 ADR-0011 取代）。终态见 ADR-0029。
+
 ## 背景
 
 loop 原要求目标终端预先存在（`--target` 传 t 号）；ADR-0007 把「启动 agent」
