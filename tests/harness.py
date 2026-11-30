@@ -24,12 +24,19 @@ import pipeline  # noqa: E402,F401  （导出给测试文件）
 
 
 class VirtualClock:
-    """虚拟时钟：sleep 只推进虚拟时间，不真睡（ADR-0016 决定 3）。"""
+    """虚拟时钟：sleep 只推进虚拟时间，不真睡（ADR-0016 决定 3）。
 
-    def __init__(self):
+    read_step > 0 时，每次 `monotonic()` 调用也推进同等秒数。只有墙钟超时场景需要
+    这个可选模式：删掉时间旋钮后，超时靠固定上限＋「读即推进」在少量轮询内触发，
+    不真睡、也不会把上千次轮询写进快照。默认 0 保持「读不推进」（既有用例不变）。
+    """
+
+    def __init__(self, *, read_step=0.0):
         self.t = 0.0
+        self.read_step = read_step
 
     def monotonic(self):
+        self.t += self.read_step
         return self.t
 
     def sleep(self, s):

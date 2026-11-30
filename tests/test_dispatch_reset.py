@@ -20,15 +20,15 @@ import tempfile
 from pathlib import Path
 
 import harness
-from helpers import PROMPT, SCREEN, world
+from helpers import PROMPT, SCREEN, world, timeout_clock
 
 
-def _argv(td, rid, reset=None, wall_clock="5", settle_seconds="0.01", settle_checks="2"):
+def _argv(td, rid, reset=None, settle_seconds="0.01", settle_checks="2"):
     pf = Path(td) / "prompt.md"
     pf.write_text(PROMPT, encoding="utf-8")
     a = ["--target", "t99", "--release-id", rid,
          "--prompt-file", str(pf), "--loop-dir", str(Path(td) / ".loop"),
-         "--space", "main", "--wall-clock", wall_clock, "--check-in", "1",
+         "--space", "main", "--check-in", "1",
          "--settle-seconds", settle_seconds, "--settle-checks", settle_checks]
     if reset is not None:
         a += ["--reset", reset]
@@ -110,8 +110,8 @@ def main():
     w.screen_sequence("t99", ["变一", "变二", "变三"])
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(_argv(td, "reset-settle-change", reset="clear",
-                              wall_clock="0.05", settle_seconds="1", settle_checks="2"),
-                        world=w)
+                              settle_seconds="1", settle_checks="2"),
+                        world=w, clock=timeout_clock())
     assert r.rc == 1 and r.result["error"]["kind"] == "timeout", r.result
     assert w.sends == [("t99", "/clear", True)], w.sends   # 主任务未发
     assert r.ledger["phase"] == "error:timeout", r.ledger

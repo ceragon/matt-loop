@@ -34,14 +34,16 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, LAUNCH, NAME, DISPLAY
+from helpers import PROMPT, LAUNCH, NAME, DISPLAY, timeout_clock
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
               expect_proc=None, reset=None, model=None, prompt=PROMPT,
-              pre_ledger=False, wall_clock="5", td=None, display_name="auto", space="main"):
+              pre_ledger=False, td=None, display_name="auto", space="main",
+              clock=None):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
-    td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。"""
+    td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。
+    clock 透传 harness.run：墙钟超时场景传 helpers.timeout_clock()。"""
     if td is None:
         td = tempfile.mkdtemp()
     pf = Path(td) / "prompt.md"
@@ -52,7 +54,7 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         (ld / "runs" / (rid + ".json")).write_text("{}", encoding="utf-8")
     argv = ["--target", target, "--release-id", rid,
             "--prompt-file", str(pf), "--loop-dir", str(ld),
-            "--wall-clock", wall_clock, "--check-in", "1",
+            "--check-in", "1",
             "--settle-seconds", "0.01", "--settle-checks", "2",
             "--adopt-timeout", "0.05", "--adopt-poll", "0.001"]
     if launch is not None:
@@ -73,7 +75,7 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         argv += ["--target-model", model]
     if space is not None:
         argv += ["--space", space]
-    r = harness.run(argv, world=w)
+    r = harness.run(argv, world=w, clock=clock)
     if r.ledger is not None:
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"
@@ -90,6 +92,10 @@ def _labels(w):
 
 def _kills(w):
     return [c[1] for c in w.hc_calls if c[0] == "kill"]
+
+
+def _gets(w, addr):
+    return sum(1 for c in w.hc_calls if c[0] == "get" and c[1] == addr)
 
 
 def main():
@@ -424,9 +430,12 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "stuck_shell")
     rc, res, led, td = run_round(w, "launch-stuck-1", launch=LAUNCH, cwd="/proj",
-                                 expect_proc="claude", wall_clock="0.3")
+                                 expect_proc="claude", clock=timeout_clock())
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert led["launched"] is True and led["launch_sent"] is True, res
+    # 超时在第 1 次 agent-ready 轮询后触发：分流 1 次 get ＋ shell 就绪 1 次 ＋
+    # agent-ready 1 次；墙钟上限若被改大，这里会多出轮询次数（变异验证的红点）。
+    assert _gets(w, NAME) == 3, w.hc_calls
     print("5e agent-ready timeout: launch_failed, launch_sent partial state ok")
 
     # 5f agent 启动期间终端死亡：launch_failed
@@ -484,10 +493,9 @@ def main():
             w.fail("send", "error", nth=1)
         else:
             w.will_launch(LAUNCH, effect)
-        wc = "0.3" if effect == "stuck_shell" else "5"
         rc, res, led, td = run_round(w, "revive-fail-%s" % effect,
                                      launch=LAUNCH, cwd="/proj", expect_proc="claude",
-                                     wall_clock=wc)
+                                     clock=timeout_clock() if effect == "stuck_shell" else None)
         assert rc == 1 and res["error"]["kind"] == "launch_failed", (effect, res)
         assert "launched" not in led, "复活不建终端"
         if effect != "send_error":

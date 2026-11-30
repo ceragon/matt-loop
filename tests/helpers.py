@@ -26,6 +26,7 @@ AST 核对备注（实施时实测）：
 """
 from pathlib import Path
 
+import harness
 from fake_herdr import FakeHerdr
 
 PROMPT = "请实现某个功能\n第二行说明"
@@ -45,6 +46,15 @@ def world(screen=SCREEN):
     w.add_tab(sp, terminals=["t99"])
     w.screen("t99", screen)
     return w
+
+
+def timeout_clock():
+    """墙钟超时场景专用虚拟时钟：每次 monotonic 读推进 2500 秒（仍不真睡）。
+
+    2500 的理由：小于单轮墙钟上限 3600，截止点后的第一次轮询仍能走一步；
+    第二次读累计越过 3600，超时在 1–2 次轮询内触发，不刷爆快照命令流。
+    """
+    return harness.VirtualClock(read_step=2500.0)
 
 
 def argv(td, rid, extra=()):
