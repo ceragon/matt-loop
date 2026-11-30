@@ -4,6 +4,14 @@ status: accepted
 
 # 空间定位：--space 必传三态解析，指定领养落点
 
+> 注记（ADR-0029）：S5 把 `--space` 收窄为名／id 两态——决定 1 的路径态（按 folder
+> 匹配、零匹配给新建提案）与决定 5 的建空间／赠送 shell 清理（含
+> `gift_cleanup_warning`）退场，决定 3 的还原告警 `space_restore_warning` 与落地
+> 复核告警退场。**仍有效**：`--space` 必传、名／id 解析、零匹配报错（不新增 error
+> kind）、pane 落地硬闸、选中复核、还原竞态护栏、恒可见不变量。新机器须先手动建一次
+> 目标空间。决定 5 里复用 `--adopt-timeout`／`--adopt-poll` 的条款，两个旋钮本身已由
+> S1 删除。
+
 > 追加说明（ADR-0015，#62）：机制不变；调用方约定「一 bot 一常驻空间」——把固定 --space 值写死在自己配置里、每轮恒传同一值。「pane 已在 adopt 提前返回、无跨空间挪 pane API」成为该约定的承重机械事实。见 ADR-0015 决定 5。
 
 ## 背景

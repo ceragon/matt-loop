@@ -4,6 +4,12 @@ status: superseded by ADR-0009
 
 # 换 agent kind＝按终端形态分流的混合前置步
 
+> 注记（ADR-0029）：本 ADR 的 `--switch-agent`／`--exit-command`／`--exit-keys`
+> 三旗标早已由 ADR-0009 移除；其 `--expect-proc` 身份旁证与「强制重建」路径在 S4
+> 一并退役——loop 永不 kill 会话，身份改认 `loop=1` 标签＋`status.app` 非空，分流
+> 五路变四路；`--reset`／`--target-model` 由可重复的 `--prestep` 取代（S3）。换
+> kind／cwd 由人手动关 tab。终态见 ADR-0029。
+
 ## 背景
 
 ADR-0006 留了接缝：前置已是有序列表（重置 → 切模型 → 主任务），未来重启机制

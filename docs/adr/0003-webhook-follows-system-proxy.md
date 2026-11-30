@@ -4,6 +4,14 @@ status: accepted
 
 # webhook 出网默认跟随本机系统代理
 
+> 注记（ADR-0029）：S2 把代理决议缩成十来行——决定 1–3 的解析顺序（标准 http／https
+> 环境变量 → 系统代理 → `proxy_bypass`／`no_proxy` 命中直连）与「不改进程全局代理、
+> 不关证书校验、不改系统代理设置」边界仍有效；决定 4 的 `source` 五态枚举
+> （`env`／`system`／`bypass`／`none`／`unknown`）与底部「重试与直连兜底补记」里的
+> 直连兜底、`fallback_direct`／`fallback_error`、`webhook_error_detail` 整块退场。
+> 保留 3 次重试（0.5s／1s 退避、`HTTP 4xx` 不重试）；`webhook_error` 收成单字符串
+> （如 `HTTP 401`、`URLError:SSLEOFError`），stderr 只打这一个标签。
+
 ## 背景
 
 2026-11-21 两轮真实运行（放行 `hex727-pr-20261121-0044`、`hex727-a2-20261120-2331`）webhook 均 `failed`、只报 `"URLError"`。排查本机发现：环境里只有 `NO_PROXY` 与非标准的 `JEV_UPSTREAM_PROXY`，Python 的 `getproxies()` 因此返回 `{'no': …, 'jev_upstream': …}`——非空但没有任何 `http`/`https` 键，urllib 不建对应代理处理器，webhook 实际走了直连；而本机外网只能经 Clash（`127.0.0.1:7890`）出去。macOS 系统代理虽已开启，urllib 在环境变量代理非空时不会读它。

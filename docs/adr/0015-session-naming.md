@@ -4,6 +4,12 @@ status: accepted
 
 # 会话命名约定：一 bot 一机器恒一条 `<bot>-<machine>`，任务区分靠显示名
 
+> 注记（ADR-0029）：决定 6 的「换 kind＝同名 `--rebuild`＋`--expect-proc`」退役
+> （S4）——loop 永不 kill 会话，换 kind／cwd 由人手动关 tab 后走 get-or-create（或
+> 约定外换 `--target` 逃生门）；决定 7 的「新任务首轮推荐 `--reset`」改指
+> `--prestep`（S3）。决定 1 的形态段已由 ADR-0025 取代；决定 8 的学习污染标注随
+> ADR-0027 预测退役。决定 2–5、9 的恒一条、显示名、cwd、常驻空间与存量不迁移不变。
+
 ## 背景
 
 issue #62：调用方按任务给目标会话起名，同一 bot 实例在同一机器上累积出多条命名

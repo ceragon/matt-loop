@@ -4,6 +4,10 @@ status: accepted
 
 # 中途本地 IO 失败的交付：io_failed 顶层兜底
 
+> 注记（ADR-0029）：`notify.json` 与通知记录写失败降级 `notify_record_error` 随 S2
+> 退役；`io_failed` 对中途本地 IO（台账、回读落盘、runs 目录）的顶层兜底不变，结果
+> 文件写失败仍只打 stderr。与 ADR-0014 的复用边界按单文件读取契约理解。
+
 ## 背景
 
 #87（spec 定案 #111，grill 八题裁定 Q1–Q8 全部接受）：调用方放行一轮后，分发脚本在
