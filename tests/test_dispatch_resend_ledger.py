@@ -17,7 +17,7 @@ from pathlib import Path
 import harness
 import helpers
 import snapshot
-from helpers import PROMPT
+from helpers import PROMPT, tmp_env, loop_root
 
 ADDR = "t99"
 FIRST_REFUSAL = {"kind": "status_mismatch", "returncode": 1}
@@ -45,9 +45,9 @@ class FlipOnGetWorld(snapshot.SnapshotWorld):
 
 def run_case(td, rid, world, *, flip_after_get=0):
     a = helpers.argv(td, rid)
-    ledger_path = Path(a[a.index("--loop-dir") + 1]) / "runs" / (rid + ".json")
+    ledger_path = loop_root(td) / "runs" / (rid + ".json")
     world = FlipOnGetWorld(world, ledger_path, td, flip_after_get=flip_after_get)
-    result = harness.run(a, world=world)
+    result = harness.run(a, world=world, env=tmp_env(td))
     return result, world
 
 

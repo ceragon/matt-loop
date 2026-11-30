@@ -21,7 +21,7 @@ from pathlib import Path
 
 import harness
 from helpers import (ERROR_FIELDS, PROMPT, RESULT_DELIVERY_FIELDS, argv,
-                     result_fields, world)
+                     result_fields, world, loop_root)
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
@@ -77,7 +77,8 @@ def run_round(rid, w, *, setup=None, env=None):
 
         r = harness.run(
             a, world=w,
-            env={"LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET,
+            env={"TMPDIR": str(td),
+                 "LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET,
                  **(env or {})},
             http_open=opener,
             proxy_resolution=lambda url: ({}, "none"))
@@ -85,7 +86,7 @@ def run_round(rid, w, *, setup=None, env=None):
                        if r.result_path.is_file() else None)
         notify_bytes = (r.notify_path.read_bytes()
                         if r.notify_path.is_file() else None)
-        runs = Path(td) / ".loop" / "runs"
+        runs = loop_root(td) / "runs"
         files = sorted(p.name for p in runs.iterdir()) if runs.is_dir() else []
         return {"rc": r.rc, "res": r.result, "stdout": r.stdout, "err": r.stderr,
                 "ledger": r.ledger, "result_text": result_text,
@@ -133,7 +134,7 @@ def main():
     w = world()
 
     def setup_runs_file(td):
-        runs = td / ".loop" / "runs"
+        runs = loop_root(td) / "runs"
         runs.parent.mkdir(parents=True)
         runs.write_text("not a directory", encoding="utf-8")
 
@@ -155,7 +156,7 @@ def main():
     holder = {}
 
     def setup_open(td):
-        holder["runs"] = td / ".loop" / "runs"
+        holder["runs"] = loop_root(td) / "runs"
 
     def break_open():
         runs = holder["runs"]
@@ -177,7 +178,7 @@ def main():
     holder = {}
 
     def setup_mid(td):
-        holder["runs"] = td / ".loop" / "runs"
+        holder["runs"] = loop_root(td) / "runs"
 
     def break_mid():
         lp = holder["runs"] / "io-mid-1.json"
@@ -223,7 +224,7 @@ def main():
     holder = {}
 
     def setup_read(td):
-        holder["runs"] = td / ".loop" / "runs"
+        holder["runs"] = loop_root(td) / "runs"
 
     def break_read():
         lp = holder["runs"] / "io-read-1.json"

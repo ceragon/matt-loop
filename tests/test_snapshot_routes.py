@@ -35,11 +35,12 @@ UPDATE = snapshot.update_requested()
 
 
 def case(name, world, td, *, rid, target="t99", extra=(),
-         screen_after_run=None, wall_clock="5"):
+         screen_after_run=None, clock=None):
     """装配 argv、经 SnapshotWorld 跑一轮、比对快照；返回 harness 结果。"""
-    a = snapshot.argv(td, rid, target=target, extra=extra, wall_clock=wall_clock)
+    a = snapshot.argv(td, rid, target=target, extra=extra)
     return snapshot.run_case(
-        name, world, td, a, update=UPDATE, screen_after_run=screen_after_run)
+        name, world, td, a, update=UPDATE, screen_after_run=screen_after_run,
+        clock=clock)
 
 
 def _create_world(effect="agent"):
@@ -134,7 +135,7 @@ def main():
     # 9 duplicate_release 第一闸：预置台账，零命令、id 不消耗
     w = helpers.world()
     with tempfile.TemporaryDirectory() as td:
-        runs = Path(td) / ".loop" / "runs"
+        runs = helpers.loop_root(td) / "runs"
         runs.mkdir(parents=True)
         (runs / "snap-dup-1.json").write_text("{}", encoding="utf-8")
         r = case("static_duplicate_release", w, td, rid="snap-dup-1")
@@ -156,8 +157,8 @@ def main():
     w = _create_world("stuck_shell")
     with tempfile.TemporaryDirectory() as td:
         r = case("create_agent_timeout", w, td, rid="snap-agent-timeout-1",
-                 target=NAME, extra=_fresh_extra(), wall_clock="0.3",
-                 screen_after_run=SCREEN)
+                 target=NAME, extra=_fresh_extra(),
+                 screen_after_run=SCREEN, clock=helpers.timeout_clock())
         assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed"
         assert "launch_sent" not in r.result and r.ledger["launch_sent"] is True
     print("11 agent-ready timeout snapshot ok")

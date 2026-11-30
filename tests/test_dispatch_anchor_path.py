@@ -22,14 +22,14 @@ from unittest import mock
 
 import harness
 from harness import dispatch
-from helpers import PROMPT, world, argv
+from helpers import PROMPT, world, argv, tmp_env
 
 
 def run_round(screen, rid):
     """reply 由核心剥回声路径产出（ADR-0027）；聚焦完整性门与锚点降级。"""
     w = world(screen)
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(argv(td, rid), world=w)
+        r = harness.run(argv(td, rid), world=w, env=tmp_env(td))
         return r.rc, r.result, r.ledger
 
 

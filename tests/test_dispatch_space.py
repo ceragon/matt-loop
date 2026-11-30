@@ -45,27 +45,24 @@ from pathlib import Path
 import harness
 from harness import dispatch
 from fake_herdr import FakeHerdr
-from helpers import PROMPT, LAUNCH, NAME, DISPLAY
+from helpers import PROMPT, LAUNCH, NAME, DISPLAY, tmp_env, loop_root
 
 
 def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
               expect_proc=None, reset=None, model=None, prompt=PROMPT,
-              pre_ledger=False, wall_clock="5", td=None, display_name="auto", space="main"):
+              pre_ledger=False, td=None, display_name="auto", space="main"):
     """装配 argv＋经唯一 harness.run 跑一轮（不替换任何全局）。返回 (rc, result, ledger, td)。
     td 可传入复用（同 id 重试）。display_name="auto"：带 --launch 时自动补 DISPLAY。"""
     if td is None:
         td = tempfile.mkdtemp()
     pf = Path(td) / "prompt.md"
     pf.write_text(prompt, encoding="utf-8")
-    ld = Path(td) / ".loop"
+    ld = loop_root(td)
     if pre_ledger:
         (ld / "runs").mkdir(parents=True, exist_ok=True)
         (ld / "runs" / (rid + ".json")).write_text("{}", encoding="utf-8")
     argv = ["--target", target, "--release-id", rid,
-            "--prompt-file", str(pf), "--loop-dir", str(ld),
-            "--wall-clock", wall_clock, "--check-in", "1",
-            "--settle-seconds", "0.01", "--settle-checks", "2",
-            "--adopt-timeout", "0.05", "--adopt-poll", "0.001"]
+            "--prompt-file", str(pf)]
     if launch is not None:
         argv += ["--launch", launch]
     if cwd is not None:
@@ -84,7 +81,7 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
         argv += ["--target-model", model]
     if space is not None:
         argv += ["--space", space]
-    r = harness.run(argv, world=w)
+    r = harness.run(argv, world=w, env=tmp_env(td))
     if r.ledger is not None:
         assert r.result_path.read_text(encoding="utf-8").strip() == r.stdout.strip(), \
             "result 文件与 stdout 不一致"

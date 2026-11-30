@@ -38,7 +38,7 @@ from pathlib import Path
 
 import harness
 from harness import dispatch
-from helpers import PROMPT, ANCHOR, world, notify_fields
+from helpers import PROMPT, ANCHOR, world, notify_fields, tmp_env, loop_root
 
 OLD = "旧轮回复第一行\n旧轮回复第二行"
 ECHO = "❯ " + PROMPT
@@ -51,14 +51,11 @@ def run_round(screen, rid, prompt=PROMPT):
     with tempfile.TemporaryDirectory() as td:
         pf = Path(td) / "prompt.md"
         pf.write_text(prompt, encoding="utf-8")
-        ld = Path(td) / ".loop"
+        ld = loop_root(td)
         argv = ["--target", "t99", "--release-id", rid,
-                "--prompt-file", str(pf), "--loop-dir", str(ld),
-                "--space", "main",
-                "--wall-clock", "5", "--check-in", "1",
-                "--settle-seconds", "0.01", "--settle-checks", "2"]
+                "--prompt-file", str(pf), "--space", "main"]
         w = world(screen)
-        r = harness.run(argv, world=w)
+        r = harness.run(argv, world=w, env=tmp_env(td))
         files = {}
         for suffix in (".raw.md", ".turn.md", ".notify.json", ".md"):
             p = ld / "runs" / (rid + suffix)

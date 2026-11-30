@@ -32,6 +32,7 @@ import hashlib
 import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -108,15 +109,29 @@ def translate(failure, rules):
     raise failure
 
 
-# 回读范围（ADR-0013）：台账 params 与网关 read/readback 的 lines 实参共用这一份。
+# 回读范围（ADR-0013）：网关 read/readback 的 lines 实参共用这一份。
 READ_LINES = 1000
+# 单轮等待常量（ADR-0029 决定 5）：S1 删掉时间旋钮后固定为已裁定的生产默认值。
+WALL_CLOCK_S = 3600.0        # 一轮墙钟上限；前置与主任务同值，发送成功起计、不重置
+CHECK_IN_S = 180.0           # hc wait 每次 check-in
+SETTLE_SECONDS = 10.0        # 落定复核每次静置
+SETTLE_CHECKS = 2            # 落定复核次数
 # 前置落定用短轮询而非 hc wait（/clear 可能不进 working）；working 时每 RESET_POLL_S 秒查一次。
 RESET_POLL_S = 2.0
-# 领养复核轮询默认窗口（#40）；实际值由 Request.timing 传入。
+# 领养复核轮询默认窗口（#40；ADR-0029 决定 5：不再由旋钮覆盖）。
 ADOPT_TIMEOUT_S = 30.0
 ADOPT_POLL_S = 2.0
 # 会话起始 skill 命令行形态闸：归一化后 UTF-16 码元上限（ADR-0017 留余量取 700）。
 SPLIT_MAX_UTF16 = 700
+
+
+def local_loop_dir(deps):
+    """本地记录根（ADR-0029 决定 5）：TMPDIR 非空取 TMPDIR/loop，
+    否则回落 tempfile.gettempdir()/loop。不新增 env 名、不新增注入点。"""
+    tmp = deps.env.get("TMPDIR")
+    if not tmp:
+        tmp = tempfile.gettempdir()
+    return Path(tmp) / "loop"
 
 
 def now_iso():
@@ -132,22 +147,10 @@ def has_internal_newline(text):
 
 
 @dataclass(frozen=True)
-class Timing:
-    """六个时间旋钮（ADR-0020 决定 1，ADR-0027 删 --extract-timeout）；argparse 默认值在 main 薄壳里。"""
-
-    wall_clock: float
-    check_in: float
-    settle_seconds: float
-    settle_checks: int
-    adopt_timeout: float
-    adopt_poll: float
-
-
-@dataclass(frozen=True)
 class Request:
-    """一轮的请求：19 个 flag 的类型化值（ADR-0020 决定 1，ADR-0027 删 --pi-model）；argparse 不进管线。
+    """一轮的请求：11 个 flag 的类型化值（ADR-0020 决定 1，ADR-0029 删时间旋钮与记录目录）。
 
-    `reset`/`target_model`/`space` 等字段语义同 CLI flag；时间旋钮收在 Timing。
+    `reset`/`target_model`/`space` 等字段语义同 CLI flag；时间与本地记录根不再随请求传入。
     """
 
     target: str
@@ -161,8 +164,6 @@ class Request:
     space: str
     rebuild: bool
     expect_proc: str | None
-    loop_dir: str
-    timing: Timing
 
 
 @dataclass(frozen=True)
@@ -192,7 +193,8 @@ class RunState:
         self.request = request
         self.deps = deps
         self.facts = {}          # ctx：本轮部分状态（镜像进台账；不再投影进 result）
-        self.ledger_path = Path(request.loop_dir) / "runs" / f"{request.release_id}.json"
+        self.loop_dir = local_loop_dir(deps)
+        self.ledger_path = self.loop_dir / "runs" / f"{request.release_id}.json"
         # 墙钟经 Deps 注入（ADR-0022 决定 7）；只有 Journal.fail 自盖 failed_at。
         self.journal = Journal(self.ledger_path, now=deps.now)
         self.result_path = None
@@ -630,7 +632,7 @@ def wait_for_result(deps, herdr, request, baseline, deadline):
                 "墙钟超时：目标会话仍在工作",
                 ["原文未取回；可稍后用 hc read 查看，或经用户放行后另起一轮"],
             )
-        t = min(request.timing.check_in, remaining)
+        t = min(CHECK_IN_S, remaining)
         try:
             w = herdr.wait_change(request.target, t)
         except HerdrFailure as e:
@@ -677,10 +679,10 @@ def wait_for_result(deps, herdr, request, baseline, deadline):
 
 
 def settle(deps, herdr, request, wait_turn):
-    """落定复核：静置 settle_seconds 后 hc get，连续 settle_checks 次
+    """落定复核：静置 SETTLE_SECONDS 后 hc get，连续 SETTLE_CHECKS 次
     状态仍 idle/done 且 turn 不变才算落定。回到 working 等则返回 None 继续等。"""
-    for _ in range(request.timing.settle_checks):
-        deps.sleep(request.timing.settle_seconds)
+    for _ in range(SETTLE_CHECKS):
+        deps.sleep(SETTLE_SECONDS)
         g = _await_session(herdr, request.target)
         guard(g,
               exited=DispatchError("target_exited", "落定复核时目标终端已结束", []),
@@ -737,12 +739,12 @@ def do_send(state, herdr, request, text):
 
 
 def reset_settle(deps, herdr, request):
-    """前置落定复核：idle/done 且屏幕连续 settle_checks 次静置不变。
+    """前置落定复核：idle/done 且屏幕连续 SETTLE_CHECKS 次静置不变。
     /clear 是本地命令、可能不进 working/不增 turn，故用屏幕内容稳定而非 turn 判据。
     屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。"""
     prev = None
-    for _ in range(request.timing.settle_checks):
-        deps.sleep(request.timing.settle_seconds)
+    for _ in range(SETTLE_CHECKS):
+        deps.sleep(SETTLE_SECONDS)
         g = herdr.session(request.target)
         guard(g,
               exited=DispatchError("target_exited", "前置落定复核时目标终端已结束", []),
@@ -860,7 +862,7 @@ def wait_launch_agent(state, herdr, request):
     卡弹框/超时失败时会话已领养可见，就绪失败另报状态、不影响可见性。"""
     state.phase("launch_waiting_agent")
     g = wait_for_agent_ready(state.deps, herdr, request.target,
-                             state.deps.monotonic() + request.timing.wall_clock)
+                             state.deps.monotonic() + WALL_CLOCK_S)
     check_identity(g.raw, request)
     state.phase("launch_done", launch_done_at=now_iso())
 
@@ -903,7 +905,7 @@ def do_create(state, herdr, request):
         raise translate(e, _BRING_UP_RULES)
     state.phase("launch_waiting_shell")
     wait_for_shell_ready(state.deps, herdr, request.target,
-                         state.deps.monotonic() + request.timing.wall_clock)
+                         state.deps.monotonic() + WALL_CLOCK_S)
     send_launch_command(state, herdr, request)
 
 
@@ -984,8 +986,8 @@ def adopt(state, herdr, address, precheck):
     precheck=False（创建路径）：写台账后，失败保留已建终端、id 消耗、新 id 重试修复。"""
     request = state.request
     space = request.space
-    adopt_timeout = request.timing.adopt_timeout
-    adopt_poll = request.timing.adopt_poll
+    adopt_timeout = ADOPT_TIMEOUT_S
+    adopt_poll = ADOPT_POLL_S
     herdr.require_app()
 
     def fail(reason, message, hints):
@@ -1231,7 +1233,7 @@ def admit(state):
     anchor = nonempty[0][:24]
     sha = hashlib.sha256(raw).hexdigest()
 
-    runs = Path(request.loop_dir) / "runs"
+    runs = state.loop_dir / "runs"
     # raw_path = 回读原料；turn_path = 本轮原料（reply 的剥离输入，run_record 指它）。
     # ADR-0027：<id>.md 不再写。
     raw_path = runs / f"{request.release_id}.raw.md"
@@ -1388,13 +1390,6 @@ def open_ledger(state, admitted):
     for key in sorted(state.facts):
         initial[key] = state.facts[key]
     initial.update({
-        "params": {
-            "wall_clock": request.timing.wall_clock,
-            "check_in": request.timing.check_in,
-            "settle_seconds": request.timing.settle_seconds,
-            "settle_checks": request.timing.settle_checks,
-            "lines": READ_LINES,
-        },
         "phase": "sending",
         "created_at": now_iso(),
     })
@@ -1456,14 +1451,14 @@ def send_prestep(state, herdr):
             pre_send, pre_resent = do_send(state, herdr, request, spec.command)
             state.phase("reset_waiting", reset_send=pre_send, reset_resent=pre_resent)
             wait_for_reset(deps, herdr, request,
-                           deps.monotonic() + request.timing.wall_clock)
+                           deps.monotonic() + WALL_CLOCK_S)
             state.phase("reset_done", reset_done_at=now_iso())
         else:
             state.phase("model_sending")
             pre_send, pre_resent = do_send(state, herdr, request, spec.command)
             state.phase("model_waiting", model_send=pre_send, model_resent=pre_resent)
             wait_for_reset(deps, herdr, request,
-                           deps.monotonic() + request.timing.wall_clock)
+                           deps.monotonic() + WALL_CLOCK_S)
             state.phase("model_done", model_done_at=now_iso())
 
 
@@ -1480,7 +1475,7 @@ def send_main(state, herdr, admitted):
 def await_result(state, herdr):
     """阶段 10 await_result：hc wait 事件循环加落定复核。"""
     request = state.request
-    deadline = state.started + request.timing.wall_clock
+    deadline = state.started + WALL_CLOCK_S
     state.final = wait_for_result(state.deps, herdr, request, state.baseline, deadline)
 
 

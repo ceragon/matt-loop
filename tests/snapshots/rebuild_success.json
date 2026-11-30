@@ -19,13 +19,6 @@
   "space": "main",
   "rebuild": true,
   "target_address": "t101",
-  "params": {
-   "wall_clock": 5.0,
-   "check_in": 1.0,
-   "settle_seconds": 0.01,
-   "settle_checks": 2,
-   "lines": 1000
-  },
   "phase": "done",
   "created_at": "<TS>",
   "rebuilt": true,
@@ -111,13 +104,6 @@
     "space": "main",
     "rebuild": true,
     "target_address": "t60",
-    "params": {
-     "wall_clock": 5.0,
-     "check_in": 1.0,
-     "settle_seconds": 0.01,
-     "settle_checks": 2,
-     "lines": 1000
-    },
     "phase": "rebuild_killing",
     "created_at": "<TS>"
    }

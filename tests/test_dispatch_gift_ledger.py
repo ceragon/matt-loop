@@ -17,7 +17,7 @@ from pathlib import Path
 import harness
 import snapshot
 from fake_herdr import FakeHerdr
-from helpers import DISPLAY, LAUNCH, NAME, SCREEN
+from helpers import DISPLAY, LAUNCH, NAME, SCREEN, tmp_env, loop_root
 
 FRESH = ["--launch", LAUNCH, "--cwd", "/proj",
          "--display-name", DISPLAY, "--expect-proc", "claude"]
@@ -48,9 +48,9 @@ def run_case(td, rid):
     extra_gift = w.add_terminal(fg="shell", turn=0)
     w.fail("tab.close", "error")          # 两个赠送 tab 的关闭都失败
     a = snapshot.argv(td, rid, target=NAME, space=str(space_dir), extra=FRESH)
-    ledger_path = (Path(a[a.index("--loop-dir") + 1]) / "runs" / (rid + ".json"))
+    ledger_path = loop_root(td) / "runs" / (rid + ".json")
     world = AddGiftTabWorld(w, ledger_path, td, extra_gift=extra_gift)
-    return harness.run(a, world=world), world
+    return harness.run(a, world=world, env=tmp_env(td)), world
 
 
 def main():

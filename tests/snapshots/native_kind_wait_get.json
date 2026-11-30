@@ -20,13 +20,6 @@
   "rebuild": false,
   "target_address": "t99",
   "workspace": "adopted",
-  "params": {
-   "wall_clock": 5.0,
-   "check_in": 1.0,
-   "settle_seconds": 0.01,
-   "settle_checks": 2,
-   "lines": 1000
-  },
   "phase": "error:unavailable",
   "created_at": "<TS>",
   "sent_at": "<TS>",
@@ -80,13 +73,6 @@
     "rebuild": false,
     "target_address": "t99",
     "workspace": "adopted",
-    "params": {
-     "wall_clock": 5.0,
-     "check_in": 1.0,
-     "settle_seconds": 0.01,
-     "settle_checks": 2,
-     "lines": 1000
-    },
     "phase": "sending",
     "created_at": "<TS>"
    }
