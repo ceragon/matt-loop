@@ -114,7 +114,9 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 - 要用户拍板——需要选择、批准、补充，或你自己拿不准——就出选项卡，不要把整段回复丢给用户让他自己找问题；其余情况一句话说清结论与下一步。
 - 选项标签直接标出推荐方：「执行侧推荐」「我的推荐」「（执行侧推荐，我不推荐）」等；没有推荐就明写「无推荐」。不得只写「推荐」二字，也不得替用户决定。
 - 题干写清为什么问、不同选项的影响是什么；只写已核验的事实，未经验证的明写成假设。
-- 用户已经答过、或本轮没有新内容的不重问、不重复汇报。失败（退出码 1；参数错误 2）的 result 返回 `{"ok": false, "release_id": "<放行id>", "error": {"kind", "message", "hints"}}`（已知完整性标记时另带 `complete`/`complete_reason`；过程细节看台账）；发 webhook 时只 POST `{"ok": false, "error": {"kind", "message", "hints"}}` 三键投影。kind 含义与调用方动作见 `REFERENCE.md`。监听只读随时可；仅报错时可直推（仍须放行）。
+- 用户已经答过、或本轮没有新内容的不重问、不重复汇报。
+
+失败（退出码 1；参数错误 2）的 result 返回 `{"ok": false, "release_id": "<放行id>", "error": {"kind", "message", "hints"}}`（已知完整性标记时另带 `complete`/`complete_reason`；过程细节看台账）；发 webhook 时只 POST `{"ok": false, "error": {"kind", "message", "hints"}}` 三键投影。kind 含义与调用方动作见 `REFERENCE.md`。监听只读随时可；仅报错时可直推（仍须放行）。
 
 ## 本地记录（`$TMPDIR/loop`，随 OS 临时清理）
 
