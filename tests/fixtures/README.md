@@ -22,8 +22,7 @@ herdr-app 0.1.18）。占位符（`<ADDR>`、`<SPACE_ID>`、`<TAB_ID>`、`<PANE_
 | `app_ls.json` | `herdr-app ls` | 实测 |
 | `app_do_error.json` | `herdr-app do` 错误 | 实测（unknown command；`error` 是字符串） |
 | `app_not_running.json` | app 未开时 `ls`/`status` 错误 | **假设**（未实测；行为不依赖具体内容，ADR-0018 决定 13c） |
-| `app_space_new.json` | `do space.new` 成功返回 | **假设**（无文档；dispatch 只依赖 `space` 键，HITL 采样票另追） |
-| `app_do_empty.json` | `do space.select`/`tab.close`/`tab.rename` 成功返回 | **假设**（无文档；dispatch 忽略返回，靠只读复核） |
+| `app_do_empty.json` | `do space.select`/`tab.rename` 成功返回 | **假设**（无文档；dispatch 忽略返回，靠只读复核） |
 | `hc_commands.json` | hc 子命令词汇表 | 实测（`hc --help`；故障键守卫用） |
 | `app_commands.json` | herdr-app 子命令＋`do` 命令词汇表 | 只读子命令实测自 `--help`；`do` 命令为 dispatch 用到的＋`terminal.kill` 的最小集（故障键守卫用；守卫另拒绝真实但假世界未实现的命令） |
 

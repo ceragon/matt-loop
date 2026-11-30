@@ -121,7 +121,6 @@ def main():
         state.task_name = "pipe-backfill"
         # 预检期（台账未开）facts 以非字典序进 ctx；open 前零写入。
         for k, v in (("workspace", "adopted"),
-                     ("space_target_warning", {"reason": "landed_elsewhere"}),
                      ("target_address", "t50"), ("pane_adopted", True),
                      ("space_selected", "sp2"), ("space_landed", "sp1"),
                      ("space_restore", "restored")):
@@ -138,7 +137,7 @@ def main():
         led = json.loads(state.ledger_path.read_text(encoding="utf-8"))
         keys = list(led)
         backfilled = ["pane_adopted", "space_landed", "space_restore", "space_selected",
-                      "space_target_warning", "target_address", "workspace"]
+                      "target_address", "workspace"]
         assert all(led[k] == state.facts[k] for k in backfilled), led
         pos = [keys.index(k) for k in backfilled]
         assert pos == sorted(pos), "补写键序稳定（字典序），与 facts 写入次序无关"

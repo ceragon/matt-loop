@@ -142,17 +142,7 @@ def main():
         (failure("layout", None, "app_failed", source="app"),
          ("app_closed", "herdr-app ls 失败，领养失败：boom", ["h1"])),
     ])
-    check(pipeline._ADOPT_CREATE_RULES, [
-        (failure("create_space", "missing_space", "space_output", source="app"),
-         ("keep_error", "boom", ["h1"])),
-        (failure("create_space", None, "app_failed", source="app"),
-         ("keep_error", "space.new 失败：boom", ["h1"])),
-    ])
-    check(pipeline._ADOPT_RECHECK_RULES, [
-        (failure("selected_space", None, "app_failed", source="app"),
-         ("keep_error", "space.new 后 status 复核失败：boom", ["h1"])),
-    ])
-    print("8 adopt tables: open/create/recheck map to adopt_reason + prefix ok")
+    print("8 adopt tables: open maps to adopt_reason + prefix ok")
 
     # ---- keep 落地：三种领域失败 + 兜底 ----
     check(pipeline._KEEP_RULES, [

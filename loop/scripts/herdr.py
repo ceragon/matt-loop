@@ -125,18 +125,13 @@ class Session:
 
 @dataclass(frozen=True)
 class Placement:
-    """终端在 app 树里的落点：空间 / 标签页 / pane。pane 为空不算 placement。
-
-    layout：这次落点来自哪次 `ls`（keep 落地轮询用；管线可把同一棵树交给
-    `discard_shell_tabs` 复用，避免多读一条 ls）。不参与相等比较。
-    """
+    """终端在 app 树里的落点：空间 / 标签页 / pane。pane 为空不算 placement。"""
 
     address: str | None
     pane: str | None
     space: dict
     tab: dict
     raw: dict
-    layout: "Layout | None" = field(default=None, repr=False, compare=False)
 
     @property
     def space_id(self):
@@ -162,7 +157,7 @@ class Layout:
         for space, tab, entry in self._entries:
             if entry.get("terminal") == address and entry.get("pane"):
                 return Placement(address=address, pane=entry.get("pane"),
-                                 space=space, tab=tab, raw=entry, layout=self)
+                                 space=space, tab=tab, raw=entry)
         return None
 
 
@@ -231,22 +226,14 @@ def _find_tab(raw, address):
     return None
 
 
-def _find_space(raw, space_id):
-    for space in (raw or {}).get("spaces") or []:
-        if isinstance(space, dict) and space.get("id") == space_id:
-            return space
-    return None
-
-
 # ---------------------------------------------------------------- 焦点上下文管理器
 
 
 class Focus:
     """`with herdr.focus(space) as f:` 的记号：进入 select 并核对，退出恒还原。
 
-    结局写在 `f.restore`：restored / user_switched / not_needed / failed；
-    failed 时 `f.warning` 带 reason（restore_error / restore_mismatch）与 detail。
-    用户已切走不抢回，异常退出也还原（ADR-0018 决定 6）。
+    结局写在 `f.restore`：restored / user_switched / not_needed / failed。
+    用户已切走不抢回，异常退出也还原（ADR-0018 决定 6；ADR-0029 S5 删还原告警）。
 
     original：调用方若已为策略读过当前选中，可传入以免进入时再读一条 status
     （默认 `_UNSET` → 内部自读，行为与既有完全一致）。该值同时是还原目标。
@@ -258,7 +245,6 @@ class Focus:
         self._original = original
         self.original = None
         self.restore = None
-        self.warning = None
         self._entered = False
 
     def __enter__(self):
@@ -277,7 +263,7 @@ class Focus:
         if actual != self.space:
             # 不符先还原再抛；还原结局挂在 self.restore 供管线记账（进入失败本身
             # 仍抛出，不因还原结局被掩盖）。
-            self.restore, self.warning = self.gateway._restore_space(
+            self.restore = self.gateway._restore_space(
                 self.original, self.space)
             raise StatusMismatch(
                 "status_mismatch",
@@ -290,8 +276,7 @@ class Focus:
     def __exit__(self, exc_type, exc, tb):
         if not self._entered:
             return False
-        self.restore, self.warning = self.gateway._restore_space(
-            self.original, self.space)
+        self.restore = self.gateway._restore_space(self.original, self.space)
         return False
 
 
@@ -429,19 +414,6 @@ class Herdr:
     def selected_space(self):
         return self._app(["status"], QUERY_GUARD_S, op="selected_space").get("space")
 
-    def create_space(self, name, folder):
-        payload = {"name": name, "folder": folder, "focus": False}
-        raw = self._app(
-            ["do", "space.new", json.dumps(payload, ensure_ascii=False)],
-            QUERY_GUARD_S, op="create_space")
-        space = raw.get("space") if isinstance(raw, dict) else None
-        if not space:
-            raise HerdrFailure(
-                "space_output", "space.new 未返回新空间 id", [str(raw)[:200]],
-                op="create_space", source="app", stage="missing_space",
-                detail=raw, partial_facts={"raw": raw})
-        return space
-
     def focus(self, space, *, original=_UNSET):
         """返回 Focus 上下文管理器；传 original 则不重读当前选中（默认为自读）。"""
         return Focus(self, space, original)
@@ -505,63 +477,6 @@ class Herdr:
                                "actual": actual_name})
         return tab["id"]
 
-    def discard_shell_tabs(self, space, keep_address, within, poll, *,
-                           layout=None):
-        """关赠送标签页 → 轮询 hc get 等 finished → rm；**生成器**，逐条 yield 降级 warnings。
-
-        layout：调用方若已有这棵 app 树（如 keep 落地轮询的落点 Layout），传入即
-        直接复用、不再内部自读 ls；默认 None → 自读（行为不变）。
-        warnings 的 reason 四种：tab_close_error / finish_timeout /
-        finish_poll_error / rm_error（与既有 gift_cleanup_warning 同词汇）。
-        每条 warning 在其发生点（该条失败命令之后、下一条清理命令之前）yield：
-        消费方在循环体里立即落盘，即保住基线「每条告警立即写 ctx＋台账」的写点；
-        网关自身仍对台账失明。单个 tab 失败不阻断其余 tab 的清理。
-        """
-        raw = (layout.raw if layout is not None else self.layout().raw)
-        space_entry = _find_space(raw, space)
-        if space_entry is None:
-            return
-        for tab in space_entry.get("tabs") or []:
-            if not isinstance(tab, dict):
-                continue
-            addresses = [entry.get("terminal")
-                         for entry in tab.get("terminals") or []
-                         if isinstance(entry, dict)]
-            if keep_address in addresses:
-                continue
-            # 与分发脚本既有清理同语义：app 树里的标签页恒有 id 键，直接取；
-            # 不为「缺 id」另造 warning（那不是 tab.close 失败）。
-            tab_id = tab["id"]
-            try:
-                self._app(["do", "tab.close",
-                           json.dumps({"id": tab_id, "confirmed": True})],
-                          QUERY_GUARD_S, op="discard_shell_tabs",
-                          stage="tab_close",
-                          partial={"space": space, "tab_id": tab_id})
-            except HerdrFailure as e:
-                yield {"reason": "tab_close_error",
-                       "detail": "关闭赠送 shell tab 失败：%s" % e.message}
-                continue
-            for address in addresses:
-                if not address:
-                    continue
-                outcome = self._await_finished(address, within, poll)
-                if outcome == "gone":
-                    continue
-                try:
-                    self._hc(["rm", address], QUERY_GUARD_S,
-                             op="discard_shell_tabs", stage="rm",
-                             partial={"address": address})
-                except NotFound:
-                    continue    # get 与 rm 之间条目被收走：视同清理完成
-                except HerdrFailure as e:
-                    reason = {"timeout": "finish_timeout",
-                              "poll_error": "finish_poll_error"}.get(
-                                  outcome, "rm_error")
-                    yield {
-                        "reason": reason,
-                        "detail": "hc rm 赠送 shell 终端失败：%s" % e.message}
-
     # ---- 内部：命令封装与失败映射 ----
 
     def _hc(self, argv, timeout_s, *, op, stage=None, partial=None):
@@ -595,45 +510,23 @@ class Herdr:
                                partial={"target": space}) from e
 
     def _restore_space(self, original, target):
-        """还原选中；返回 (结局, warning)。用户已切走不抢回，失败降级 warning。"""
+        """还原选中；返回结局 restored / user_switched / not_needed / failed。
+
+        用户已切走不抢回；失败只如实记结局（ADR-0029 S5 删还原告警），pane 落地
+        仍是硬闸。"""
         try:
             current = self.selected_space()
-        except HerdrFailure as e:
-            return "failed", {"reason": "restore_error", "detail": e.message}
+        except HerdrFailure:
+            return "failed"
         if current != target:
-            return "user_switched", None
+            return "user_switched"
         if original is None or original == target:
-            return "not_needed", None
+            return "not_needed"
         try:
             current2 = self._select_and_verify(original, op="focus")
-        except HerdrFailure as e:
-            return "failed", {"reason": "restore_error", "detail": e.message}
-        if current2 == original:
-            return "restored", None
-        return "failed", {
-            "reason": "restore_mismatch", "actual": current2,
-            "detail": "还原复核选中=%r ≠ 原选中 %r" % (current2, original)}
-
-    def _await_finished(self, address, within, poll):
-        """轮询 hc get 等终端 finished；返回 finished / gone / timeout / poll_error。"""
-        deadline = self.deps.monotonic() + within
-        last_error = None
-        while True:
-            try:
-                session = self._get(address, op="discard_shell_tabs",
-                                    stage="finish_poll",
-                                    partial={"address": address})
-            except NotFound:
-                return "gone"
-            except HerdrFailure as e:
-                session, last_error = None, e
-            else:
-                last_error = None
-            if session is not None and session.finished:
-                return "finished"
-            if self.deps.monotonic() >= deadline:
-                return "poll_error" if last_error is not None else "timeout"
-            self.deps.sleep(poll)
+        except HerdrFailure:
+            return "failed"
+        return "restored" if current2 == original else "failed"
 
     def _failure(self, exc, *, op, source, stage=None, partial=None):
         fields = dict(partial or {})

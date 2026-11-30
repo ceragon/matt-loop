@@ -38,24 +38,19 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
   - 恒可见（领养，ADR-0009）：命名会话恒有 herdr-app pane。创建路径启动命令发出即领养
     （先于等 agent 就绪，#46：卡登录/授权/网络弹框也先可见，就绪失败另报状态不影响可见性）、
     既有/复活路径每轮预检（写台账前）经单一 app_json 咽喉：herdr-app status 探测（绝不用裸
-    herdr-app，它会开窗）→只读 ls 核 pane→缺则按 --space 三态解析目标空间（路径零匹配
-    space.new{name:目录名,folder:路径,focus:false}）→do terminal.keep→ls 复核落地→
-    space_created 时 tab.close confirmed:true→轮询等赠送终端 finished→hc rm 清赠送 shell
-    （#46：tab.close 异步结束终端，单次 rm 撞 live 被拒；清理失败降级 gift_cleanup_warning
-    不丢已成功的领养）。进不了即 adopt_failed 整轮报错、不降级 headless：
+    herdr-app，它会开窗）→只读 ls 核 pane→缺则按 --space 两态解析目标空间→
+    do terminal.keep→ls 复核落地。进不了即 adopt_failed 整轮报错、不降级 headless：
     创建路径保留已建终端、id 消耗；预检路径零发送、id 不消耗。app 没开时所有轮次停摆
     （已接受的代价）。
-  - 空间定位（--space 必传，ADR-0011，#43 grill 定稿）：keep 无空间定位参数（place 只管
-    相对焦点 pane 位置），无 pane 终端落进当前选中空间。--space 三态解析归一纯函数
-    parse_space（#70，唯一匹配实现；建不建空间是调用方策略——领养路径
-    零匹配建）：/ 或 ~ 开头→路径（按 space.folder 匹配：唯一复用／零个
-    领养执行 space.new{name:目录名,folder,focus:false}／多个 space_ambiguous；路径须
-    已存在目录否则 bad_args）；sp 前缀→id 直配；其余→名（ls 唯一匹配，
-    重名 bad_args，不存在 space_not_found）。与 --cwd 独立。只在需要 keep 时生效：目标≠当前
-    shown 才 space.select→status 复核（不符先走还原护栏再 select_error，keep 不发）；
-    目标==shown 不 select。keep→复核 pane 及其所在空间（落进非目标空间→space_target_warning
-    告警不丢放行）→还原选中。还原护栏：用户接管选中即跳过（user_switched）；keep 失败路径
-    也还原；还原失败降级 space_restore_warning 不丢放行。pane 已在提前返回不抢。
+  - 空间定位（--space 必传，ADR-0011；ADR-0029 S5 收窄为名/id 两态）：keep 无空间定位
+    参数（place 只管相对焦点 pane 位置），无 pane 终端落进当前选中空间。--space 两态解析
+    归一纯函数 parse_space（#70，唯一匹配实现）：sp 前缀→id 直配（不存在 space_not_found）；
+    其余→名（ls 唯一匹配，重名 bad_args，不存在 space_not_found）。零匹配即报错，不建空间
+    （新机器先手动建一次目标空间）；路径态已退场，/ 或 ~ 开头的值按名解析。与 --cwd 独立。
+    只在需要 keep 时生效：目标≠当前 shown 才 space.select→status 复核（不符先走还原护栏再
+    select_error，keep 不发）；目标==shown 不 select。keep→复核 pane 及其所在空间
+    （space_landed 如实报）→还原选中。还原护栏：用户接管选中即跳过（user_switched）；
+    keep 失败路径也还原；还原失败只记 space_restore=failed，不丢放行。pane 已在提前返回不抢。
   - 显示名层（ADR-0010）：--display-name 调用方显式传完整字符串，脚本不派生、不拼接、不理解、
     不校验式样，只机械校验（非空、1–64 字符、禁换行控制字符，非法 bad_args）＋落地。新鲜路径
     （创建/复活）必传，缺则 display_name_required（与 launch_required 同构：退出码 2、
@@ -65,7 +60,7 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     rename 失败/复核不符/无 tab→display_name_warning（rename_error/rename_mismatch/no_tab），
     主流程继续；pane 落地仍是硬闸（adopt_failed 不变）。台账 display_name 回显本轮传入值
     （落地步骤一跑就带，含 no_tab/ls 失败等降级情形）。不写 summary 标签
-    （机器可读靠自动跟随 tab 名的 where 标签）；space.new 的 name 按 ADR-0011 为目录名。
+    （机器可读靠自动跟随 tab 名的 where 标签）。
   - 每条前置与主任务各发送成功恰一次（被拒后的复核补发仍算同一次发送）；先写台账
     $TMPDIR/loop/runs/<放行id>.json 再发送；台账存在即拒绝。所有前置共用一个 3600 秒
     墙钟截止（主任务墙钟另从主任务发送成功起计）。新鲜会话逐条跳过重置命中，台账
@@ -493,13 +488,11 @@ def parse_args(argv=None):
                     "tab 名、不传保持旧值。机械校验：非空、1–64 字符、禁换行与控制字符（非法 bad_args）。"
                     "落地 tab.rename＋ls 复核，失败降级 display_name_warning 不丢放行")
     ap.add_argument("--space", required=True,
-                    help="空间定位（#43 grill 定稿，ADR-0011，必传）：领养 keep 的落点空间。"
-                    "三态解析（归一纯函数 parse_space，#70）：/ 或 ~ 开头→路径"
-                    "（按 space.folder 匹配：唯一复用／零个领养执行 "
-                    "space.new{name:目录名,folder:路径,focus:false}／多个 space_ambiguous；"
-                    "路径须已存在目录否则 bad_args）；sp 前缀→id 直配；其余→名（ls 唯一匹配，"
-                    "重名 bad_args，不存在 space_not_found）。"
-                    "与 --cwd 独立（空间 folder 未必"
+                    help="空间定位（#43 grill 定稿，ADR-0011；ADR-0029 S5 收窄，必传）："
+                    "领养 keep 的落点空间。两态解析（归一纯函数 parse_space，#70）："
+                    "sp 前缀→id 直配；其余→名（ls 唯一匹配，重名 bad_args，不存在 "
+                    "space_not_found）。零匹配即报错、不建空间（新机器先手动建一次目标空间）；"
+                    "路径态已退场。与 --cwd 独立（空间 folder 未必"
                     "等于终端 cwd）。只在需要 keep（pane 缺）时生效：目标≠当前 shown 才 "
                     "space.select→keep→复核→还原选中（用户接管即跳过）；pane 已在提前返回不抢")
     args = ap.parse_args(argv)

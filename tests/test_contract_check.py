@@ -96,15 +96,10 @@ def main():
     must_fail("app.ls", d, "app.ls recent 非数组")
     print("8 app status/ls contracts enforced")
 
-    # 9 do 返回（假设形状，README 显式标注）：space.new 必含 space 键
-    contract.check("app.do.space.new", load("app_space_new.json"))
+    # 9 do 返回（假设形状，README 显式标注）：keep 必含 pane/terminal 键
     contract.check("app.do.space.select", load("app_do_empty.json"))
-    contract.check("app.do.tab.close", load("app_do_empty.json"))
     contract.check("app.do.tab.rename", load("app_do_empty.json"))
     contract.check("app.do.terminal.keep", {"pane": "<PANE_ID>", "terminal": "<ADDR>"})
-    d = load("app_space_new.json")
-    del d["space"]
-    must_fail("app.do.space.new", d, "space.new 缺 space 键")
     must_fail("app.do.terminal.keep", {"pnae": "<PANE_ID>", "terminal": "<ADDR>"},
               "keep 返回 pane 键抄错")
     print("9 do return contracts enforced")

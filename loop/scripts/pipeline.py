@@ -888,14 +888,6 @@ _ADOPT_OPEN_RULES = (
          prefix="herdr-app 没开或不可达，领养失败："),
     Rule("layout", None, kind="app_closed", prefix="herdr-app ls 失败，领养失败："),
 )
-_ADOPT_CREATE_RULES = (
-    Rule("create_space", "missing_space", kind="keep_error"),
-    Rule("create_space", None, kind="keep_error", prefix="space.new 失败："),
-)
-_ADOPT_RECHECK_RULES = (
-    Rule("selected_space", None, kind="keep_error",
-         prefix="space.new 后 status 复核失败："),
-)
 _KEEP_RULES = (
     Rule("keep", "keep_command", kind="keep_error", prefix="terminal.keep 失败："),
     Rule("keep", "keep_poll", kind="app_closed", prefix="keep 后 herdr-app ls 失败："),
@@ -910,19 +902,16 @@ _FOCUS_RULES = (
 
 def adopt(state, herdr, address, precheck):
     """领养（ADR-0009 恒可见不变量）：status 探测→只读 ls 核 pane→缺则按 --space
-    三态解析目标空间→（路径零匹配 space.new focus:false）→terminal.keep→带超时轮询
-    ls 复核 pane 落地（#40）→space_created 时清理赠送 shell（tab.close confirmed:true
-    →轮询等终端 finished→hc rm，#46 Bug2；清理失败降级 gift_cleanup_warning 不丢放行）。
+    两态解析目标空间→terminal.keep→带超时轮询 ls 复核 pane 落地（#40）。
     领养任一步失败抛 adopt_failed，ctx 记部分状态（workspace:"failed"＋
-    adopt_reason＋space_created/pane_adopted 如实报）。
-    空间定位（#43 grill 定稿，ADR-0011，space 必传）：只在需要 keep 时解析——
-    三态匹配归一纯函数 parse_space（#70，唯一实现，规则见该函数）；本调用方策略：
-    路径零匹配→执行 space.new{name:目录名,folder:路径,focus:false}，error 按 reason
-    映射（名重名 bad_args，其余 adopt_failed）。目标≠当前 shown 才进 `focus`（select→
-    status 复核→退出恒还原），不符即 select_error 停轮（keep 不发）；目标==shown 不 select。
-    keep→复核 pane 及其所在空间（落错空间→space_target_warning 告警不丢放行）。
-    pane 已在则提前返回不抢。机械步骤走网关（layout/focus/keep/discard_shell_tabs）；
-    要不要领养/三态选哪个/零匹配建不建/盘点时机/失败映射等策略仍在本函数。
+    adopt_reason＋pane_adopted 如实报）。
+    空间定位（#43 grill 定稿，ADR-0011；ADR-0029 S5 收窄为名/id 两态）：只在需要
+    keep 时解析——匹配归一纯函数 parse_space（#70，唯一实现，规则见该函数）；零匹配
+    即报错（名重名 bad_args，其余 adopt_failed），不建空间。目标≠当前 shown 才进
+    `focus`（select→status 复核→退出恒还原），不符即 select_error 停轮（keep 不发）；
+    目标==shown 不 select。keep→复核 pane 及其所在空间（space_landed 如实报）。
+    pane 已在则提前返回不抢。机械步骤走网关（layout/focus/keep）；
+    要不要领养/两态选哪个/盘点时机/失败映射等策略仍在本函数。
     precheck=True（既有路径补领养）：写台账前，失败零发送、id 不消耗、同 id 重试；
     precheck=False（创建路径）：写台账后，失败保留已建终端、id 消耗、新 id 重试修复。"""
     request = state.request
@@ -936,29 +925,12 @@ def adopt(state, herdr, address, precheck):
         state.fact("adopt_reason", reason)
         raise DispatchError("adopt_failed", message, hints)
 
-    def gift_warning(reason, detail):
-        # 赠送清理失败降级告警（#46 Bug2）：pane 已落地、恒可见满足，不丢已成功的领养。
-        w = {"reason": reason, "detail": detail}
-        state.fact("gift_cleanup_warning", w)
-        state.phase(None, gift_cleanup_warning=w)
-
     def record_restore(cm):
         # f.restore 结局写进 ctx 与台账（现行落点：keep 后的 finally，成功失败都记）。
-        warning = cm.warning
-        if warning is not None and warning.get("reason") == "restore_mismatch":
-            # 文案与基线逐字一致：网关 warning 不带「用户可能又切了」注脚。
-            warning = dict(warning)
-            warning["detail"] = (
-                "还原复核选中=%r ≠ 原选中 %r（用户可能又切了）"
-                % (warning.get("actual"), original_space))
+        # ADR-0029 S5 删还原告警：失败只记 space_restore="failed"。
         state.fact("space_restore", cm.restore)
-        if warning is not None:
-            state.fact("space_restore_warning", warning)
         if state.journal.opened:
-            fields = {"space_restore": cm.restore}
-            if warning is not None:
-                fields["space_restore_warning"] = warning
-            state.phase(None, **fields)
+            state.phase(None, space_restore=cm.restore)
 
     def keep_and_verify():
         # terminal.keep＋落地轮询复核在网关 `keep` 内（命令成功不算数，窗口内反复
@@ -968,19 +940,12 @@ def adopt(state, herdr, address, precheck):
             placement = herdr.keep(address, within=adopt_timeout, poll=adopt_poll)
         except HerdrFailure as e:
             fail_mapped(e, _KEEP_RULES)
-        # pane 已经本轮 keep 落地即如实报（#46：后续任一步失败——清理/等就绪——
+        # pane 已经本轮 keep 落地即如实报（#46：后续任一步失败——等就绪——
         # 都不再掩盖「已可见」这一部分状态）。
         state.fact("pane_adopted", True)
-        # 落地复核所在空间（#43）：pane 存在还不够，须在目标空间。keep 异步
-        # 落地，窗口内选中被切走时 pane 会落进别的空间——如实告警不静默；
-        # pane 已落地恒可见满足，不丢放行（多半是用户自己切走所致）。
-        actual = placement.space_id
-        state.fact("space_landed", actual)
-        if actual != space_target:
-            w = {"reason": "landed_elsewhere", "actual": actual,
-                 "detail": f"pane 落进空间 {actual!r} ≠ 目标 {space_target!r}"
-                           "（落地窗口内选中被切走）"}
-            state.fact("space_target_warning", w)
+        # 落地所在空间如实报（#43）：keep 异步落地，窗口内选中被切走时 pane 会
+        # 落进别的空间。ADR-0029 S5 删落地复核告警，只记 space_landed。
+        state.fact("space_landed", placement.space_id)
         return placement
 
     retry = (["打开 herdr-app 后用同一放行 id 重试（零发送、id 未消耗）"] if precheck
@@ -1003,37 +968,21 @@ def adopt(state, herdr, address, precheck):
         state.fact("workspace", "adopted")
         state.phase("adopt_done", workspace="adopted")
         return
-    # 空间定位三态解析（#43 grill 定稿，ADR-0011）：只在需要 keep 时解析（pane 已在
-    # 上面已返回）。匹配归一纯函数 parse_space（#70，唯一实现）；本调用方策略：
-    # 显式传路径 opt-in 自动建（零匹配时执行 space.new）；--space 必传，无「不传参
-    # 静默按 cwd 猜」分支（多空间可共享同一 folder，静默 cwd 路由会拆散既有组织——
-    # issue #43 关键约束）。
+    # 空间定位两态解析（#43 grill 定稿，ADR-0011；ADR-0029 S5 收窄）：只在需要 keep
+    # 时解析（pane 已在上面的 layout 提前返回）。匹配归一纯函数 parse_space（#70，
+    # 唯一实现）；零匹配即报错，不建空间。--space 必传，无「不传参静默按 cwd 猜」
+    # 分支（多空间可共享同一 folder，静默 cwd 路由会拆散既有组织——#43 关键约束）。
     plan = plan_space(space, layout)
     if plan.kind == "error":
         if plan.reason == "bad_args":
             # 名重名属参数错误：bad_args（退出码 2、id 不消耗），不走 fail 的部分状态。
             raise DispatchError(
                 "bad_args", plan.message,
-                ["改传空间 id（sp…）或路径；改正后用同一放行 id 重试（零发送、id 不消耗）"],
+                ["改传空间 id（sp…）或唯一名；改正后用同一放行 id 重试（零发送、id 不消耗）"],
                 returncode=2)
         fail(plan.reason, plan.message,
              retry + ([plan.hint] if plan.hint else []))
     space_target = plan.space_id
-    # 路径零匹配→建空间（统一分支，废旧「零空间自动 space.new{name:会话名}」）：
-    # name=目录名、folder=路径、focus:false 不抢视图；赠送 shell 清理绑 space_created。
-    if plan.kind == "create":
-        try:
-            space_target = herdr.create_space(plan.name, plan.folder)
-        except HerdrFailure as e:
-            fail_mapped(e, _ADOPT_CREATE_RULES)
-        state.fact("space_created", True)
-        state.phase(None, space_created=True)
-        # 建后复核当前 shown：零空间时新空间即被显示（真实 app 语义），有空间时
-        # focus:false 保持原 shown——目标==shown 则下面不 select。
-        try:
-            original_space = herdr.selected_space()
-        except HerdrFailure as e:
-            fail_mapped(e, _ADOPT_RECHECK_RULES)
     # select 目标空间＋status 复核选中（命令成功不算数），不符即 select_error 停轮
     # （keep 不发，落点不会漂）。复核不符也先走还原护栏——select 可能已生效只是
     # 复核抖动，焦点不被留在目标空间。目标==当前 shown 不 select（不抢视图）。
@@ -1071,14 +1020,6 @@ def adopt(state, herdr, address, precheck):
         if (selection_switched and not restore_recorded
                 and focus_cm is not None and focus_cm.restore is not None):
             record_restore(focus_cm)
-    if state.facts.get("space_created"):
-        # 清理赠送 shell（绑 space_created，#43 定稿）：从 keep 落地那次 ls 的落点
-        # 定位终端所在 space（刚建、只有赠送 tab＋keep tab），其余 tab 即赠送 shell——
-        # tab.close 结束终端，再 hc rm 清 finished 条目。复用同一棵 app 树，不再自读 ls。
-        for w in herdr.discard_shell_tabs(
-                placement.space_id, address, within=adopt_timeout,
-                poll=adopt_poll, layout=placement.layout):
-            gift_warning(w["reason"], w["detail"])
     state.fact("workspace", "adopted")
     state.phase("adopt_done", workspace="adopted")
 

@@ -191,14 +191,10 @@ CONTRACTS = {
                           optional={"active": bool, "settled": bool}))},
             optional={"machine": Nullable(str), "active": bool})),
         "recent": list}),
-    # do 返回（假设形状，fixtures/README 显式标注）：dispatch 只依赖 space.new 的 space
-    "app.do.space.new": Obj(required={"space": str},
-                            optional={"tab": str, "terminal": str}),
     # keep 返回是假设形状（无文档）：fake 自行声明的 {pane, terminal} 按必填核对，
     # 抄错键名当场失败；真实契约以 HITL 采样为准（README 标注）。
     "app.do.terminal.keep": Obj(required={"pane": str, "terminal": str}),
     "app.do.space.select": Obj(),
-    "app.do.tab.close": Obj(),
     "app.do.tab.rename": Obj(),
 }
 
