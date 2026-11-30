@@ -14,7 +14,7 @@ Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局
   2 创建快乐路径：not_found → hc run --bg --keep --name --cwd -- zsh -l → 打 loop 标签
     → 等 shell → 裸 send 启动命令 → 等 agent 就绪 → 核身份 → 领养 → 主任务；
     台账 target=名字、target_address=解析 t 号、launched、workspace=adopted。
-  2b 创建＋新鲜豁免：reset_skipped、切模型照跑、起始 skill 豁免、三次发送上限。
+  2b 创建＋新鲜豁免：reset_skipped、切模型照跑、起始 skill 豁免、每条发送恰一次。
   3 复活快乐路径（不 run/不重写标签/终端级 turn 保留）；3b 复活新鲜豁免（turn>0 不看）；
     3c 复活 launch_required 同 id 重试。
   4 占位呈报（无标签/标签不符）；4c 重建 idle 占位者（rebuilt＋旧 t 号）；
@@ -67,9 +67,9 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
     if expect_proc is not None:
         argv += ["--expect-proc", expect_proc]
     if reset is not None:
-        argv += ["--reset", reset]
+        argv += ["--prestep", "/" + reset]
     if model is not None:
-        argv += ["--target-model", model]
+        argv += ["--prestep", "/model " + model]
     if space is not None:
         argv += ["--space", space]
     r = harness.run(argv, world=w, env=tmp_env(td), clock=clock)
@@ -185,7 +185,7 @@ def main():
     assert led["phase"] == "error:adopt_failed"
     print("2d #40 adopt poll: keep no_pane -> window exhausted -> adopt_failed/no_pane ok")
 
-    # 2b 创建＋新鲜豁免：--reset clear 被跳过（reset_skipped）、切模型照跑、起始 skill 豁免
+    # 2b 创建＋新鲜豁免：/clear 被逐条跳过（reset_skipped 只记被跳过的）、切模型照跑、起始 skill 豁免
     w = FakeHerdr()
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
@@ -196,10 +196,12 @@ def main():
     new_addr = led["target_address"]
     assert w.sends == [(new_addr, LAUNCH, False), (new_addr, "/model opus", True),
                        (new_addr, "/wayfinder #7", True)], w.sends
-    assert led["reset_skipped"] == "fresh_launch" and led["reset"] == "clear", res
-    assert led["reset_skipped"] == "fresh_launch" and "reset_send" not in led
-    assert len(w.sends) == 3, "一轮至多发送成功三次（启动＋切模型＋主任务）"
-    print("2b create fresh exemption: reset skipped, model runs, start-skill exempt, 3-send cap ok")
+    assert led["reset_skipped"] == ["/clear"], res
+    assert led["prestep"][0] == {"command": "/clear", "skipped": True,
+                                 "skip_reason": "fresh_launch"}, led
+    assert "reset_send" not in led and "prestep_send" not in led
+    assert len(w.sends) == 3, "启动＋切模型＋主任务各发送成功恰一次"
+    print("2b create fresh exemption: reset skipped, model runs, start-skill exempt, one send each ok")
 
     # 3 复活快乐路径：live＋空闲 shell＋loop 标签符 → 原地重发启动命令；不 run、不重写标签、
     #   名字/cwd/终端级历史不动（turn 保留）；台账无 launched（终端不是本轮建的）
@@ -222,7 +224,7 @@ def main():
     print("3 revive happy path: in-place launch send, no run/label/kill, terminal turn kept ok")
 
     # 3b 复活＋新鲜豁免：turn=7（终端级累计）但会话空 → 起始 skill 视同 turn 0 豁免、
-    #    --reset clear 跳过、切模型照跑
+    #    /clear 被逐条跳过、切模型照跑
     w = FakeHerdr()
     w.add_terminal(address="t50", name=NAME, fg="shell", turn=7,
                    labels={"loop": "1", "loop-agent": "claude"})
@@ -235,7 +237,7 @@ def main():
     assert rc == 0 and res["ok"], res
     assert w.sends == [("t50", LAUNCH, False), ("t50", "/model opus", True),
                        ("t50", "/implement #38", True)], w.sends
-    assert led["reset_skipped"] == "fresh_launch", res
+    assert led["reset_skipped"] == ["/clear"], res
     print("3b revive fresh exemption: turn>0 ignored, reset skipped, model runs ok")
 
     # 3c 复活缺 --launch：launch_required rc2、零发送、id 不消耗；补参同 id 重试成功

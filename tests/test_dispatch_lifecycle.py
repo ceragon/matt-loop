@@ -55,9 +55,9 @@ def run_round(w, rid, *, target=NAME, launch=None, cwd=None, rebuild=False,
     if expect_proc is not None:
         argv += ["--expect-proc", expect_proc]
     if reset is not None:
-        argv += ["--reset", reset]
+        argv += ["--prestep", "/" + reset]
     if model is not None:
-        argv += ["--target-model", model]
+        argv += ["--prestep", "/model " + model]
     if space is not None:
         argv += ["--space", space]
     r = harness.run(argv, world=w, env=tmp_env(td))

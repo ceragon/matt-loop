@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""test_dispatch_removed_flags.py — S1 删掉的 7 个 flag 硬切验收（ADR-0029 决定 6）。
+"""test_dispatch_removed_flags.py — 已删 flag 的硬切验收（ADR-0029 决定 6）。
 
+S1 删掉的 7 个时间/记录旋钮，以及 S3 删掉的 `--reset`／`--target-model`：
 旧 flag 传给新版：argparse 原生 rc 2、stderr 报 unrecognized argument、零发送、
 不开台账、不消耗放行 id；不包装成 loop 的 JSON error（stdout 为空）。
 """
@@ -22,6 +23,9 @@ REMOVED = (
     ("--adopt-timeout", "0.05"),
     ("--adopt-poll", "0.001"),
     ("--loop-dir", "example-loop"),
+    # S3：前置命令合并为可重复的 --prestep（不留别名）。
+    ("--reset", "clear"),
+    ("--target-model", "example-model"),
 )
 
 

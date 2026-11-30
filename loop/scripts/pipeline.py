@@ -148,16 +148,16 @@ def has_internal_newline(text):
 
 @dataclass(frozen=True)
 class Request:
-    """一轮的请求：11 个 flag 的类型化值（ADR-0020 决定 1，ADR-0029 删时间旋钮与记录目录）。
+    """一轮的请求：11 个 flag 的类型化值（ADR-0020 决定 1，ADR-0029 S3）。
 
-    `reset`/`target_model`/`space` 等字段语义同 CLI flag；时间与本地记录根不再随请求传入。
+    `prestep` 是可重复前置命令的按序元组（取代旧 `reset`/`target_model`）；
+    时间与本地记录根不随请求传入。
     """
 
     target: str
     release_id: str
     prompt_file: str
-    reset: str
-    target_model: str | None
+    prestep: tuple[str, ...]
     launch: str | None
     cwd: str | None
     display_name: str | None
@@ -407,36 +407,38 @@ def gate_route(route, session, request):
 
 @dataclass(frozen=True)
 class Prestep:
-    """一次前置发送（ADR-0020 决定 6）：kind="reset"/"model"，command 是字面命令。"""
+    """一条前置命令（ADR-0029 S3）：字面命令、是否命中重置闸、新鲜会话是否跳过。"""
 
-    kind: str
     command: str
+    reset: bool
+    skipped: bool
 
 
-@dataclass(frozen=True)
-class PrestepPlan:
-    """前置纯函数的产出：次序固定的 specs，加「重置被新鲜会话豁免」的 fact。"""
+# 重置闸判据（ADR-0029 S3）：去首尾空白后按空白切首词，精确等于这三条才算重置。
+# 区分大小写；带参数（如 `/clear now`）也算；`/clear-all` 不算。
+RESET_PRESTEP_WORDS = ("/clear", "/new", "/compact")
 
-    specs: tuple[Prestep, ...]
-    reset_skipped: str | None
+
+def is_reset_prestep(command):
+    """前置是否命中重置闸：首词精确等于 /clear、/new、/compact（去首尾空白、区分大小写）。"""
+    parts = command.strip().split()
+    return bool(parts) and parts[0] in RESET_PRESTEP_WORDS
 
 
 def prestep_specs(request, route):
-    """前置次序纯函数（ADR-0020 决定 6）：重置 → 切模型。
+    """前置按序计划（ADR-0029 S3）：可重复、按给出次序逐条产 spec，不设上限。
 
-    新鲜会话（create/revive/rebuild）不产出重置 spec，并记
-    reset_skipped="fresh_launch"；切模型前置照跑。无 I/O、不碰台账。
+    每条记字面命令（去首尾空白）、是否重置命中、新鲜会话是否跳过。新鲜会话
+    （create/revive/rebuild）只跳过重置命中，其余前置（如 /model）照跑。
+    纯函数：无 I/O、不碰台账。
     """
     specs = []
-    reset_skipped = None
-    if request.reset != "none":
-        if route.is_fresh:
-            reset_skipped = "fresh_launch"
-        else:
-            specs.append(Prestep("reset", "/" + request.reset))
-    if request.target_model:
-        specs.append(Prestep("model", "/model " + request.target_model))
-    return PrestepPlan(tuple(specs), reset_skipped)
+    for raw in request.prestep:
+        command = raw.strip()
+        reset = is_reset_prestep(command)
+        specs.append(Prestep(command=command, reset=reset,
+                             skipped=reset and route.is_fresh))
+    return tuple(specs)
 
 
 # ---------------------------------------------------------------- 空间匹配
@@ -1188,6 +1190,20 @@ def admit(state):
     """
     request = state.request
     deps = state.deps
+    # 前置命令三条机械校验（ADR-0029 S3）：空/纯空白、含换行、去空白后首字符非 /。
+    for raw in request.prestep:
+        if not raw.strip():
+            raise DispatchError("bad_args", "--prestep 非法（不能为空或纯空白）",
+                                ["每条 --prestep 传一条非空命令，如 --prestep \"/clear\""],
+                                returncode=2)
+        if "\n" in raw or "\r" in raw:
+            raise DispatchError("bad_args", "--prestep 非法（不能含换行）",
+                                ["每条前置须是单独一行命令；多行请拆成多条 --prestep"],
+                                returncode=2)
+        if not raw.strip().startswith("/"):
+            raise DispatchError("bad_args", "--prestep 非法（去空白后须以 / 开头）",
+                                ["前置是字面斜杠命令，如 --prestep \"/model <名字>\""],
+                                returncode=2)
     # 创建参数成对校验（ADR-0009）：--launch 与 --cwd 同时必填、无默认。
     if bool(request.launch) != bool(request.cwd):
         raise DispatchError("bad_args", "--launch 与 --cwd 须同时传（创建参数成对、无默认）",
@@ -1330,9 +1346,10 @@ def preflight(state, herdr):
 
 
 def discipline(state, admitted):
-    """阶段 4 discipline（ADR-0004）：会话起始 skill 须在空会话或重置后运行。"""
+    """阶段 4 discipline（ADR-0004；ADR-0029 S3 改认前置重置命中）。"""
     request = state.request
-    if request.reset == "none" and not state.route.is_fresh:
+    has_reset = any(is_reset_prestep(cmd) for cmd in request.prestep)
+    if not has_reset and not state.route.is_fresh:
         hit = find_session_start_trigger(admitted.text)
         if hit is not None:
             turn = state.session.turn
@@ -1347,8 +1364,10 @@ def discipline(state, admitted):
                 raise DispatchError(
                     "reset_required",
                     f"提示词第 {lineno} 行调用会话起始 skill /{skill}，"
-                    f"目标当前 {turn_desc}（非全新空会话）：必须先重置目标会话，--reset=none 拒发",
-                    ["补 --reset new/clear/compact（agy/pi 认 new，claude 认 clear，codex 认 new/clear）后用同一放行 id 重试",
+                    f"目标当前 {turn_desc}（非全新空会话）：必须先重置目标会话，"
+                    "前置里没有重置命令",
+                    ["补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new，"
+                     "claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试",
                      "清单与边界见 SKILL.md「会话起始 skill」；工作流出处 /ask-matt"],
                     returncode=2)
 
@@ -1371,8 +1390,8 @@ def open_ledger(state, admitted):
         "prompt_path": str(admitted.prompt_path),
         "prompt_sha256": admitted.sha,
         "anchor": admitted.anchor,
-        "reset": request.reset,
-        "target_model": request.target_model,
+        "prestep": [{"command": spec.command}
+                    for spec in prestep_specs(request, state.route)],
         "launch": request.launch,
         "cwd": request.cwd,
         "display_name": request.display_name,
@@ -1435,28 +1454,37 @@ def name_tab(state, herdr):
 
 
 def send_prestep(state, herdr):
-    """阶段 8 send_prestep（ADR-0020 决定 6）：重置 → 切模型（0 到 2 次发送）。"""
+    """阶段 8 send_prestep（ADR-0029 S3）：按序逐条发前置，每条等落定再发下一条。
+
+    所有前置共用一个 3600 秒墙钟截止（主任务墙钟另从发送成功起计）；新鲜会话
+    逐条跳过重置命中并记 `reset_skipped`（只记被跳过的），其余照发。台账
+    `prestep` 逐条记字面命令、是否跳过与发送/落定收据。
+    """
     request = state.request
     deps = state.deps
-    plan = prestep_specs(request, state.route)
-    if plan.reset_skipped is not None:
-        state.fact("reset_skipped", plan.reset_skipped)
-        state.phase(None, reset_skipped=plan.reset_skipped)
-    for spec in plan.specs:
-        if spec.kind == "reset":
-            state.phase("reset_sending")
-            pre_send, pre_resent = do_send(state, herdr, request, spec.command)
-            state.phase("reset_waiting", reset_send=pre_send, reset_resent=pre_resent)
-            wait_for_reset(deps, herdr, request,
-                           deps.monotonic() + WALL_CLOCK_S)
-            state.phase("reset_done", reset_done_at=now_iso())
-        else:
-            state.phase("model_sending")
-            pre_send, pre_resent = do_send(state, herdr, request, spec.command)
-            state.phase("model_waiting", model_send=pre_send, model_resent=pre_resent)
-            wait_for_reset(deps, herdr, request,
-                           deps.monotonic() + WALL_CLOCK_S)
-            state.phase("model_done", model_done_at=now_iso())
+    specs = prestep_specs(request, state.route)
+    records = [{"command": spec.command} for spec in specs]
+    skipped = []
+    deadline = deps.monotonic() + WALL_CLOCK_S
+    for i, spec in enumerate(specs):
+        if spec.skipped:
+            records[i] = {"command": spec.command, "skipped": True,
+                          "skip_reason": "fresh_launch"}
+            skipped.append(spec.command)
+            state.fact("prestep", records)
+            state.fact("reset_skipped", skipped)
+            continue
+        state.phase("prestep_sending")
+        pre_send, pre_resent = do_send(state, herdr, request, spec.command)
+        records[i] = {"command": spec.command, "send": pre_send,
+                      "resent": pre_resent}
+        state.fact("prestep", records)
+        state.phase("prestep_waiting")
+        wait_for_reset(deps, herdr, request, deadline)
+        records[i] = {"command": spec.command, "send": pre_send,
+                      "resent": pre_resent, "done_at": now_iso()}
+        state.fact("prestep", records)
+        state.phase("prestep_done")
 
 
 def send_main(state, herdr, admitted):

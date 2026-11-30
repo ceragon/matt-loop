@@ -79,7 +79,7 @@ tripwires, no audit logs, no outer polling.
 ```
 release id + prompt file + target session (name recommended)
   → prechecks (get-or-create triage, identity, visibility, idle state, session discipline)
-  → optional presteps: --launch (create/revive) / --reset / --target-model
+  → optional presteps: --launch (create/revive) / --prestep (repeatable literal command)
   → send prompt (never forced)
   → wait for settle → read back → cut turn → strip echo → result JSON
   → ledger entry + optional webhook notification

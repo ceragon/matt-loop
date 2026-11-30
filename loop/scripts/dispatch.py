@@ -16,11 +16,11 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
 
 机械保证（不靠提示词）：
   - 原文照发：主任务文件内容一字不改地作为 hc send 的位置参数。
-  - 重置前置（--reset new/clear/compact，默认 none）：放行一并授权前置＋主任务；
-    先发字面命令、等落定（idle/done + 屏幕静置）再发主任务；前置按枚举校验、不抽取。
-  - 切模型前置（--target-model <名字>，ADR-0006）：重置（如有）之后、主任务之前发
-    字面命令 /model <名字>，等落定再发主任务；名字原样透传、不核实生效、不预读跳过、
-    不按 agent 映射，与 --reset 独立可单独带；target_model 是请求值非验证值。
+  - 前置命令（--prestep，可重复、按序逐条发，ADR-0029 S3）：放行一并授权全部前置＋
+    主任务；每条先发字面斜杠命令、等落定（idle/done + 屏幕静置）再发下一条，最后主任务。
+    等价写法 --prestep "/clear"、"/new"、"/compact"、"/model <名字>"；名字原样透传、
+    不核实生效、不预读跳过、不按 agent 映射。受理期三条机械校验（空/纯空白、含换行、
+    去空白后首字符非 /）报 bad_args。
   - 命名会话 get-or-create（ADR-0009）：--target 推荐传会话名（一名一 live 终端，名字恒解析
     到最新 live）。预检 hc get 分流：not_found/finished→创建（hc run --bg --keep --no-parent
     --name --cwd -- zsh -l 单形态 shell 包装，--no-parent 无父链、独立于调用方终端（#46，
@@ -62,18 +62,21 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     主流程继续；pane 落地仍是硬闸（adopt_failed 不变）。台账 display_name 回显本轮传入值
     （落地步骤一跑就带，含 no_tab/ls 失败等降级情形）。不写 summary 标签
     （机器可读靠自动跟随 tab 名的 where 标签）；space.new 的 name 按 ADR-0011 为目录名。
-  - 一个放行至多发送成功三次（重置或启动前置＋切模型前置＋主任务，各一次；刚创建/复活的
-    新鲜会话自动跳过重置，台账记 reset_skipped:"fresh_launch"，切模型前置照跑）：先写台账
-    $TMPDIR/loop/runs/<放行id>.json 再发送；台账存在即拒绝。
-  - 会话起始 skill 纪律（ADR-0004）：提示词行首出现 /wayfinder、/grill-with-docs、
-    /implement、/implement-spec、/prototype 之一且 --reset=none 时，在 hc get ＋
-    身份预检之后、写台账前校验：turn == 0（全新空会话）直接豁免放行；turn > 0
-    或缺失时拒发（reset_required，退出码 2），放行 id 不消耗，补 --reset 同 id 可重试。
+  - 每条前置与主任务各发送成功恰一次（被拒后的复核补发仍算同一次发送）；先写台账
+    $TMPDIR/loop/runs/<放行id>.json 再发送；台账存在即拒绝。所有前置共用一个 3600 秒
+    墙钟截止（主任务墙钟另从主任务发送成功起计）。新鲜会话逐条跳过重置命中，台账
+    reset_skipped 只记被跳过的命令、prestep 逐条记字面命令与发送/落定收据。
+  - 会话起始 skill 纪律（ADR-0004；ADR-0029 S3 改认前置）：提示词行首出现
+    /wayfinder、/grill-with-docs、/implement、/implement-spec、/prototype 之一且前置
+    里没有重置命中（首词精确等于 /clear、/new、/compact，区分大小写、带参也算）时，
+    在 hc get ＋身份预检之后、写台账前校验：turn == 0（全新空会话）直接豁免放行；
+    turn > 0 或缺失时拒发（reset_required，退出码 2），放行 id 不消耗，补
+    --prestep "/clear" 等同 id 可重试。
     分流判定创建/复活/重建的新鲜会话视同 turn 0 豁免、不看终端 turn（turn 是终端级
     累计计数，复活会话 turn>0 但会话是空的，ADR-0009 修正 ADR-0007）。
     其前另有静态形态闸 split_required（ADR-0017，#61）：命中触发器且归一化 UTF-16
     码元 >700 或含内部换行（尾部换行不算）时，在工具查找/hc get 之前拒发（退出码 2、
-    零发送零副作用、id 不消耗），先于 reset_required、不分 agent、与 --reset 独立。
+    零发送零副作用、id 不消耗），先于 reset_required、不分 agent、与前置命令独立。
   - 首发只用 --if idle；被拒（status_mismatch）且 hc get 复核为 done 时，
     再核一次非 working/blocked 后不带 --if 补发一次（被拒时零字节进入，不算重发）。
     永不 --force，不碰 hc keys。
@@ -119,8 +122,9 @@ webhook_error 只记一个标签（"HTTP 401" 或 "URLError:SSLEOFError"），st
 （DS Bot 用 job 完成通知、Grok Bot 用 webhook，见 SKILL.md 交付清单），
 不要用 hc exec 或短超时包装器同步等。
 
-固定等待参数（ADR-0029 决定 5，固定常量、不可覆盖）：墙钟 3600s（发送成功起计、
-不重置）、check-in 180s、落定静置 10s × 2 次、hc read --lines 1000（ADR-0013）。
+固定等待参数（ADR-0029 决定 5，固定常量、不可覆盖）：墙钟 3600s（主任务发送成功起计、
+不重置；所有前置共用一个 3600s 截止）、check-in 180s、落定静置 10s × 2 次、
+hc read --lines 1000（ADR-0013）。
 """
 
 import argparse
@@ -200,9 +204,9 @@ import pipeline  # noqa: E402
 from errors import DispatchError  # noqa: E402,F401
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402,F401  （供测试重导出）
 from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零改动，同 turn 先例）
-    Prestep, PrestepPlan, Route, SpacePlan,
+    Prestep, Route, SpacePlan,
     check_identity, classify, gate_route, has_internal_newline, identity_ok,
-    parse_space, plan_space, prestep_specs,
+    is_reset_prestep, parse_space, plan_space, prestep_specs,
     RESERVED_ID_RE, SESSION_NAME_RE,
 )
 from turn import (  # noqa: E402,F401
@@ -466,12 +470,11 @@ def parse_args(argv=None):
                     "恒解析到最新 live 终端）或 t 号/machine/t7；缺失或已死时按会话名 get-or-create")
     ap.add_argument("--release-id", required=True, help="放行 id（唯一；一个放行只跑一轮）")
     ap.add_argument("--prompt-file", required=True, help="已放行的提示词文件路径（原文照发）")
-    ap.add_argument("--reset", choices=["none", "new", "clear", "compact"], default="none",
-                    help="主任务前的重置前置，发字面命令 /new /clear /compact（调用方按 agent 认哪个挑）；"
-                         "默认 none 不重置，即现状单 prompt")
-    ap.add_argument("--target-model", help="切模型前置（ADR-0006）：主任务前发字面命令 /model <名字>，"
-                    "名字原样透传（脚本不认识模型、不按 agent 映射、不核实生效）；与 --reset 独立，"
-                    "同传时顺序 重置→切模型→主任务；默认不传即现状")
+    ap.add_argument("--prestep", action="append", default=[], metavar="COMMAND",
+                    help="前置命令（ADR-0029 S3，可重复、按序逐条发、每条等落定再发下一条）："
+                         "字面斜杠命令，如 --prestep \"/clear\"、--prestep \"/model <名字>\"。"
+                         "重置闸认首词精确等于 /clear、/new、/compact（区分大小写、带参也算）；"
+                         "新鲜会话逐条跳过重置命中，其余前置照跑")
     ap.add_argument("--launch", help="创建/复活前置（ADR-0009）：shell 启动命令字符串，字面透传"
                     "（脚本不映射 kind→命令、不感知 herdr 模板；模板退居调用方持久配置仓库，用时抄命令字面传）。"
                     "目标缺失/已死/空闲 shell 时在同一放行内创建或复活命名会话；与 --cwd 成对必填、无默认。"
@@ -569,8 +572,7 @@ def request_from_args(args):
         target=args.target,
         release_id=args.release_id,
         prompt_file=args.prompt_file,
-        reset=args.reset,
-        target_model=args.target_model,
+        prestep=tuple(args.prestep),
         launch=args.launch,
         cwd=args.cwd,
         display_name=args.display_name,

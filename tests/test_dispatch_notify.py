@@ -182,8 +182,8 @@ def main():
 
     # 4 error 通知只三键，部分状态只归全量结果
     w = _world()
-    w.fail("send", "error", kind="status_mismatch", nth=1)   # 第 1 次 send 拒发＝重置前置
-    o = run_round("nf-err-1", w=w, extra_argv=("--reset", "clear"))
+    w.fail("send", "error", kind="status_mismatch", nth=1)   # 第 1 次 send 拒发＝前置
+    o = run_round("nf-err-1", w=w, extra_argv=("--prestep", "/clear"))
     assert o["rc"] == 1 and not o["res"]["ok"], o["res"]
     body = json.loads(o["posted"][0][0].decode("utf-8"))
     assert body == error_projection(o["res"]), (body, o["res"])
@@ -191,12 +191,12 @@ def main():
     assert set(body["error"]) == set(ERROR_FIELDS), body
     assert body["error"]["kind"] == "send_refused" and body["error"]["message"], body
     assert isinstance(body["error"]["hints"], list), body
-    for k in ("release_id", "target", "task_name", "reset", "reset_sent"):
+    for k in ("release_id", "target", "task_name", "prestep", "prestep_sent"):
         assert k not in body, (k, body)
     assert "release_id" in o["res"], o["res"]
-    for k in ("target", "task_name", "reset"):
+    for k in ("target", "task_name", "prestep"):
         assert k not in o["res"], (k, o["res"])
-    assert "reset_sent" not in o["res"]["error"], o["res"]
+    assert "prestep_sent" not in o["res"]["error"], o["res"]
     assert set(o["res"]["error"]) == set(ERROR_FIELDS), o["res"]
     assert set(o["res"]) - RESULT_DELIVERY_FIELDS == result_fields(o["res"]), o["res"]
     print("4 error notify: ok:false + error{kind,message,hints} only, result closed whitelist ok")

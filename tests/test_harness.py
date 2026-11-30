@@ -98,13 +98,13 @@ def main():
         assert elapsed < 2, elapsed       # 真实时间没睡
     print("3 virtual clock advances without real sleeping")
 
-    # 4 前置路径全部经 Deps（不再有模块级 hc_json/time 残留）：--reset 跑通即证。
+    # 4 前置路径全部经 Deps（不再有模块级 hc_json/time 残留）：--prestep 跑通即证。
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-4", extra=["--reset", "clear"]),
+        r = harness.run(base_argv(td, "harness-4", extra=["--prestep", "/clear"]),
                         world=w, env=tmp_env(td))
         assert r.rc == 0, r.result
-    print("4 reset prestep runs entirely through Deps injection")
+    print("4 prestep runs entirely through Deps injection")
 
     # 5 env 注入到达分发脚本（Deps.env）：配 webhook env 后 http_open 被调用。
     calls = []

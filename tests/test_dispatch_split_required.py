@@ -13,10 +13,10 @@
   6 尾换行：单行命令＋\\n 过、＋\\n\\n 过、＋内部正文行拒。
   7 命令在第 5 行（正文在前）＋多行 → 拒，行号=5。
   8 行中提及＋超体积多行 → 不触发、照常发（turn=5 亦过）。
-  9 双命中（turn>0＋none＋多行）→ 报 split_required 非 reset_required。
+  9 双命中（turn>0＋无重置前置＋多行）→ 报 split_required 非 reset_required。
  10 duplicate_release 优先于 split_required。
  11 拆轮同 id 重试：改文件为单行命令、同 id 成功。
- 12 --reset clear＋多行 → 仍拒 split_required。
+ 12 --prestep "/clear"＋多行 → 仍拒 split_required。
  13 新鲜路径（not_found＋launch/cwd/display_name 齐）＋多行 → 仍拒、零 hc 调用。
  14 emoji 体积：纯函数 350 个＝700、351 个＝702；端到端见例内注释。
 
@@ -56,7 +56,7 @@ def run_case(prompt, td, w, rid, reset=None, launch=None, cwd=None,
     argv = ["--target", target, "--release-id", rid,
             "--prompt-file", str(pf), "--space", "main"]
     if reset is not None:
-        argv += ["--reset", reset]
+        argv += ["--prestep", "/" + reset]
     if launch is not None:
         argv += ["--launch", launch]
     if cwd is not None:
@@ -176,7 +176,7 @@ def main():
         assert lp.exists()
         print("8 mid-line mention + oversized multiline: not triggered, sent as-is")
 
-    # 9 双命中（turn>0＋reset=none＋多行触发）：split_required 先于 reset_required
+    # 9 双命中（turn>0＋无重置前置＋多行触发）：split_required 先于 reset_required
     with tempfile.TemporaryDirectory() as td:
         w = _world(turn=5)
         rc, res, lp, _ = run_case("/wayfinder #7\n请绘图", td, w, "split-9")
@@ -208,15 +208,15 @@ def main():
         assert lp.exists()
         print("11 same-id retry with single-line command file: ok")
 
-    # 12 --reset clear＋多行：重置不豁免形态闸，仍拒 split_required
+    # 12 --prestep "/clear"＋多行：重置不豁免形态闸，仍拒 split_required
     with tempfile.TemporaryDirectory() as td:
         w = _world(turn=5)
         rc, res, lp, _ = run_case("/wayfinder #7\n请绘图", td, w, "split-12", reset="clear")
         assert rc == 2 and res["error"]["kind"] == "split_required", res
-        # 静态闸台账未开：reset/reset_sent 不再随 result 交付（封闭白名单），零发送。
-        assert "reset" not in res and "reset_sent" not in res["error"], res
+        # 静态闸台账未开：prestep 不再随 result 交付（封闭白名单），零发送。
+        assert "prestep" not in res and "prestep_sent" not in res["error"], res
         assert w.hc_calls == [] and not lp.exists()
-        print("12 --reset clear + multiline: still refused (reset does not exempt)")
+        print("12 /clear prestep + multiline: still refused (reset does not exempt)")
 
     # 13 新鲜路径（not_found＋launch/cwd/display_name 齐）＋多行：仍拒、零 hc 调用
     with tempfile.TemporaryDirectory() as td:
