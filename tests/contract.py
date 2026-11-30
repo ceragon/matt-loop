@@ -123,7 +123,7 @@ _STATUS = Obj(
 )
 _FOREGROUND = Obj(required={"name": str, "argv": list},
                   optional={"cwd": str, "pid": int})
-# Terminal（hc get / run / label / kill 共用；schema 必填键）
+# Terminal（hc get / run / label 共用；schema 必填键）
 _TERMINAL = Obj(
     required={"address": str, "labels": dict, "argv": list, "cwd": str,
               "state": Enum("live", "finished"), "created_ms": int,
@@ -147,7 +147,6 @@ CONTRACTS = {
     "hc.get": _TERMINAL,
     "hc.run": _TERMINAL,
     "hc.label": _TERMINAL,
-    "hc.kill": _TERMINAL,
     # SendResult：必填仅 turn（schema；started/status/wait 可选）
     "hc.send": Obj(required={"turn": int},
                    optional={"started": Nullable(bool), "status": Nullable(str),
