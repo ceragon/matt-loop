@@ -3,7 +3,7 @@
 
 跑法：python3 tests/test_dispatch_turn_cut.py
 主测试缝＝唯一 harness.run（CLI 契约，T5d/ADR-0021）：FakeHerdr 假世界摆屏幕，
-断言只认 rc、stdout JSON、台账、落盘产物（raw/turn/notify）与假世界日志
+断言只认 rc、stdout JSON、台账、落盘产物（raw/turn）与假世界日志
 （hc_calls 核对 --lines 1000）。ADR-0027 切片②：抽取整线退役，剥回声从 caller 档
 转正为唯一投递路径——reply＝断轮段剥掉回声后的逐字原文，异常经 complete_reason
 （echo_degraded/whole_segment/truncated）判别；折叠判据命中只进台账
@@ -32,13 +32,12 @@ turn_fold_hits，不进 result/通知（#149）。
 T5d（ADR-0021，#99）：完整轮用例迁 FakeHerdr＋harness.run；fold_hits 纯函数直调
 保留原位。R（#104）：共享常量与 world 构造器迁 helpers 单一出处。
 """
-import json
 import tempfile
 from pathlib import Path
 
 import harness
 from harness import dispatch
-from helpers import PROMPT, ANCHOR, world, notify_fields, tmp_env, loop_root
+from helpers import PROMPT, ANCHOR, world, tmp_env, loop_root
 
 OLD = "旧轮回复第一行\n旧轮回复第二行"
 ECHO = "❯ " + PROMPT
@@ -47,7 +46,7 @@ NEW = "本轮回复第一行\n本轮回复第二行"
 
 def run_round(screen, rid, prompt=PROMPT):
     """经唯一 harness.run 跑一轮完整 dispatch；返回 (rc, result, ledger, files, world)。
-    files 按后缀收 .raw.md/.turn.md/.notify.json；.md 不再写（ADR-0027）。"""
+    files 按后缀收 .raw.md/.turn.md；.md 不再写（ADR-0027）。"""
     with tempfile.TemporaryDirectory() as td:
         pf = Path(td) / "prompt.md"
         pf.write_text(prompt, encoding="utf-8")
@@ -57,7 +56,7 @@ def run_round(screen, rid, prompt=PROMPT):
         w = world(screen)
         r = harness.run(argv, world=w, env=tmp_env(td))
         files = {}
-        for suffix in (".raw.md", ".turn.md", ".notify.json", ".md"):
+        for suffix in (".raw.md", ".turn.md", ".md"):
             p = ld / "runs" / (rid + suffix)
             if p.exists():
                 files[suffix] = p.read_text(encoding="utf-8")
@@ -196,7 +195,7 @@ def slice10_fold_criterion():
 
 
 def slice11_fold_demotion_contract():
-    """折叠降级契约（ADR-0019/#149）：命中只写台账 turn_fold_hits，result/通知不出现
+    """折叠降级契约（ADR-0019/#149）：命中只写台账 turn_fold_hits，result 不出现
     fold_markers，投递照常。"""
     screen = ECHO + "\n" + NEW + "\n… +36 lines"
     rc, res, led, files, w = run_round(screen, "tc-fold-notify")
@@ -206,11 +205,8 @@ def slice11_fold_demotion_contract():
     assert led["turn_fold_hits"] == ["… +36 lines"], led
     assert led["hc_read"]["complete"] is True, "hc 自报 complete 与折叠判据无关"
     assert res["reply"].startswith(NEW), "命中不阻断投递"
-    notify = json.loads(files[".notify.json"])
-    assert set(notify) == notify_fields(res) == {"ok", "reply"}, notify
-    assert "complete" not in notify and "complete_reason" not in notify, notify
-    assert notify["reply"] == res["reply"], "通知 reply 逐字取自结果"
-    print("11 fold demotion: ledger turn_fold_hits only, result/notify two keys ok")
+    assert set(res) == {"ok", "reply", "release_id"}, res
+    print("11 fold demotion: ledger turn_fold_hits only, result three keys ok")
 
 
 def slice12_echo_strip():
@@ -317,9 +313,7 @@ def slice14_agy_echo_prefix():
     assert files[".turn.md"] == "> " + PROMPT + "\n" + NEW, files
     assert led["echo_found"] is True and led["turn_cut_line"] == 3, led
     assert led["complete"] is True and led["complete_reason"] == [], led
-    notify = json.loads(files[".notify.json"])
-    assert set(notify) == notify_fields(res) == {"ok", "reply"}, notify
-    assert notify["reply"] == NEW, "通知不得带回声（我们发出去的提示词行）"
+    assert res["reply"] == NEW, "交付不得带回声（我们发出去的提示词行）"
     print("14 agy '>' echo prefix: clean strip, claude no regression, degraded triggers ok")
 
 

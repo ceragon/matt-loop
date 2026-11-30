@@ -3,7 +3,6 @@
  "rc": 0,
  "stdout": "{\"ok\": true, \"reply\": \"已完成该功能。\", \"release_id\": \"snap-create-1\"}\n",
  "result_file": "{\"ok\": true, \"reply\": \"已完成该功能。\", \"release_id\": \"snap-create-1\"}\n",
- "notify_file": "{\"ok\": true, \"reply\": \"已完成该功能。\"}",
  "ledger_final": {
   "release_id": "snap-create-1",
   "task_name": "loop-9cfeaf69",

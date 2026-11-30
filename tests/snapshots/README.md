@@ -2,9 +2,9 @@
 
 本目录是分发脚本外部行为的逐字基线。生成它的测试在 `tests/test_snapshot_routes.py`
 与 `tests/test_snapshot_contracts.py`，缝是 `harness.run` ＋ `FakeHerdr`；每个场景
-一份 JSON，记录交付四面与过程面：
+一份 JSON，记录交付三面与过程面：
 
-- `rc`、归一化后的 `stdout` 原文、`.result.json` 原文、`.notify.json` 原文；
+- `rc`、归一化后的 `stdout` 原文、`.result.json` 原文；
 - 终态台账 `ledger_final`；
 - `phase_sequence`（命令收口处观察到的 phase 转移＋终态 phase）；
 - `commands`：每条命令到达时读一次磁盘台账（`phase` 与相对上一条命令的 `changes`），

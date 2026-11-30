@@ -438,21 +438,13 @@ def send_webhook(body, deps=None):
     return "failed", err
 
 
-def emit_result(deps, obj, result_path, notify_path):
-    """交付（ADR-0027 决定 5；ADR-0029 S2 收窄发送诊断）：构造通知投影 → 只序列化
+def emit_result(deps, obj, result_path):
+    """交付（ADR-0027 决定 5；ADR-0029 S2 单产物）：由结果派生通知投影 → 只序列化
     一次 → 首次 POST → 必要重试（复用同一组字节）→ 写结果 result.json 并输出
     stdout（逐字一致）。webhook 失败时只在 result 追加 `webhook_error` 单字符串
     （缺席＝正常或关闭），不进通知投影。尚未建立安全运行路径的早期 error
-    （result_path/notify_path 为 None）保留既有 error 输出与发送行为。"""
+    （result_path 为 None）保留既有 error 输出与发送行为。"""
     body = json.dumps(notify_projection(obj), ensure_ascii=False).encode("utf-8")
-    if notify_path is not None:
-        try:
-            notify_path.parent.mkdir(parents=True, exist_ok=True)
-            notify_path.write_bytes(body)
-        except OSError as e:
-            obj["notify_record_error"] = type(e).__name__
-            sys.stderr.write("[dispatch] 通知记录写入失败：%s %s（仍尝试唤醒；结果文件仍是事实源）\n"
-                             % (type(e).__name__, e))
     _status, wh_err = send_webhook(body, deps)
     if wh_err is not None:
         obj["webhook_error"] = wh_err
@@ -593,7 +585,7 @@ def main(argv=None, *, deps=None):
     args = parse_args(argv)
     deps = deps if deps is not None else Deps()
     outcome = pipeline.run(request_from_args(args), deps)
-    emit_result(deps, outcome.payload, outcome.result_path, outcome.notify_path)
+    emit_result(deps, outcome.payload, outcome.result_path)
     return outcome.returncode
 
 

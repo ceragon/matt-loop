@@ -3,7 +3,6 @@
  "rc": 1,
  "stdout": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}}\n",
  "result_file": "{\"ok\": false, \"release_id\": \"snap-native-branch-1\", \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}}\n",
- "notify_file": "{\"ok\": false, \"error\": {\"kind\": \"unavailable\", \"message\": \"get refused（故障旋钮）\", \"hints\": []}}",
  "ledger_final": null,
  "phase_sequence": [],
  "commands": [

@@ -6,7 +6,7 @@
 
 缝：唯一业务缝 harness.run（CLI 契约）＋ FakeHerdr；SnapshotWorld 在每条命令到达时
 读一次磁盘台账（ADR-0022 决定 5），把「先记账后发送」的时序钉进金样。断言只认外部
-四面：stdout JSON、.result.json、.notify.json、台账终态与逐命令增量；时间戳与临时
+三面：stdout JSON、.result.json、台账终态与逐命令增量；时间戳与临时
 路径归一化后逐字比对。分发脚本零改动、Deps 零新增字段。
 
 覆盖五路分流的成功路径＋关键故障点：

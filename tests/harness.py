@@ -68,7 +68,7 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
     TMPDIR：本地记录根由生产同一推导从它得到（TMPDIR/loop），不落到真实 /tmp/loop。
     locate/http_open/run_cmd/proxy_resolution：可选依赖覆盖；clock 缺省虚拟时钟。
     返 SimpleNamespace：rc、stdout、stderr、result（stdout JSON）、
-    ledger/notify（落盘 JSON，存在才读）、各产物路径与 loop_dir。
+    ledger（落盘 JSON，存在才读）、各产物路径与 loop_dir。
     """
     clock = clock if clock is not None else VirtualClock()
     env_map = dict(env or {})
@@ -90,7 +90,6 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
     runs = Path(loop_dir) / "runs" if loop_dir and rid else None
     ledger_path = runs / (rid + ".json") if runs else None
     result_path = runs / (rid + ".result.json") if runs else None
-    notify_path = runs / (rid + ".notify.json") if runs else None
     raw_path = runs / (rid + ".raw.md") if runs else None
 
     def read_json(p):
@@ -102,6 +101,6 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
 
     return types.SimpleNamespace(
         rc=rc, stdout=stdout, stderr=err.getvalue(), result=result,
-        ledger=read_json(ledger_path), notify=read_json(notify_path),
+        ledger=read_json(ledger_path),
         ledger_path=ledger_path, result_path=result_path,
-        notify_path=notify_path, raw_path=raw_path, loop_dir=loop_dir)
+        raw_path=raw_path, loop_dir=loop_dir)

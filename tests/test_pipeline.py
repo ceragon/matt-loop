@@ -2,11 +2,11 @@
 """test_pipeline.py — 管线入口 run(request, deps) 的直接测试（P2，ADR-0020 决定 1/2）。
 
 跑法：python3 tests/test_pipeline.py
-缝：pipeline.run(request, deps) 本身——不碰 stdout、webhook，也不读 result/notify 文件；
-只看 Outcome（returncode/payload/result_path/notify_path）与台账落盘。既有 main 级
+缝：pipeline.run(request, deps) 本身——不碰 stdout、webhook，也不读 result 文件；
+只看 Outcome（returncode/payload/result_path）与台账落盘。既有 main 级
 覆盖与 S 快照仍是回归主护栏，本文件只钉管线入口的对外契约：
-  1 成功一轮 → Outcome.returncode=0、payload.ok=True、reply 在载荷、两个交付路径指向本轮产物；
-  2 受理前早期 error（静态闸 bad_args）→ 两个交付路径均为 None（不建通知记录）；
+  1 成功一轮 → Outcome.returncode=0、payload.ok=True、reply 在载荷、结果路径指向本轮产物；
+  2 受理前早期 error（静态闸 bad_args）→ 结果路径为 None；
   3 run 永不外抛 DispatchError，统一转 error Outcome 并写台账 error 终态；
   4 非预期异常（RuntimeError）照旧冒泡，不被宽容成 error Outcome；
   5 open_ledger 预检期 facts 全量补写（ADR-0022 决定 2 改判）：键序稳定、缺键不补造、
@@ -70,23 +70,22 @@ def main():
         assert "next_skill" not in out.payload, out.payload
         assert "extract_backend" not in out.payload and "run_record" not in out.payload
         assert out.result_path == loop_root(td) / "runs/pipe-ok-1.result.json"
-        assert out.notify_path == loop_root(td) / "runs/pipe-ok-1.notify.json"
         ledger = loop_root(td) / "runs/pipe-ok-1.json"
         assert ledger.is_file(), "run 仍写台账"
         led = json.loads(ledger.read_text(encoding="utf-8"))
         assert led["phase"] == "done" and led["run_record"].endswith("pipe-ok-1.turn.md"), led
-        assert not out.result_path.exists() and not out.notify_path.exists(), \
-            "交付层归 main：run 不写 result/notify"
+        assert not out.result_path.exists(), \
+            "交付层归 main：run 不写 result"
     print("1 run success: Outcome payload + reply + paths, delivery left to main OK")
 
-    # 2 受理前早期 error：两个交付路径均 None
+    # 2 受理前早期 error：结果路径为 None
     with tempfile.TemporaryDirectory() as td:
         req = make_request(td, "pipe-early-1", extra_launch=True)
         req = dataclasses.replace(req, cwd=None)   # --launch 缺 --cwd
         out = pipeline.run(req, make_deps(world(), env=tmp_env(td)))
         assert out.returncode == 2, out.payload
         assert out.payload["error"]["kind"] == "bad_args", out.payload
-        assert out.result_path is None and out.notify_path is None, out
+        assert out.result_path is None, out
     print("2 early error: both delivery paths None OK")
 
     # 3 DispatchError 不外抛：转 error Outcome 并写台账 error 终态

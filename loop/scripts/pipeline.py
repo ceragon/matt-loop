@@ -173,7 +173,6 @@ class Outcome:
     returncode: int
     payload: dict
     result_path: Path | None
-    notify_path: Path | None
 
 
 # ---------------------------------------------------------------- RunState
@@ -198,7 +197,6 @@ class RunState:
         # 墙钟经 Deps 注入（ADR-0022 决定 7）；只有 Journal.fail 自盖 failed_at。
         self.journal = Journal(self.ledger_path, now=deps.now)
         self.result_path = None
-        self.notify_path = None
         self.task_name = None
         self.started = None
         self.error = None        # 顶层捕获的 DispatchError，供 project(False) 取
@@ -1240,7 +1238,6 @@ def admit(state):
     turn_path = runs / f"{request.release_id}.turn.md"
     state.ledger_path = runs / f"{request.release_id}.json"
     state.result_path = runs / f"{request.release_id}.result.json"
-    state.notify_path = runs / f"{request.release_id}.notify.json"
     if state.ledger_path.exists() or raw_path.exists():
         raise DispatchError(
             "duplicate_release",
@@ -1563,7 +1560,7 @@ def deliver_reply(state, admitted):
 def finish(state):
     """阶段 13 finish：记 done 终态并投影出 Outcome（过程细节已由 readback 进台账）。"""
     state.phase("done", done_at=now_iso())
-    return Outcome(0, state.project(True), state.result_path, state.notify_path)
+    return Outcome(0, state.project(True), state.result_path)
 
 
 def run(request, deps):
@@ -1585,7 +1582,7 @@ def _error_outcome(state, e):
     """统一 error 出口：尽力写终态台账（Journal.fail 内部吞 OSError）、部分状态机械带出。"""
     state.journal.fail(e.kind, e.message)
     state.error = e
-    return Outcome(e.returncode, state.project(False), state.result_path, state.notify_path)
+    return Outcome(e.returncode, state.project(False), state.result_path)
 
 
 def _run(state):
