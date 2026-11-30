@@ -6,7 +6,7 @@ run(...) 只做一件事：装配依赖对象、调用分发脚本入口、把�
 
 全局副作用纪律（ADR-0016 决定 7）：时钟、环境变量、工具定位、命令层、webhook
 出口与代理决议全走 Deps 注入；P2 已把残留的模块全局替换（hc_json/app_json/time/
-find_tool/webhook_open/run_cmd/webhook_proxy_resolution）全部收口，harness 不再
+find_tool/webhook_open/run_cmd/proxy_for）全部收口，harness 不再
 赋值任何 dispatch 全局。harness 不作用域内改写 os.environ（ADR-0016 决定 7）。
 """
 import contextlib

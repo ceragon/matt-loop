@@ -200,10 +200,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline  # noqa: E402
 from errors import DispatchError  # noqa: E402,F401
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402,F401  （供测试重导出）
-from pipeline import (  # noqa: E402,F401  （兼容重导出：既有测试零改动，同 turn 先例）
+from pipeline import (  # noqa: E402,F401  （测试缝：测试经 dispatch 直调这些纯函数/类型，ADR-0016）
     Prestep, Route, SpacePlan,
     classify, gate_route, has_internal_newline, identity_ok,
-    is_reset_prestep, parse_space, plan_space, prestep_specs,
+    parse_space, plan_space, prestep_specs,
     RESERVED_ID_RE, SESSION_NAME_RE,
 )
 from turn import (  # noqa: E402,F401
