@@ -13,7 +13,7 @@ result.json 落盘产物与 POST 请求体字节。覆盖：
   5 POST 正文由 result 派生（成功去掉 release_id；失败时 webhook_error 不进正文），
     且全程不产 notify.json。
   6 重试复用同一组字节。
-  7 代理重试 3 次/退避 0.5、1.0，无直连兜底；正文一致、脱敏。
+  7 代理重试 3 次/退避 2.0、6.0，无直连兜底；正文一致、脱敏。
   8 结果文件写失败：stderr 诊断，stdout 仍交付，退出码与 ok 不变。
   9 非法放行 id 等早期 error 不写结果文件，POST 正文仍是 error 三键投影。
   10 URL/密钥/Authorization/代理地址/敏感异常消息不进通知/结果/stderr。
@@ -228,7 +228,7 @@ def main():
     assert all(b == posted6[0] for b in posted6), "重试须复用同一组字节"
     print("6 POST bytes identical across all retry attempts ok")
 
-    # 7 代理重试：恰好 3 次（无直连兜底）、退避 0.5/1.0、字节一致、脱敏
+    # 7 代理重试：恰好 3 次（无直连兜底）、退避 2.0/6.0、字节一致、脱敏
     posted7 = []
     clock7 = RecordingClock()
     proxy = {"https": "http://envproxy.corp:8080"}
@@ -239,7 +239,7 @@ def main():
                   proxy_res=lambda url: dict(proxy), clock=clock7)
     assert o["res"]["webhook_error"] == "URLError", o["res"]
     assert [p for _, p in posted7] == [proxy, proxy, proxy], posted7
-    assert clock7.sleeps[-2:] == [0.5, 1.0], clock7.sleeps   # 末尾两次＝webhook 退避
+    assert clock7.sleeps[-2:] == [2.0, 6.0], clock7.sleeps   # 末尾两次＝webhook 退避
     assert all(b == posted7[0][0] for b, _ in posted7), "重试复用同一组字节"
     assert_clean(o["stdout"], o["err"], o["result_text"], posted7[0][0].decode("utf-8"))
     print("7 proxy retries: exactly 3 attempts, backoff, byte reuse, redaction ok")

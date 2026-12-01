@@ -91,7 +91,7 @@ result（stdout/`.result.json`）是封闭白名单（ADR-0027 决定 5）：
 
 可选 webhook：凭据整组取自 env `LOOP_WEBHOOK_URL`＋`LOOP_WEBHOOK_SECRET`（两键齐全时整组用 env）；env 不齐全时整组回退到 `scripts/` 同级的 `webhook.env`（ADR-0030），文件缺任一键即静默 off；进程环境变量优先、不混搭。成功/报错都 POST **通知投影字节**（由结果派生，见上），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时；发失败不连累整轮，result 只在失败时记 `webhook_error` 单字符串（`"HTTP 401"` 或 `"URLError:SSLEOFError"`，缺席＝正常或关闭），结果文件仍是事实源；stderr 只打这个标签。
 
-webhook 出网默认跟随本机系统代理（见 ADR-0003）：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `0.5s`、`1.0s`）；`4xx` 等非 5xx 状态码立刻失败、不重试；没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
+webhook 出网默认跟随本机系统代理（见 ADR-0003）：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `2s`、`6s`）；`4xx` 等非 5xx 状态码立刻失败、不重试；没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
 
 工具定位：`hc` 必需（脚本不再需要 `pi`）。先 `shutil.which`（尊重显式 PATH），找不到再探 `~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、nvm node bin（`~/.nvm/versions/node/*/bin`）；后台 job 缺 PATH 也能起，探不到才报 `missing_tool`。`uv` 不每轮要求，只在解释器 `<3.10` 的自举路径里探（探不到报 `python_too_old`；#129/#130 的判断）。调用方 `python3` 直跑即可：版本门 `>=3.10` 直跑，`<3.10` 由 `handle_old_python` 探 uv 并 `os.execv` 经 `uv run --no-python-downloads` 自举重跑（env `LOOP_UV_REEXEC` 防循环），uv 退居内部兜底，调用方不用管 PATH。
 

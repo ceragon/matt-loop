@@ -111,7 +111,7 @@ hints 按台账已开与否分两态（未开→同 id 重试；已开→新放�
 整组回退到 `scripts/` 同级的 webhook.env（ADR-0030；进程环境变量优先、不混搭），
 两处都不齐全就静默 off。成功/报错都 POST 通知投影字节——由 result 派生（去掉 release_id 与发送诊断），只序列化
 一次、重试复用；鉴权走 Authorization: Bearer，发失败不连累整轮。传输异常与 HTTP 5xx
-最多试 3 次（首发＋2 次重试，退避 0.5s、1s）；HTTP 4xx 立刻失败、不重试。全败时
+最多试 3 次（首发＋2 次重试，退避 2s、6s）；HTTP 4xx 立刻失败、不重试。全败时
 webhook_error 只记一个标签（"HTTP 401" 或 "URLError:SSLEOFError"），stderr 只打这个
 标签；不收 str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、头内容。
 出网默认跟随本机系统代理：标准 http_proxy/https_proxy 显式配置时优先，否则读
@@ -228,7 +228,10 @@ NOTIFY_ERROR_OBJECT_FIELDS = ("kind", "message", "hints")
 # 可选 webhook 的 POST 超时：只是完成通知，短超时即可，发失败不连累整轮。
 WEBHOOK_TIMEOUT_S = 10.0
 # webhook 主出口重试退避（共 3 次：首发 + 2 次重试，无直连兜底）。
-WEBHOOK_RETRY_DELAYS = (0.5, 1.0)
+# 2s／6s 而非 0.5s／1s：Mini 经 Clash 出网时 TLS 握手 SSLEOFError 成片出现（2026-12-01
+# 15:07／15:47 两轮 3 次尝试跨度仅 ~2s、全落在断流窗口内），退避总跨度须越过窗口。
+# SSLEOFError 属传输层异常，已由 _is_retryable_webhook_error 判可重试。
+WEBHOOK_RETRY_DELAYS = (2.0, 6.0)
 
 
 def try_json(s):
@@ -465,7 +468,7 @@ def send_webhook(body, deps=None):
     本函数不再序列化、不改写：首发与所有重试复用同一组字节。
     鉴权走 Authorization: Bearer <密钥>，不进日志、不进 stdout。
     webhook 只是通知，结果文件才是事实源：发失败不连累整轮。
-    出网跟随本机系统代理（见 proxy_for）：最多尝试 3 次（退避 0.5s、1.0s）；
+    出网跟随本机系统代理（见 proxy_for）：最多尝试 3 次（退避 2s、6s）；
     HTTP 4xx 立刻失败、不重试。失败只留一个脱敏标签（"HTTP 401" 或
     "URLError:SSLEOFError"），stderr 只打这个标签，不含 URL/密钥/主机名/头内容。
     返回 (off/sent/failed, webhook_error)。"""
