@@ -15,7 +15,7 @@ proxy_resolution / clock 注入，断言只认 rc、stdout JSON、result.json �
   6 HTTP 401：不重试（1 次），webhook_error="HTTP 401"，密钥/URL 不进 stdout/结果/stderr。
   7 URLError（字符串 reason）：只记类名，不记 str(e)；仍重试 3 次。
   8 早停 error（bad_release_id，未算 task_name）：正文同样只三键投影。
-  9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功）：退避 (0.5, 1.0)。
+  9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功）：退避 (2.0, 6.0)。
   10 HTTP 502 可重试：第 1 次 502、第 2 次成功。
   11 URLError 包 SSLEOFError：webhook_error 收成 "URLError:SSLEOFError" 单字符串。
   12 走代理 3 次全败：恰好 3 次、全部走代理（无直连兜底），失败只记标签。
@@ -86,7 +86,7 @@ class RecordingClock(harness.VirtualClock):
 def _backoff(clock):
     """sleep 序列里的 webhook 退避子序列：滤掉落定静置前缀后与契约值精确对照
     （原直调用例的全序列断言等强保留，CLI 缝下静置 sleep 不属退避契约）。"""
-    return [s for s in clock.sleeps if s in (0.5, 1.0)]
+    return [s for s in clock.sleeps if s in (2.0, 6.0)]
 
 
 def run_round(rid, opener, *, env=(URL, SECRET), w=None, proxy_res=None,
@@ -251,7 +251,7 @@ def main():
     assert res["release_id"] == "_bad-id" and "target" not in res, res
     print("8 early error (bad_release_id): error projection posted, result keeps release_id ok")
 
-    # 9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功），退避 (0.5, 1.0)
+    # 9 瞬断重试成功（前 2 次 SSLEOFError，第 3 次成功），退避 (2.0, 6.0)
     proxy = {"https": "http://envproxy.corp:8080"}
     posted.clear()
     clock9 = RecordingClock()
@@ -267,8 +267,8 @@ def main():
     res = r.result
     assert "webhook_error" not in res, res
     assert [p[2] for p in posted] == [proxy, proxy, proxy], posted
-    assert _backoff(clock9) == [0.5, 1.0], clock9.sleeps
-    print("9 transient SSLEOFError recovers on 3rd attempt with backoff (0.5, 1.0) ok")
+    assert _backoff(clock9) == [2.0, 6.0], clock9.sleeps
+    print("9 transient SSLEOFError recovers on 3rd attempt with backoff (2.0, 6.0) ok")
 
     # 10 HTTP 502 可重试：第 1 次 502、第 2 次成功
     posted.clear()
@@ -284,7 +284,7 @@ def main():
                   clock=clock10)
     res = r.result
     assert "webhook_error" not in res, res
-    assert len(posted) == 2 and _backoff(clock10) == [0.5], (posted, clock10.sleeps)
+    assert len(posted) == 2 and _backoff(clock10) == [2.0], (posted, clock10.sleeps)
     print("10 HTTP 502 retries and succeeds on 2nd attempt ok")
 
     # 11 URLError 包 SSLEOFError：webhook_error 收成单字符串 "URLError:SSLEOFError"
@@ -313,7 +313,7 @@ def main():
     res = r.result
     assert res["webhook_error"] == "URLError:SSLEOFError", res
     assert [p[2] for p in posted] == [proxy, proxy, proxy], posted
-    assert _backoff(clock12) == [0.5, 1.0], clock12.sleeps
+    assert _backoff(clock12) == [2.0, 6.0], clock12.sleeps
     print("12 proxy 3 failures: exactly 3 attempts, no direct fallback ok")
 
     # 13 proxy_bypass 命中 → 直连：真实代理决议 + 作用域替换宿主探测
@@ -510,6 +510,28 @@ def main():
         assert req.full_url == FILE_URL, req.full_url
         assert req.get_header("Authorization") == "Bearer " + FILE_SECRET, req.headers
     print("21 end-to-end cwd independence: same result and POST from another cwd ok")
+
+    # 22 突发断流窗口（2026-12-01 事故：Mini 经 Clash 出网，TLS 握手成片 SSLEOFError，
+    # 15:07／15:47 两轮 3 次尝试跨度仅 ~2s 全落在窗口内）：退避总跨度须越过 ~5s 窗口，
+    # 第 3 次（窗口外）成功；仍恰好 3 次、全程走代理。窗口按虚拟时钟计，不真睡。
+    posted.clear()
+    clock22 = RecordingClock()
+    window = {}
+
+    def burst_eof_open(req, timeout, proxies):
+        posted.append((req, timeout, proxies))
+        window.setdefault("end", clock22.t + 5.0)   # 首发起 5s 内握手一律断
+        if clock22.t < window["end"]:
+            raise urllib.error.URLError(ssl.SSLEOFError(8, "EOF"))
+        return FakeResp()
+
+    r = run_round("wh-burst-1", burst_eof_open, proxy_res=lambda url: dict(proxy),
+                  clock=clock22)
+    res = r.result
+    assert "webhook_error" not in res, (res, clock22.sleeps)
+    assert len(posted) == 3 and [p[2] for p in posted] == [proxy] * 3, posted
+    assert _backoff(clock22) == [2.0, 6.0], clock22.sleeps
+    print("22 5s handshake-EOF burst: backoff span outlasts window, recovers on 3rd attempt ok")
 
     print("all webhook tests passed")
 

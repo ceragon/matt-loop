@@ -42,3 +42,5 @@ webhook POST 默认跟随本机系统代理：
 - 代理是否连通仍可能失败；失败证据看 `webhook_error_detail`（仍在 ADR-0002 的 webhook 机制内）。
 
 > 重试与直连兜底补记（2026-11-23）：实测经代理出网偶发 TLS 握手阶段 `SSLEOFError`（~0.21s 瞬断）。`send_webhook()` 现对选定出口的传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 0.5s、1.0s）；若选用了代理且 3 次全败，再以 `ProxyHandler({})` 强制跳过环境与系统代理直连兜底 1 次（`HTTP 4xx` 立刻失败、不重试不兜底）。全败时 `webhook_error` 与 `webhook_error_detail` 保留主路由最后一次错误以对齐 `proxy`，并附 `attempts`、`fallback_direct`、`fallback_error`。本文「按系统代理优先、不改进程全局代理、不关证书校验」原则不变。
+
+> 退避加长补记（2026-12-01）：Mini 上 15:07／15:47 两轮 webhook 均 3 次尝试全败 `URLError:SSLEOFError`——Clash 日志证实 3 次都经 `127.0.0.1:7890` 出网（代理环境变量在位），尝试跨度仅 ~2s、全落在断流窗口内；同机用 Python／curl 做握手压测，经代理与 TUN 直连、不同目标主机都有 ~20–40% 握手 `SSLEOFError`，故问题在本机出网路径而非代理判定或 Python 的 ssl。退避由 0.5s／1s 改为 2s／6s（仍 3 次、无直连兜底、4xx 不重试），契约其余部分不变。
