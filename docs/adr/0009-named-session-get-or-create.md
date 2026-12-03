@@ -11,6 +11,11 @@ status: accepted
 > 既有、占位）；决定 7 的「一轮至多发送成功三次」改判为「每条前置与主任务各发送成功
 > 恰一次」（S3）。决定 2／3／6／8 的 get-or-create、shell 包装、创建参数、恒可见
 > 不变量仍有效（决定 8 的空间条款早已由 ADR-0011 取代）。终态见 ADR-0029。
+>
+> 注记（ADR-0031，2026-12-03）：ADR-0029 S4 的「loop 永不 kill 会话」被**部分推翻**
+> ——带 `--launch` 且同名 live 终端（live、`loop=1` 标签、`status.app` 非空、idle/done）
+> 四闸全满足时，loop 关闭旧终端、确认 finished 后同名重建；其余路径仍永不 kill。
+> 决定 2／3／6 的 get-or-create、shell 包装与创建参数、决定 8 的恒可见不变量不变。
 
 ## 背景
 

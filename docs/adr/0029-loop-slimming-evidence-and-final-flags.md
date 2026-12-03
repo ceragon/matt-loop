@@ -6,6 +6,12 @@ status: accepted
 
 > 本 ADR 是 #151 瘦身 effort 的 S0 总纲，依据 #158 定稿；各片的实现规格、测试删改与
 > 快照 diff 在实施票里，flag 终态以本 ADR 为准。旧 ADR 的手术清单见决定 7。
+>
+> 注记（ADR-0031，2026-12-03）：决定 5 的 S4 行「loop 永不 kill 会话」被**部分推翻**
+> ——带 `--launch` 且同名 live 终端同时满足四闸（live、`loop=1` 标签、`status.app`
+> 非空、状态 idle/done）时，loop 关闭旧终端、确认 finished 后同名重建（失败报
+> `replace_failed`）。其余路径仍永不 kill；仅为换 cwd 仍走手动关 tab。本 ADR 原裁定
+> 与 accepted 状态保留。
 
 ## 背景
 
@@ -72,8 +78,8 @@ ADR-0027 把 loop 收窄为纯传话工具（交回结果、呈报拍板、回�
 | S3 | （新增）`--prestep` | 增 | 合并 `--reset`／`--target-model`；可重复、按序、字面透传 |
 | S3 | 「一轮至多发送成功三次」 | 改 | 每条前置与主任务各发送成功恰一次；所有前置共用一个 3600s 墙钟 |
 | S3 | （新增）`--prompt-text` | 增 | 与 `--prompt-file` 二选一；纯增量 |
-| S4 | `--rebuild`、`--expect-proc`、`identity_mismatch` | 删 | loop 永不 kill 会话；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路；`identity_mismatch` 随 `--expect-proc` 退场，删后该 kind 无生产者 |
-| S4 | `loop-agent` 标签、`rebuild_busy`／`rebuild_misuse` | 删 | 无替代；换 kind／cwd 由人手动关 tab |
+| S4 | `--rebuild`、`--expect-proc`、`identity_mismatch` | 删 | loop 永不 kill 会话（**部分推翻见 ADR-0031：带 `--launch` 且同名 idle/done 时关旧重建**）；身份改认 `loop=1` 标签＋`status.app` 非空；分流五路变四路（ADR-0031 再增 replace 成五路）；`identity_mismatch` 随 `--expect-proc` 退场，删后该 kind 无生产者 |
+| S4 | `loop-agent` 标签、`rebuild_busy`／`rebuild_misuse` | 删 | 无替代；换 kind／cwd 由人手动关 tab（ADR-0031 起换程序可在复用轮带 `--launch` 自动替换；仅换 cwd 仍手动） |
 | S5 | `--space` 路径态 | 删 | 只认名／id 两态；零匹配报错，不新增 error kind |
 | S5 | 建空间、赠送 shell 清理、`gift_cleanup_warning`、`space_restore_warning`、`space_target_warning` | 删 | 新机器先手动建一次目标空间；保留 pane 落地硬闸、选中复核、还原竞态护栏；落地复核告警与 `space_restore_warning` 同批退场 |
 

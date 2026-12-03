@@ -95,7 +95,7 @@ tripwires, no audit logs, no outer polling.
 ```
 release id + prompt (file or inline `--prompt-text`) + target session (name recommended)
   → prechecks (get-or-create triage, identity, visibility, idle state, session discipline)
-  → optional presteps: --launch (create/revive) / --prestep (repeatable literal command)
+  → optional presteps: --launch (create/replace/revive) / --prestep (repeatable literal command)
   → send prompt (never forced)
   → wait for settle → read back → cut turn → strip echo → result JSON
   → ledger entry + optional webhook notification
@@ -116,9 +116,13 @@ Safety contract highlights:
   otherwise the round is refused.
 - Named sessions are always visible in the herdr-app workspace (adoption is a
   hard invariant; the app must stay open). Occupied names and unrecognized
-  foregrounds are reported, never silently taken over — the loop never kills
-  sessions; change kind/cwd by closing the tab in herdr-app and letting the
-  next round recreate it.
+  foregrounds are reported, never silently taken over. The loop never kills
+  sessions **except the explicit ADR-0031 replacement**: a round that passes
+  `--launch` against a same-name live session that is `idle`/`done` (with the
+  `loop=1` label and a non-empty `status.app`) closes the old terminal, waits
+  for `finished`, then recreates it under the same name (program names are never
+  compared). Reuse rounds must omit `--launch` (and its paired `--cwd`);
+  changing only the working directory still uses the manual close-tab path.
 - `blocked` states stop the round and surface to the caller — never swallowed.
 - Secrets never appear in stdout, result files, or stderr.
 
@@ -162,6 +166,12 @@ extraction backend, or learning settings.
    also pass `--launch "<shell command>" --cwd <dir>`; `--display-name` is
    required on that fresh path. Repeat `--prestep "<slash command>"` for
    pre-steps sent in order before the main task.
+
+   A **reuse round** (continuing the same session) must **not** pass `--launch`
+   or `--cwd` — the existing session is reused as-is. A **launch/replace round**
+   passes them; if a same-name live session is `idle`/`done`, the loop replaces
+   it (this is also how you switch the executor program), otherwise it creates
+   or revives as before.
 
 The full flag contract, result schema, and error kinds are documented in
 `loop/SKILL.md` and `loop/REFERENCE.md` (in Chinese).
