@@ -42,7 +42,7 @@ from errors import DispatchError  # noqa: E402
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402
 from journal import Journal  # noqa: E402
 from turn import (  # noqa: E402
-    cut_turn, find_session_start_trigger, fold_hits,
+    SessionStartTrigger, cut_turn, find_session_start_trigger, fold_hits,
     generate_short_task_name, normalize_paste, strip_echo, utf16_units,
     verbatim_present,
 )
@@ -1361,7 +1361,7 @@ class Admitted:
     """admit 阶段产出：本轮提示词文本、起始 skill 命中、首个非空行、锚点、sha 与落盘路径。"""
 
     text: str
-    session_start: tuple[str, int, str] | None
+    session_start: SessionStartTrigger | None
     first_line: str
     anchor: str
     sha: str
@@ -1464,16 +1464,15 @@ def admit(state):
         units = utf16_units(normalized)
         multiline = has_internal_newline(normalized)
         if multiline or units > SPLIT_MAX_UTF16:
-            skill, lineno, prefix = session_start
             reasons = []
             if multiline:
                 reasons.append("含内部换行（尾部换行不算）")
             if units > SPLIT_MAX_UTF16:
                 reasons.append(f"归一化 UTF-16 码元 {units} > 闸值 {SPLIT_MAX_UTF16}")
-            detail = "Claude Code 折叠超体积/多行粘贴致 slash 命令不展开，" if prefix == "/" else ""
+            detail = "Claude Code 折叠超体积/多行粘贴致 slash 命令不展开，" if session_start.prefix == "/" else ""
             raise DispatchError(
                 "split_required",
-                f"提示词第 {lineno} 行调用会话起始 skill {prefix}{skill}，"
+                f"提示词第 {session_start.lineno} 行调用会话起始 skill {session_start.command}，"
                 + "、".join(reasons)
                 + f"：{detail}命令行必须单独单行一轮",
                 ["改提示词文件为单行命令（只带短参数）后用同一放行 id 重试（零发送、id 不消耗）",
@@ -1562,19 +1561,23 @@ def discipline(state, admitted):
             turn = state.session.turn
             is_fresh = isinstance(turn, int) and not isinstance(turn, bool) and turn == 0
             if not is_fresh:
-                skill, lineno, prefix = hit
                 turn_desc = (
                     f"turn={turn}"
                     if isinstance(turn, int) and not isinstance(turn, bool)
                     else "turn 未知"
                 )
+                if hit.prefix == "$":
+                    hint = ('Codex 推荐 --prestep "/new"，也接受 /clear 或 /compact'
+                            '（保留摘要），补上前置后用同一放行 id 重试')
+                else:
+                    hint = ("补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new，"
+                            "claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试")
                 raise DispatchError(
                     "reset_required",
-                    f"提示词第 {lineno} 行调用会话起始 skill {prefix}{skill}，"
+                    f"提示词第 {hit.lineno} 行调用会话起始 skill {hit.command}，"
                     f"目标当前 {turn_desc}（非全新空会话）：必须先重置目标会话，"
                     "前置里没有重置命令",
-                    ["补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new，"
-                     "claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试",
+                    [hint,
                      "清单与边界见 SKILL.md「会话起始 skill」；工作流出处 /ask-matt"],
                     returncode=2)
 

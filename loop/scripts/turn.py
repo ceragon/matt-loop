@@ -12,6 +12,7 @@ ADR-0027 切片②：抽取与逐字校验（`verify_extraction`/`verify_reply`/
 import hashlib
 import re
 import unicodedata
+from dataclasses import dataclass
 
 
 def _strip_ws(s):
@@ -33,13 +34,26 @@ def generate_short_task_name(release_id: str) -> str:
     return name[:32]
 
 
+@dataclass(frozen=True)
+class SessionStartTrigger:
+    command: str
+    lineno: int
+
+    @property
+    def prefix(self):
+        return self.command[0]
+
+    @property
+    def skill(self):
+        return self.command[1:]
+
+
 def find_session_start_trigger(text):
-    """行首调用会话起始 skill 时返回 (skill, 行号, 前缀)，否则 None。"""
+    """返回首个行首会话起始 skill 调用及其行号，否则 None。"""
     m = SESSION_START_RE.search(text)
     if m is None:
         return None
-    command = m.group(1)
-    return command[1:], text.count("\n", 0, m.start()) + 1, command[0]
+    return SessionStartTrigger(m.group(1), text.count("\n", 0, m.start()) + 1)
 
 
 def normalize_paste(text):

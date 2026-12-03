@@ -3,7 +3,8 @@
 
 跑法：python3 tests/test_dispatch_reset_discipline.py
 覆盖：
-  1 两种前缀调用会话起始 skill，拒发消息带实际调用名。\n  2 触发＋无重置前置＋turn>0：写台账前拒发，rc=2、kind=reset_required、message 带 skill/行号/turn；
+  1 两种前缀调用会话起始 skill，拒发消息带实际调用名。
+  2 触发＋无重置前置＋turn>0：写台账前拒发，rc=2、kind=reset_required、message 带 skill/行号/turn；
     零发送、台账不存在（放行 id 不消耗）、result.json 与 stdout 逐字一致。
   3 同一放行 id 补 --prestep "/clear" 重试成功：前置＋主任务两条，证明 id 未被消耗。
   4 /new /clear /compact 三条重置首词都放行。
@@ -66,6 +67,9 @@ def main():
         assert rc == 2 and res["error"]["kind"] == "reset_required", res
         msg = res["error"]["message"]
         assert "$implement-spec" in msg and "第 1 行" in msg and "turn=5" in msg, msg
+        hint = res["error"]["hints"][0]
+        assert 'Codex 推荐 --prestep "/new"' in hint, hint
+        assert "/clear" in hint and "/compact" in hint and "保留摘要" in hint, hint
         assert not ledger.exists() and w.sends == []
         rc, res, _, _ = run_case(prompt, ("/new",), "codex-reset", td, w)
         assert rc == 0 and res["ok"], res
