@@ -108,9 +108,12 @@ def main():
     must_fail("hc.gett", load("hc_get_live.json"), "未知命令键")
     print("10 unknown contract key rejected")
 
-    # 11 hc kill 已无调用方（假世界与生产都不发 hc kill），契约表不再收录
-    assert "hc.kill" not in contract.CONTRACTS, "hc.kill 契约条目应随 kill 退场删除"
-    print("11 dead hc.kill contract removed")
+    # 11 hc kill 恢复调用方（#182 同名空闲替换）：返回 Terminal，必填键与 hc.get 同表
+    contract.check("hc.kill", load("hc_get_live.json"))
+    d = load("hc_get_live.json")
+    del d["address"]
+    must_fail("hc.kill", d, "hc.kill 缺 address")
+    print("11 hc.kill contract enforced (Terminal shape)")
 
     print("all contract-check tests passed")
 

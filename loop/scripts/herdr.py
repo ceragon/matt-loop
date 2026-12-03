@@ -333,6 +333,15 @@ class Herdr:
         返回值无人消费；标签结果经 `session()` 读回。"""
         self._hc(["label", target, *labels], QUERY_GUARD_S, op="label_session")
 
+    def kill(self, address):
+        """hc kill：按地址结束 live 终端，返回 Terminal（ADR-0031）。
+
+        一轮至多调用一次、只由替换流程在二次复核后发出；finished/不存在抛
+        NotFound（hc 原生 not_found 穿透）。回执成功不代表已结束——调用方仍须
+        有界只读观察 finished。"""
+        raw = self._hc(["kill", address], QUERY_GUARD_S, op="kill")
+        return Session.from_raw(raw)
+
     def send(self, target, text, guard="idle"):
         """首发 --if idle；被拒且 hc get 复核为 done 时只返回拒绝回执，不在本操作内补发。
 

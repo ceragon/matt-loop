@@ -120,6 +120,10 @@ RESET_POLL_S = 2.0
 # 领养复核轮询默认窗口（#40；ADR-0029 决定 5：不再由旋钮覆盖）。
 ADOPT_TIMEOUT_S = 30.0
 ADOPT_POLL_S = 2.0
+# 同名空闲替换（ADR-0031）：kill 回执成功后只对旧地址做有界只读等待，确认
+# finished 才继续创建。初值约 5 秒（固定常量、无覆盖口）。
+REPLACE_FINISH_TIMEOUT_S = 5.0
+REPLACE_FINISH_POLL_S = 0.5
 # 会话起始 skill 命令行形态闸：归一化后 UTF-16 码元上限（ADR-0017 留余量取 700）。
 SPLIT_MAX_UTF16 = 700
 
@@ -202,6 +206,10 @@ class RunState:
         # 阶段间传递（ADR-0020 决定 5）：分流结果、落定会话、主任务 turn 基线、回读文本。
         self.route = None
         self.session = None
+        # 投递地址（ADR-0031 附带修 bug）：创建/替换拿到 hc run 返回的新地址后，
+        # 打标签、等 shell/agent、领养、前置、主任务与回读一律绑定该地址；
+        # 其余路由沿用请求里的 target（名字/地址，hc 自行解析）。
+        self.target = request.target
         self.final = None
         self.baseline = None
         self.turn_text = None
@@ -292,16 +300,21 @@ def check_structure_and_tools(deps):
 
 
 class Route(enum.Enum):
-    """四路分流结果（ADR-0020 决定 4；ADR-0029 S4）；is_fresh 取代可变的局部 fresh。"""
+    """五路分流结果（ADR-0020 决定 4；ADR-0029 S4；ADR-0031 增 replace）。
+
+    replace 是「带 --launch 且同名 live 终端满足四闸」的替换路；它产出一个全新
+    会话，故与 create/revive 同属 is_fresh（跳过重置前置、按新鲜路径校验参数）。
+    """
 
     create = "create"
     revive = "revive"
     existing = "existing"
     occupied = "occupied"
+    replace = "replace"
 
     @property
     def is_fresh(self):
-        return self in (Route.create, Route.revive)
+        return self in (Route.create, Route.revive, Route.replace)
 
 
 def identity_ok(terminal):
@@ -314,14 +327,16 @@ def identity_ok(terminal):
     return bool(status.get("app"))
 
 
-def classify(session):
-    """四路分流纯函数（ADR-0020 决定 4；ADR-0029 S4）：create／revive／existing／occupied。
+def classify(session, request=None):
+    """五路分流纯函数（ADR-0020 决定 4；ADR-0029 S4；ADR-0031 增 replace）。
 
     session 为 None（not_found）或 state=="finished"→create；状态既非 live 也非
     finished 时抛 not_idle（原生语义不变）。live 按 `loop=1` 标签＋`status.app`
-    非空判定，不再区分 agent kind；loop 永不 kill 会话，占位只呈报。无 I/O、不碰
-    ctx。认不出前台（非 shell 且 status.app 为空）与 shell 异常态都归占位，
-    gate_route 按后缀明文呈报。
+    非空判定，不再区分 agent kind。request 传了且带 `--launch` 时，同名 live
+    终端若同时满足四闸（live、`loop=1` 标签、`status.app` 非空、状态 idle/done）
+    走 replace；否则沿用既有四路（占位只呈报、永不 kill）。不比较程序名。
+    无 I/O、不碰 ctx。认不出前台（非 shell 且 status.app 为空）与 shell 异常态
+    都归占位，gate_route 按后缀明文呈报。
     """
     if session is None or session.state == "finished":
         route = Route.create
@@ -331,6 +346,10 @@ def classify(session):
         route = Route.occupied    # 无 loop 标签，拒收编
     elif session.is_shell() and session.status_state is None:
         route = Route.revive      # 空闲 shell＋标签符→原地复活
+    elif (request is not None and request.launch
+          and not session.is_shell() and identity_ok(session.raw)
+          and session.status_state in ("idle", "done")):
+        route = Route.replace     # 带 --launch＋四闸全满足→关旧重建
     elif not session.is_shell() and identity_ok(session.raw):
         route = Route.existing    # 前台非 shell＋status.app 非空→既有路径
     else:
@@ -367,7 +386,8 @@ def gate_route(route, session, request):
     if not route.is_fresh:
         return
     why = {"create": "目标会话不存在或已死，创建",
-           "revive": "目标是空闲 shell，复活"}[route.value]
+           "revive": "目标是空闲 shell，复活",
+           "replace": "同名空闲会话替换（关旧重建）"}[route.value]
     if not request.launch:
         raise DispatchError(
             "launch_required",
@@ -382,7 +402,7 @@ def gate_route(route, session, request):
             ["补 --display-name <显示名> 后用同一放行 id 重试（零发送、id 不消耗）",
              "显示名须随放行一并贴出，见 SKILL.md"],
             returncode=2)
-    if route is Route.create and (
+    if route in (Route.create, Route.replace) and (
             not SESSION_NAME_RE.match(request.target)
             or RESERVED_ID_RE.match(request.target)):
         raise DispatchError(
@@ -561,7 +581,7 @@ def _await_session(herdr, target):
         raise translate(e, _AWAIT_RESULT_RULES)
 
 
-def wait_for_result(deps, herdr, request, baseline, deadline):
+def wait_for_result(deps, herdr, target, baseline, deadline):
     """hc wait 循环：状态变化即醒、到点 check-in、墙钟兜底。
     返回落定复核通过后的 Session。"""
     while True:
@@ -574,7 +594,7 @@ def wait_for_result(deps, herdr, request, baseline, deadline):
             )
         t = min(CHECK_IN_S, remaining)
         try:
-            w = herdr.wait_change(request.target, t)
+            w = herdr.wait_change(target, t)
         except HerdrFailure as e:
             raise translate(e, _AWAIT_RESULT_RULES)
         if w.reason == "exit":
@@ -596,34 +616,34 @@ def wait_for_result(deps, herdr, request, baseline, deadline):
             # （命令序列是冻结契约）。blocked 仍经同一条 dialog_error 生成。
             if state == "blocked":
                 # 未包装的原生 kind 穿透（ADR-0018 决定 2/9）：get 失败按原 kind 抛出。
-                raise dialog_error(_await_session(herdr, request.target))
+                raise dialog_error(_await_session(herdr, target))
             if state == "error":
                 raise DispatchError("target_error", "目标自报 error", ["到目标会话屏幕前查看"])
             if state in ("idle", "done") and (w.turn or 0) > baseline:
-                outcome = settle(deps, herdr, request, w.turn)
+                outcome = settle(deps, herdr, target, w.turn)
                 if outcome is not None:
                     return outcome
                 continue
             # working、或 turn 未过基线：继续等
             continue
         # timeout（check-in）及其他 reason：用 hc get 兜底核对一次
-        g = _await_session(herdr, request.target)
+        g = _await_session(herdr, target)
         guard(g,
               exited=DispatchError("target_exited", "目标终端已结束", ["hc get 查看 reason"]),
               error=DispatchError("target_error", "目标自报 error", ["到目标会话屏幕前查看"]))
         state = g.status_state
         if state in ("idle", "done") and (g.turn or 0) > baseline:
-            outcome = settle(deps, herdr, request, g.turn)
+            outcome = settle(deps, herdr, target, g.turn)
             if outcome is not None:
                 return outcome
 
 
-def settle(deps, herdr, request, wait_turn):
+def settle(deps, herdr, target, wait_turn):
     """落定复核：静置 SETTLE_SECONDS 后 hc get，连续 SETTLE_CHECKS 次
     状态仍 idle/done 且 turn 不变才算落定。回到 working 等则返回 None 继续等。"""
     for _ in range(SETTLE_CHECKS):
         deps.sleep(SETTLE_SECONDS)
-        g = _await_session(herdr, request.target)
+        g = _await_session(herdr, target)
         guard(g,
               exited=DispatchError("target_exited", "落定复核时目标终端已结束", []),
               error=DispatchError("target_error", "落定复核时目标自报 error", []))
@@ -654,7 +674,7 @@ _SEND_RULES = (
 )
 
 
-def do_send(state, herdr, request, text):
+def do_send(state, herdr, text):
     """--if idle 首发；被拒（status_mismatch）且 hc get 复核为 done 才补发一次。
     返回 (send, resent)。前置与主任务共用同一套发送护栏（裁定 6）：
     永不 --force、不碰 hc keys；被拒时零字节进入，不算重发。
@@ -662,7 +682,7 @@ def do_send(state, herdr, request, text):
     本层在两次复核之间落账 phase=resending＋first_refusal（与基线逐字一致），
     再调 herdr.resend；外部 kind/文案/hints 映射仍在本调用点。"""
     try:
-        receipt = herdr.send(request.target, text, guard="idle")
+        receipt = herdr.send(state.target, text, guard="idle")
     except HerdrFailure as e:
         raise translate(e, _SEND_RULES)
     if receipt.first_refusal is None:
@@ -672,45 +692,45 @@ def do_send(state, herdr, request, text):
                 first_refusal={"kind": receipt.first_refusal["kind"],
                                "returncode": receipt.first_refusal["returncode"]})
     try:
-        resent = herdr.resend(request.target, text)
+        resent = herdr.resend(state.target, text)
     except HerdrFailure as e:
         raise translate(e, _SEND_RULES)
     return resent.raw, True
 
 
-def reset_settle(deps, herdr, request):
+def reset_settle(deps, herdr, target):
     """前置落定复核：idle/done 且屏幕连续 SETTLE_CHECKS 次静置不变。
     /clear 是本地命令、可能不进 working/不增 turn，故用屏幕内容稳定而非 turn 判据。
     屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。"""
     prev = None
     for _ in range(SETTLE_CHECKS):
         deps.sleep(SETTLE_SECONDS)
-        g = herdr.session(request.target)
+        g = herdr.session(target)
         guard(g,
               exited=DispatchError("target_exited", "前置落定复核时目标终端已结束", []),
               error=DispatchError("target_error", "前置落定复核时目标自报 error", []))
         state = g.status_state
         if state not in ("idle", "done"):
             return False
-        screen = herdr.read(request.target, READ_LINES)
+        screen = herdr.read(target, READ_LINES)
         if prev is not None and screen != prev:
             return False
         prev = screen
     return True
 
 
-def wait_for_reset(deps, herdr, request, deadline):
+def wait_for_reset(deps, herdr, target, deadline):
     """等前置（/new /clear /compact /model）落定：短轮询 hc get 至 idle/done，再屏幕静置复核。
     不要求 turn 增长（/clear、/model 可能不增 turn）。前置不抽取、不落 run_record。
     轮询骨架走 poll（ADR-0020 决定 8）；落定判据在本函数里（idle/done＋屏幕静置）。"""
     def step():
-        g = herdr.session(request.target)
+        g = herdr.session(target)
         guard(g,
               exited=DispatchError("target_exited", "前置期间目标终端已结束",
                                    ["hc get 查看 reason"]),
               error=DispatchError("target_error", "前置期间目标自报 error",
                                   ["到目标会话屏幕前查看"]))
-        if g.status_state in ("idle", "done") and reset_settle(deps, herdr, request):
+        if g.status_state in ("idle", "done") and reset_settle(deps, herdr, target):
             return True
         # working 或屏幕仍在变（/clear 重绘 / /compact 收尾）：继续短轮询。
         return None
@@ -784,28 +804,31 @@ def wait_for_agent_ready(deps, herdr, target, deadline):
 # 规则本体在 send 阶段同一张 _SEND_RULES 里（stage=None 一条）。
 
 
-def send_launch_command(state, herdr, request):
+def send_launch_command(state, herdr, target, text):
     """启动前置发送（创建/复活共用）：shell 不是 agent、不报 idle，用裸 send（不带 --if）。
     启动命令是命令不是提示词：不抽取、不落 run_record，占前置发送槽。
-    只管发送不等就绪（#46 Bug3）：创建路径在发送与等就绪之间插领养（恒可见）。"""
+    只管发送不等就绪（#46 Bug3）：创建路径在发送与等就绪之间插领养（恒可见）。
+
+    target 是投递地址：创建/替换用 `hc run` 返回的新地址（ADR-0031 附带修 bug），
+    复活用请求里的 target。"""
     state.phase("launch_sending")
     try:
-        receipt = herdr.send(request.target, request.launch, guard=None)
+        receipt = herdr.send(target, text, guard=None)
     except HerdrFailure as e:
         raise translate(e, _SEND_RULES)
     state.fact("launch_sent", True)
     state.phase("launch_waiting_agent", launch_sent=True, launch_send=receipt.raw)
 
 
-def wait_launch_agent(state, herdr, request):
+def wait_launch_agent(state, herdr, target):
     """等 agent 就绪（创建/复活共用）。创建路径在领养之后跑（#46 Bug3）：
     卡弹框/超时失败时会话已领养可见，就绪失败另报状态、不影响可见性。
 
     S4 起不再按 kind 核身份：就绪判据已要求前台非 shell 且 idle/done；身份判据
     （status.app 非空）只在分流阶段用，新起会话不再另比对进程名。
-    """
+    target 是投递地址（创建/替换用新地址，复活用请求 target）。"""
     state.phase("launch_waiting_agent")
-    wait_for_agent_ready(state.deps, herdr, request.target,
+    wait_for_agent_ready(state.deps, herdr, target,
                          state.deps.monotonic() + WALL_CLOCK_S)
     state.phase("launch_done", launch_done_at=now_iso())
 
@@ -836,17 +859,247 @@ def do_create(state, herdr, request):
     except HerdrFailure as e:
         raise translate(e, _BRING_UP_RULES)
     addr = created.address
+    # ADR-0031 附带修 bug：拿到新地址后，打标签/等 shell/发启动命令/后续投递
+    # 一律绑定该地址，不再按请求名寻址（名字可能并发解析到别的 live 终端）。
+    state.target = addr
     state.fact("target_address", addr)
     state.fact("launched", True)
+    if state.route is Route.replace:
+        state.fact("replace_new_address", addr)
     state.phase("launch_labeling", target_address=addr, launched=True)
     try:
-        herdr.label_session(request.target, ["loop=1"])
+        herdr.label_session(addr, ["loop=1"])
     except HerdrFailure as e:
         raise translate(e, _BRING_UP_RULES)
     state.phase("launch_waiting_shell")
-    wait_for_shell_ready(state.deps, herdr, request.target,
+    wait_for_shell_ready(state.deps, herdr, addr,
                          state.deps.monotonic() + WALL_CLOCK_S)
-    send_launch_command(state, herdr, request)
+    send_launch_command(state, herdr, addr, request.launch)
+
+
+# ---------------------------------------------------------------- 同名替换（ADR-0031）
+
+
+def precheck_replace(state, herdr):
+    """replace 的预检（写台账前，ADR-0031）：herdr-app 可达＋`--space` 可解析。
+
+    不领养将被关闭的旧终端、不 keep；失败零关闭零创建零发送、放行 id 不消耗。
+    app 不可达沿既有预检语义映射 `adopt_failed`（adopt_reason=app_closed）；空间
+    重名仍属参数错误 `bad_args`，零匹配 `adopt_failed`（space_not_found）。
+    """
+    request = state.request
+    herdr.require_app()
+    try:
+        herdr.selected_space()
+    except HerdrFailure as e:
+        _replace_precheck_app_fail(state, e)
+    try:
+        layout = herdr.layout()
+    except HerdrFailure as e:
+        _replace_precheck_app_fail(state, e)
+    plan = plan_space(request.space, layout)
+    if plan.kind == "error":
+        if plan.reason == "bad_args":
+            raise DispatchError(
+                "bad_args", plan.message,
+                ["改传空间 id（sp…）或唯一名；改正后用同一放行 id 重试（零关闭、零发送、id 不消耗）"],
+                returncode=2)
+        state.fact("workspace", "failed")
+        state.fact("adopt_reason", plan.reason)
+        raise DispatchError(
+            "adopt_failed", plan.message,
+            ["对齐 herdr-app 与 --space 后用同一放行 id 重试（零关闭、零发送、id 不消耗）"]
+            + ([plan.hint] if plan.hint else []))
+
+
+def _replace_precheck_app_fail(state, failure):
+    """app 预检失败映射（与 adopt 的 `_ADOPT_OPEN_RULES` 同判据，外部 kind 用 adopt_failed）。"""
+    mapped = translate(failure, _ADOPT_OPEN_RULES)
+    state.fact("workspace", "failed")
+    state.fact("adopt_reason", mapped.kind)
+    raise DispatchError(
+        "adopt_failed", mapped.message,
+        ["打开 herdr-app 后用同一放行 id 重试（零关闭、零发送、id 未消耗）"])
+
+
+def _replace_intent(state):
+    """关闭意图：旧名字、地址、app、状态、turn、时间（开账后、kill 前落盘）。"""
+    old = state.session
+    return {
+        "old_name": state.request.target,
+        "old_address": old.address,
+        "old_app": (old.status or {}).get("app"),
+        "old_state": old.status_state,
+        "old_turn": old.turn,
+        "intent_at": now_iso(),
+    }
+
+
+def _replace_observed(g):
+    """一次复核观察到的可核对事实（进台账，供中断后还原）。"""
+    return {"address": g.address, "name": g.raw.get("name"), "state": g.state,
+            "status": g.status_state, "app": (g.status or {}).get("app"),
+            "turn": g.turn, "labels": dict(g.labels)}
+
+
+def _replace_changes(intent, g):
+    """紧邻 kill 前的二次复核：地址/名字绑定/live/标签/前台 app/状态/turn 任一
+    变化都算（ADR-0031「最后一次观察为空闲」语义）。返回变化描述列表。"""
+    changes = []
+    if g.address != intent["old_address"]:
+        changes.append("地址")
+    if g.raw.get("name") != intent["old_name"]:
+        changes.append("名字绑定")
+    if g.state != "live":
+        changes.append(f"live（{g.state}）")
+    if g.labels.get("loop") != "1":
+        changes.append("loop 标签")
+    app = (g.status or {}).get("app")
+    if app != intent["old_app"]:
+        changes.append(f"前台 app（{app!r}）")
+    if g.status_state != intent["old_state"]:
+        changes.append(f"状态（{g.status_state or '未自报'}）")
+    if g.turn != intent["old_turn"]:
+        changes.append(f"turn（{g.turn}）")
+    return changes
+
+
+def _replace_recheck_stop(state, changes, observed):
+    """复核发现变化：停轮、不 kill。台账记变化与观察；error kind 沿用 not_idle
+    （目标已不再是可安全关闭的那个空闲对象）。"""
+    state.fact("replace_recheck", {
+        "at": now_iso(), "changes": changes,
+        "observed": _replace_observed(observed) if observed is not None else None})
+    state.phase("replace_recheck_failed")
+    raise DispatchError(
+        "not_idle",
+        f"同名替换复核发现目标在两次观察之间发生变化（{'、'.join(changes)}），"
+        "未关闭；目标未 kill，请重新放行",
+        ["旧终端未关闭、未创建、未发送；已开账的 id 已消耗",
+         "确认目标现状后用新放行 id 重新发起"])
+
+
+def _replace_unobservable(state, intent, failure, step):
+    """复核/等待读取失败：无法确认安全，报 replace_failed 并停止创建。"""
+    state.fact("replace_error", {
+        "step": step, "at": now_iso(), "kind": failure.kind,
+        "message": failure.message})
+    state.phase("replace_unobservable")
+    raise DispatchError(
+        "replace_failed",
+        f"替换失败：旧地址 {intent['old_address']} 的{step}读取失败"
+        f"（原始类别 {failure.kind}）；最后观测 state={intent['old_state']} "
+        f"turn={intent['old_turn']}；本轮未创建",
+        ["本轮未创建、未再发送；已尝试的关闭动作见台账 replace_intent/replace_kill",
+         "核对旧终端状态后用新放行 id 重新发起（同 id 已消耗）"])
+
+
+def _replace_failed(state, message, hints=None):
+    """replace_failed 统一出口（退出码 1，整轮停、零创建）。"""
+    raise DispatchError(
+        "replace_failed", message,
+        list(hints or []) + [
+            "本轮未创建主任务；已尝试的关闭动作见台账（replace_intent/replace_kill）",
+            "核对旧终端现状后用新放行 id 重新发起（同 id 已消费）"])
+
+
+def _wait_replace_finished(state, herdr, address):
+    """kill 回执成功后只对旧地址做有界只读等待（ADR-0031，约 5 秒）。
+
+    限时内观察到 finished 才返回；读取失败或超时都报 replace_failed（无法确认
+    旧终端结束，绝不继续创建）。"""
+    deps = state.deps
+    deadline = deps.monotonic() + REPLACE_FINISH_TIMEOUT_S
+    last = {"state": "未观测"}
+    while True:
+        if deps.monotonic() >= deadline:
+            state.fact("replace_error", {
+                "step": "wait_finished", "at": now_iso(), "reason": "timeout",
+                "last_observed": last})
+            state.phase("replace_wait_timeout")
+            _replace_failed(
+                state,
+                f"替换失败：旧地址 {address} 在 {REPLACE_FINISH_TIMEOUT_S:.0f} 秒内"
+                f"未确认 finished（最后观测 state={last.get('state')}、"
+                f"turn={last.get('turn')}）；本轮未创建")
+        try:
+            g = herdr.session(address)
+        except NotFound:
+            state.fact("replace_error", {
+                "step": "wait_finished", "at": now_iso(), "kind": "not_found",
+                "last_observed": last})
+            state.phase("replace_wait_failed")
+            _replace_failed(
+                state,
+                f"替换失败：旧地址 {address} 在等待 finished 时失解析"
+                f"（not_found，最后观测 state={last.get('state')}）；本轮未创建")
+        except HerdrFailure as e:
+            state.fact("replace_error", {
+                "step": "wait_finished", "at": now_iso(), "kind": e.kind,
+                "message": e.message, "last_observed": last})
+            state.phase("replace_wait_failed")
+            _replace_failed(
+                state,
+                f"替换失败：旧地址 {address} 在等待 finished 时读取失败"
+                f"（原始类别 {e.kind}，最后观测 state={last.get('state')}）；本轮未创建")
+        last = {"state": g.state, "status": g.status_state, "turn": g.turn}
+        if g.state == "finished":
+            state.fact("replace_finished_at", now_iso())
+            state.phase("replace_finished")
+            return g
+        deps.sleep(REPLACE_FINISH_POLL_S)
+
+
+def replace_old_terminal(state, herdr):
+    """关闭旧终端（ADR-0031）：落关闭意图 → 紧邻 kill 前二次复核 → kill 一次 →
+    有界只读等 finished。任一步不明确即停轮，绝不进入创建。"""
+    intent = _replace_intent(state)
+    state.fact("replace_intent", intent)
+    state.phase("replace_killing")
+    try:
+        g = herdr.session(intent["old_address"])
+    except NotFound:
+        _replace_recheck_stop(state, ["旧地址已不存在（可能自然结束）"], None)
+    except HerdrFailure as e:
+        _replace_unobservable(state, intent, e, "复核")
+    changes = _replace_changes(intent, g)
+    if changes:
+        _replace_recheck_stop(state, changes, g)
+    try:
+        receipt = herdr.kill(intent["old_address"])
+    except HerdrFailure as e:
+        state.fact("replace_kill", {
+            "ok": False, "step": "kill", "address": intent["old_address"],
+            "at": now_iso(), "kind": e.kind, "message": e.message})
+        state.phase("replace_kill_failed")
+        _replace_failed(
+            state,
+            f"替换失败：旧地址 {intent['old_address']} 的关闭步骤 kill 报错"
+            f"（原始类别 {e.kind}）；最后观测 state={intent['old_state']} "
+            f"turn={intent['old_turn']}；本轮未创建")
+    state.fact("replace_kill", {
+        "ok": True, "step": "kill", "address": intent["old_address"],
+        "at": now_iso(),
+        "receipt": {"state": receipt.state,
+                    "reason": (receipt.raw or {}).get("reason")}})
+    state.phase("replace_killed")
+    _wait_replace_finished(state, herdr, intent["old_address"])
+
+
+def replace_context_error(state, error):
+    """关闭后创建/领养失败的上下文（ADR-0031）：说明旧终端已关、新终端是否已建。
+
+    保留原 error kind（launch_failed／adopt_failed 等）与退出码，只在 message 前置
+    两件事实；抢名（name_taken）即本轮停，不接管抢名者。"""
+    intent = state.facts.get("replace_intent") or {}
+    old = intent.get("old_address")
+    created = state.facts.get("launched") is True
+    new = state.facts.get("target_address")
+    where = (f"新终端已建（{new}）" if created else "同名新终端未建成")
+    return DispatchError(
+        error.kind,
+        f"同名替换：旧终端 {old} 已关；{where}。{error.message}",
+        list(error.hints), returncode=error.returncode)
 
 
 def apply_display_name(state, herdr, address, display_name):
@@ -1205,14 +1458,19 @@ def locate(state, herdr):
         raise translate(e, _LOCATE_RULES)   # 显式 PASS：原生 kind 原样外泄
     if g is not None and g.state == "live" and g.address:
         state.fact("target_address", g.address)
-    route = classify(g)
+    route = classify(g, request)
     gate_route(route, g, request)
     state.route = route
     state.session = g
 
 
 def preflight(state, herdr):
-    """阶段 3 preflight：revive 与 existing 先做恒可见领养（台账未开）；existing 再核 idle。"""
+    """阶段 3 preflight：revive/replace 与 existing 先做预检（台账未开）；
+    existing 再核 idle。
+
+    replace 的预检只验 herdr-app 可达与 --space 可解析（ADR-0031）：不领养将被
+    关闭的旧终端、不 keep，失败即零关闭零创建零发送、放行 id 不消耗。
+    """
     request = state.request
     route = state.route
     if route.is_fresh:
@@ -1220,6 +1478,8 @@ def preflight(state, herdr):
             # 复活同样过预检 pane 闸（US26：app 没开时所有轮次停摆，无隐性例外）；
             # 启动机械本身不 run、不重写标签（Decision 5）。
             adopt(state, herdr, state.facts["target_address"], True)
+        elif route is Route.replace:
+            precheck_replace(state, herdr)
     else:
         # 身份已在分流核过（identity_ok）。恒可见（ADR-0009）：既有路径每轮预检
         # （写台账前）核 pane，缺则补领养（park 等造成的可见性漂移自愈）；补不成→
@@ -1301,22 +1561,35 @@ def open_ledger(state, admitted):
 
 
 def bring_up(state, herdr):
-    """阶段 6 bring_up：Route 三选一（create 前置链、revive 原地复活、existing 空）。
+    """阶段 6 bring_up：Route 四条实现路（create 前置链、revive 原地复活、
+    replace 关旧重建、existing 空）。
 
-    loop 永不 kill 会话（ADR-0029 S4）：换 kind／cwd 由人在 herdr-app 手动关 tab，
-    下一轮 finished → create 自然重建。
+    ADR-0031 部分推翻 ADR-0029 S4：带 `--launch` 且同名 live 终端满足四闸时，
+    replace 路先关旧、确认 finished、再同名创建；其余路径仍永不 kill。
     """
     request = state.request
     route = state.route
     if route is Route.create:
         do_create(state, herdr, request)
         adopt(state, herdr, state.facts["target_address"], False)
-        wait_launch_agent(state, herdr, request)
+        wait_launch_agent(state, herdr, state.target)
     elif route is Route.revive:
         # 复活（ADR-0009）：不 run、不重写标签；原地重发启动命令→等 agent 就绪
         # （领养已在预检做过）。名字/cwd/终端级历史不动，会话是空的。
-        send_launch_command(state, herdr, request)
-        wait_launch_agent(state, herdr, request)
+        send_launch_command(state, herdr, request.target, request.launch)
+        wait_launch_agent(state, herdr, request.target)
+    elif route is Route.replace:
+        # 先关旧（意图→复核→kill→有界等 finished），再走一次现有创建流程。
+        replace_old_terminal(state, herdr)
+        try:
+            do_create(state, herdr, request)
+        except DispatchError as e:
+            raise replace_context_error(state, e)
+        try:
+            adopt(state, herdr, state.facts["target_address"], False)
+            wait_launch_agent(state, herdr, state.target)
+        except DispatchError as e:
+            raise replace_context_error(state, e)
 
 
 def name_tab(state, herdr):
@@ -1349,12 +1622,12 @@ def send_prestep(state, herdr):
             state.fact("reset_skipped", skipped)
             continue
         state.phase("prestep_sending")
-        pre_send, pre_resent = do_send(state, herdr, request, spec.command)
+        pre_send, pre_resent = do_send(state, herdr, spec.command)
         records[i] = {"command": spec.command, "send": pre_send,
                       "resent": pre_resent}
         state.fact("prestep", records)
         state.phase("prestep_waiting")
-        wait_for_reset(deps, herdr, request, deadline)
+        wait_for_reset(deps, herdr, state.target, deadline)
         records[i] = {"command": spec.command, "send": pre_send,
                       "resent": pre_resent, "done_at": now_iso()}
         state.fact("prestep", records)
@@ -1364,18 +1637,17 @@ def send_prestep(state, herdr):
 def send_main(state, herdr, admitted):
     """阶段 9 send_main：墙钟从主任务发送成功起计，不重置。"""
     deps = state.deps
-    request = state.request
     state.started = deps.monotonic()
-    send, resent = do_send(state, herdr, request, admitted.text)
+    send, resent = do_send(state, herdr, admitted.text)
     state.baseline = send["turn"]
     state.phase("sent_waiting", sent_at=now_iso(), send=send, resent=resent)
 
 
 def await_result(state, herdr):
     """阶段 10 await_result：hc wait 事件循环加落定复核。"""
-    request = state.request
     deadline = state.started + WALL_CLOCK_S
-    state.final = wait_for_result(state.deps, herdr, request, state.baseline, deadline)
+    state.final = wait_for_result(state.deps, herdr, state.target,
+                                  state.baseline, deadline)
 
 
 def _complete_reasons(echo_reason=None, truncated=False):
@@ -1403,9 +1675,8 @@ def readback(state, herdr, admitted):
     断轮过程键（ADR-0028 决定 5）：turn_cut_layer（aligned／anchor_fallback／whole）
     与 turn_cut_skipped（干净层实际跳过的行首装饰原文）只进台账，result/通知零新键。
     """
-    request = state.request
     deps = state.deps
-    read = herdr.readback(request.target, READ_LINES)
+    read = herdr.readback(state.target, READ_LINES)
     screen = read.text
     anchor_found = verbatim_present(admitted.anchor, screen)
     turn_text, echo_found, cut_line, cut_layer, cut_skipped = cut_turn(
@@ -1490,7 +1761,7 @@ def _error_outcome(state, e):
 def _run(state):
     """一轮的直线编排；13 个具名阶段次序一步不动（ADR-0020 决定 5）。
 
-    分流只发生一次（locate 的 Route），此后四路共用同一条直线。
+    分流只发生一次（locate 的 Route），此后各路共用同一条直线。
     """
     herdr = Herdr(state.deps)
     admitted = admit(state)

@@ -29,7 +29,10 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     启动命令→领养（先于等就绪，#46）→等 agent 就绪）；live＋空闲 shell＋loop 标签→复活
     （原地重发启动命令，名字/cwd/终端级历史不动）；live 身份判据＝loop=1＋hc get 的
     status.app 非空（不区分 agent kind，认不出前台明文呈报）；其余→session_occupied 停轮
-    呈报，不建不 kill（loop 永不 kill 会话；换 kind／cwd 由人在 herdr-app 手动关 tab）。
+    呈报，不建不 kill。除 ADR-0031 的同名空闲替换外 loop 不 kill 会话：带
+    `--launch` 且同名 live 终端满足四闸（live、`loop=1`、`status.app` 非空、
+    idle/done）时，先关旧、确认 finished 再同名重建（不比对程序名）；仅为换 cwd
+    仍由人在 herdr-app 手动关 tab。
     --launch 字面透传 shell 命令、
     --cwd 显式给目录（二者成对必填、无默认、脚本零映射）；需创建/复活却没传→launch_required
     （退出码 2、零发送、id 不消耗、补参同 id 重试）。启动命令是命令不是提示词：不抽取、不落
@@ -535,15 +538,17 @@ def parse_args(argv=None):
                          "字面斜杠命令，如 --prestep \"/clear\"、--prestep \"/model <名字>\"。"
                          "重置闸认首词精确等于 /clear、/new、/compact（区分大小写、带参也算）；"
                          "新鲜会话逐条跳过重置命中，其余前置照跑")
-    ap.add_argument("--launch", help="创建/复活前置（ADR-0009）：shell 启动命令字符串，字面透传"
-                    "（脚本不映射 kind→命令、不感知 herdr 模板；模板退居调用方持久配置仓库，用时抄命令字面传）。"
-                    "目标缺失/已死/空闲 shell 时在同一放行内创建或复活命名会话；与 --cwd 成对必填、无默认。"
+    ap.add_argument("--launch", help="创建/替换/复活前置（ADR-0009；替换见 ADR-0031）：shell 启动命令字符串，"
+                    "字面透传（脚本不映射 kind→命令、不感知 herdr 模板；模板退居调用方持久配置仓库，用时抄命令字面传）。"
+                    "目标缺失/已死/空闲 shell 时在同一放行内创建或复活；同名 live 终端 idle/done（且 loop=1、"
+                    "status.app 非空）时关闭旧终端、确认 finished 后同名重建（不比对程序名）。"
+                    "复用轮禁传：带上即为重建授权。与 --cwd 成对必填、无默认。"
                     "启动命令是命令不是提示词：不抽取、不落 run_record，占前置发送槽")
-    ap.add_argument("--cwd", help="创建命名会话的工作目录（与 --launch 同时必填、无默认）；"
+    ap.add_argument("--cwd", help="创建/替换命名会话的工作目录（与 --launch 同时必填、无默认）；"
                     "复活沿用终端原 cwd，不重写")
     ap.add_argument("--display-name", help="显示名（ADR-0010）：命名会话标签页上给人看的名字，"
                     "调用方显式传完整字符串（脚本不派生、不拼接、不理解、不校验式样）。"
-                    "创建/复活两条新鲜路径必传（缺则 display_name_required，与 launch_required "
+                    "创建/替换/复活三条新鲜路径必传（缺则 display_name_required，与 launch_required "
                     "同构：退出码 2、零发送、id 不消耗、补参同 id 重试）；复用轮可选——传了就覆盖 "
                     "tab 名、不传保持旧值。机械校验：非空、1–64 字符、禁换行与控制字符（非法 bad_args）。"
                     "落地 tab.rename＋ls 复核，失败降级 display_name_warning 不丢放行")

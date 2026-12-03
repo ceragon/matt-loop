@@ -338,6 +338,34 @@ def main():
     g = w.hc_json(None, ["get", "t99"], 30)
     contract.check("hc.get", g)
     assert g["turn"] is False
+
+    # 26 hc kill（#182 替换旧终端）：返回 Terminal；live→finished（reason=killed、
+    #    无正常退出码）；finished/不存在→not_found（实测退出码 3）。
+    w = FakeHerdr()
+    w.add_terminal(address="t99", name="claude-test")
+    r = w.hc_json(None, ["kill", "t99"], 30)
+    contract.check("hc.kill", r)
+    assert r["state"] == "finished" and r["reason"] == "killed"
+    assert r["exit_code"] is None
+    g = w.hc_json(None, ["get", "t99"], 30)
+    assert g["state"] == "finished" and g["reason"] == "killed"
+    raises("not_found", lambda: w.hc_json(None, ["kill", "t99"], 30))
+    raises("not_found", lambda: w.hc_json(None, ["kill", "nope"], 30))
+    print("26 kill: live -> finished/reason=killed, finished/missing -> not_found")
+
+    # 27 kill 回执成功但效果不落地（noop → 始终 live）；延迟落地（land_after=N 次 get）
+    w = FakeHerdr()
+    w.add_terminal(address="t99")
+    w.fail("kill", "noop")
+    contract.check("hc.kill", w.hc_json(None, ["kill", "t99"], 30))
+    assert w.hc_json(None, ["get", "t99"], 30)["state"] == "live"
+    w = FakeHerdr()
+    w.add_terminal(address="t99")
+    w.delay("kill", "land_after", after=3)
+    assert w.hc_json(None, ["kill", "t99"], 30)["state"] == "live"
+    states = [w.hc_json(None, ["get", "t99"], 30)["state"] for _ in range(3)]
+    assert states == ["live", "live", "finished"], states
+    print("27 kill: noop stays live, delayed finish lands after N get polls")
     print("25 turn absent (None) / non-integer (False) scenarios expressible")
 
     # 26 跨侧命令时序日志（T5b）：hc/app 调用按实际顺序入 command_log，do 带子命令名；

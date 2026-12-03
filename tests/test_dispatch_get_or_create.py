@@ -349,9 +349,11 @@ def main():
                                  clock=timeout_clock())
     assert rc == 1 and res["error"]["kind"] == "launch_failed", res
     assert led["launched"] is True and led["launch_sent"] is True, res
-    # 超时在第 1 次 agent-ready 轮询后触发：分流 1 次 get ＋ shell 就绪 1 次 ＋
-    # agent-ready 1 次；墙钟上限若被改大，这里会多出轮询次数（变异验证的红点）。
-    assert _gets(w, NAME) == 3, w.hc_calls
+    # 超时在第 1 次 agent-ready 轮询后触发：分流 1 次 get（按名字）＋ shell 就绪 1 次
+    # ＋ agent-ready 1 次（#182 起后两者按 hc run 返回的新地址寻址）；
+    # 墙钟上限若被改大，这里会多出轮询次数（变异验证的红点）。
+    assert _gets(w, NAME) == 1, w.hc_calls
+    assert _gets(w, led["target_address"]) == 2, w.hc_calls
     print("5e agent-ready timeout: launch_failed, launch_sent partial state ok")
 
     # 5f agent 启动期间终端死亡：launch_failed

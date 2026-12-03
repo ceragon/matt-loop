@@ -147,6 +147,8 @@ CONTRACTS = {
     "hc.get": _TERMINAL,
     "hc.run": _TERMINAL,
     "hc.label": _TERMINAL,
+    # hc kill → Terminal（schema；#182 同名空闲替换的唯一破坏性动作）
+    "hc.kill": _TERMINAL,
     # SendResult：必填仅 turn（schema；started/status/wait 可选）
     "hc.send": Obj(required={"turn": int},
                    optional={"started": Nullable(bool), "status": Nullable(str),

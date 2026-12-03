@@ -123,7 +123,7 @@ _Avoid_: 新一轮、新放行
 _Avoid_: 直接起、裸终端
 
 **分流**（Routing）:
-一轮探到目标会话现状后，在创建、复活、既有、占位四路中选一路；选定后该路的前置步骤才展开，占位路不建不杀、整轮 error。
+一轮探到目标会话现状后，在创建、复活、替换、既有、占位五路中选一路；选定后该路的前置步骤才展开，占位路不建不杀、整轮 error。替换仅在本轮带 `--launch` 且同名 live 终端四闸（live、`loop=1` 标签、`status.app` 非空、idle/done）全满足时成立（ADR-0031）。
 _Avoid_: 分支、判断
 
 **创建前置**（Launch Pre-step）:
@@ -133,6 +133,10 @@ _Avoid_: 初始化脚本、启动 skill
 **复活**（Revival）:
 shell 包装终端里 agent 已退出、前台回到空闲 shell 时，原地重发启动命令起新 agent；终端与名字不动，会话是空的。
 _Avoid_: 重启、重建
+
+**替换**（Replacement）:
+带 `--launch` 且同名 live 终端同时满足四闸（live、`loop=1` 标签、`status.app` 非空、状态 idle/done）时，关闭旧终端、确认 finished 后按原名重建；不比对程序名，同程序干净重启也适用。关闭失败或结果不明报 `replace_failed`，整轮停、不创建（ADR-0031）。
+_Avoid_: 强制重建、rebuild
 
 **领养**（Adoption）:
 给无 pane 的 loop 终端在 herdr-app 工作区一个可见 pane；命名会话恒可见是硬不变量，进不了即整轮报错。创建路径领养先于等 agent 就绪——卡弹框也先可见，就绪失败另报状态、不影响可见性。
@@ -175,8 +179,8 @@ _Avoid_: issue、工单
 ### 已退役
 
 **强制重建**（Rebuild）:
-ADR-0029 S4 下退役；loop 永不 kill 会话，换 kind／cwd 由人在 herdr-app 手动关 tab，
-下一轮 get-or-create 自然重建。
+ADR-0029 S4 下退役；除 ADR-0031 的同名空闲替换外 loop 不 kill 会话。仅为换 cwd 仍由
+人在 herdr-app 手动关 tab，下一轮 get-or-create 自然重建。
 
 **抽取**（Extraction）:
 ADR-0027 下退役；分发脚本不再调模型，回复内容的识别责任全在调用方。
