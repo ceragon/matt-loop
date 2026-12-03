@@ -71,6 +71,28 @@ def run_case(prompt, td, w, rid, reset=None, launch=None, cwd=None,
 
 
 def main():
+    # 10 UTF-16 units for "$wayfinder", one space, 344 emoji (688), and "x".
+    at_limit = "$wayfinder " + "🎉" * 344 + "x"
+    for prompt, line, command, reason in (
+        ("正文\r\n\t$implement-spec 182\n/wayfinder", "第 2 行", "$implement-spec", "含内部换行"),
+        (at_limit + "x", "第 1 行", "$wayfinder", "701 > 闸值 700"),
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            w = _world(turn=5)
+            rc, res, ledger, _ = run_case(prompt, td, w, "codex-split")
+            assert rc == 2 and res["error"]["kind"] == "split_required", res
+            msg = res["error"]["message"]
+            assert line in msg and command in msg and reason in msg, msg
+            assert "Claude" not in msg, msg
+            assert not ledger.exists() and w.hc_calls == [] and w.app_calls == []
+
+    for prompt in ("$implement-spec 182", at_limit):
+        with tempfile.TemporaryDirectory() as td:
+            w = _world(turn=0)
+            rc, res, _, _ = run_case(prompt, td, w, "codex-single")
+            assert rc == 0 and res["ok"], res
+            assert w.sends == [("t99", prompt, True)], w.sends
+
     # 1 纯函数计量：归一化、UTF-16 码元、内部换行判定
     assert dispatch.normalize_paste("a\r\nb\rc\td") == "a\nb\nc    d"
     assert dispatch.normalize_paste("x\t\ty\r\n") == "x        y\n"

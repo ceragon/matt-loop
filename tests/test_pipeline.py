@@ -129,7 +129,7 @@ def main():
         pf = Path(req.prompt_file)
         first = PROMPT.splitlines()[0]
         admitted = pipeline.Admitted(
-            text=PROMPT, first_line=first, anchor=first[:24],
+            text=PROMPT, session_start=None, first_line=first, anchor=first[:24],
             sha=hashlib.sha256(pf.read_bytes()).hexdigest(), prompt_path=pf,
             raw_path=loop_root(td) / "runs/pipe-backfill-1.raw.md",
             turn_path=loop_root(td) / "runs/pipe-backfill-1.turn.md")

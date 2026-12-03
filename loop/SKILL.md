@@ -12,7 +12,7 @@ dispatch 只做机械活：**发送 → 等落定 → 回读 → 断轮 → 剥�
 ## 每轮循环（走管道）
 
 1. **讨论定稿**：和用户定出要回复执行者的全文。**先分清这一轮是复用还是启动/替换**：复用轮继续原会话，**禁传 `--launch`**（连同成对的 `--cwd` 一并省略）；只有目标可能不存在/已死/空闲 shell，或要结束旧上下文、以同一会话名重建（含换程序）时，才备 `--launch`＋`--cwd`＋`--display-name`。后一种情况放行时须明确告诉用户「同名空闲会话将被关闭，旧上下文丢失」。备参数：`--target` 照抄自己恒加载配置里的会话名字面量（见「命名与任务边界」）；`--space` 恒传同一值。若调会话起始 skill，先 `hc get` 看目标 `turn`：`turn == 0` 或本轮将创建/替换/复活（新鲜会话）不用带重置前置；`turn > 0`（复用旧会话）必须备重置前置（`--prestep "/clear"` 等，按目标 agent 认哪个挑，见「会话起始 skill」），且命令行单独单行一轮、只带短参数，长正文下一轮。发 `/to-spec`、`/to-tickets` 等中途 skill 不清会话、不带重置前置（见「会话起始 skill」）。本轮若切目标模型，备 `--prestep "/model <名字>"`。新任务首轮：换显示名＋推荐前置重置（见「命名与任务边界」；中途 skill 不适用重置推荐）。**讨放行**：把全文连同创建参数（会话名、启动命令、cwd）、显示名（同任务同名、新任务换名）、目标空间、所需重置/模型前置一并贴出，一声「发」授权创建＋前置＋主任务，绝无静默创建；重置前置与单行形态在这一步一并确认，首调直带。完成判据：用户对全文及参数说「发」，拿到唯一放行 id（对内容方向说「行」不算放行）。
-2. **写放行文件（或内联）**：全文写成 UTF-8 文件，放 `$TMPDIR/loop/releases/<放行id>.txt`（目录不存在就建），放行后一字未改；短命令（如「确认」）可直接用 `--prompt-text "<原文>"` 内联，脚本逐字落到同一路径。完成判据：提示词就绪（dispatch 核对 sha256，改动即拒发）。
+2. **写放行文件（或内联）**：全文写成 UTF-8 文件，放 `$TMPDIR/loop/releases/<放行id>.txt`（目录不存在就建），放行后一字未改；短命令可内联，如 `--prompt-text '$implement-spec 182'`（单引号保留字面 `$`），脚本逐字落到同一路径。完成判据：提示词就绪（dispatch 核对 sha256，改动即拒发）。
 3. **走管道推回**：调 dispatch 发送＋取回（见「调用」）。用 `--prestep` 时该放行一并授权全部前置＋主任务（每条都是字面斜杠命令，按给出次序发送）。完成判据：dispatch 返回、`.result.json` 生成。
 4. **判读结果**：读 `.result.json`（交付事实源，契约见「返回契约」），自行识别 `reply` 要不要拍板、结论为何，按「交回用户的形态」交给用户；`complete:false` 按 `complete_reason` 如实呈报成色。过程审计/回看读台账（路径由放行 id 推导，见「本地记录」）。完成判据：用户看到结果、给出下一轮方向。
 5. 回到 1，下一轮回复仍走管道。
@@ -47,7 +47,7 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 
 启动/替换轮对同名 live 终端会先核对四闸（live、`loop=1` 标签、`status.app` 非空、状态 idle/done）：全满足则关闭旧终端、确认 finished 后按原名重建（**不比对程序名**，同程序也重建）；不满足则走既有占位/拒绝路径，零 kill。换程序时把新的启动命令写进 `--launch` 即可；**仅为换 cwd 不要借这个机制关会话**（仍走手动关 tab）。
 
-- **提示词入口二选一**：`--prompt-file <路径>` 原文照发；`--prompt-text "<内联原文>"` 由脚本逐字落盘到 `$TMPDIR/loop/releases/<放行id>.txt`、对落盘内容算 sha256 记台账，之后走同一受理轨道。同传报 `bad_args`（退出码 2、零发送、id 不消耗），都不传由 argparse 拒。
+- **提示词入口二选一**：`--prompt-file <路径>` 原文照发；`--prompt-text '<内联原文>'` 由脚本逐字落盘到 `$TMPDIR/loop/releases/<放行id>.txt`、对落盘内容算 sha256 记台账，之后走同一受理轨道。同传报 `bad_args`（退出码 2、零发送、id 不消耗），都不传由 argparse 拒。
 - `--target`：推荐传**会话名**（一名一 live，名字恒解析到最新 live 终端，不必追踪 t 号漂移；照抄成品字面量，见「命名与任务边界」）。预检 `hc get` 驱动 **get-or-create** 五路分流：
   - **not_found / finished** → **创建**：需 `--launch`＋`--cwd`＋`--display-name`；finished 旧条目按 t 号留审计，名字恒解析到最新 live。
   - **live＋空闲 shell（前台 shell＋status null）＋loop 标签符** → **复活**：原地重发启动命令，名字/cwd/终端级历史不动，会话是空的。
@@ -70,6 +70,8 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 | `codex` | `/new`、`/clear`、`/compact` | **别传**：裸 `/model` 开选择器→blocked→`dialog_blocked` 停轮；换模型用启动旗标 `-m` 重开会话 |
 | `grok` | `/new`≡`/clear` 都认 | 认 `/model <名字> [window] [effort]` |
 
+主任务调用 skill：Claude 用 `/名字`，Codex CLI 用 `$名字`；重置仍用表中的斜杠命令。Codex 推荐 `/new`。
+
 ## 命名与任务边界
 
 约定靠调用方读本节生效，无机械强制；脚本只校验会话名 1–32 位 a-z0-9-_、不校验式样。
@@ -86,13 +88,12 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 
 ## 会话起始 skill
 
-五个 skill 是**会话起始 skill**：`wayfinder`、`grill-with-docs`、`implement`、`implement-spec`、`prototype`。它们只能作为空会话的开场任务：目标 `hc get` 的 `turn == 0`（尚未跑过任何轮次的全新空会话），脚本**自动豁免**，不带重置前置直接发；**刚创建/替换/复活的新鲜会话视同 turn 0 豁免、不看终端 turn**（turn 是终端级累计计数，复活会话 turn>0 但会话是空的）；复用已有轮次的旧会话（`turn > 0` 或 `turn` 未知）**必须带重置前置**（`--prestep "/clear"`、`"/new"` 或 `"/compact"`，按目标 agent 认哪个挑，见「调用」对照表）先清目标执行者会话，且应在 Step 1 讨放行时一并把重置命令与推荐值带给用户确认；调用方自己的会话不动。连续性在工件里——地图 issue、GLOSSARY/ADR、票、handoff 文件——不在聊天里，清会话不丢东西。
+会话起始 skill 包括 `wayfinder`、`grill-with-docs`、`implement`、`implement-spec`。调用它们需要新鲜会话，或已按放行执行重置前置。目标 `turn == 0` 或本轮刚创建、替换、复活时可直接发送。复用旧会话（`turn > 0` 或未知）时，在 Step 1 把具体重置命令连同主任务交给用户放行。Codex 推荐 `--prestep "/new"`，也接受 `/clear`、`/compact`；用 `/compact` 保留摘要也符合纪律。
 
-- **调用独占一行**：放行提示词里，会话起始 skill 的斜杠命令写在行首（可带参数，如 `/wayfinder #7`）。脚本在 `hc get` 之后、写台账之前做机械检查：前置里没有重置命令（`/clear`／`/new`／`/compact`）且 `turn != 0`（或 `turn` 缺失）→ 写台账前拒发（`reset_required`，退出码 2，message 带当前 `turn` 值），零发送、放行 id 不消耗，补 `--prestep "/clear"` 同 id 重试；`turn == 0` 直接放行。`/model` 不能替代重置，`compact` 也算重置（留摘要可接受）；重置命中的精确判据见 REFERENCE。
-- **命令行单独单行一轮**：命令轮严格单行、只带短参数（如 `/grill-with-docs #61`），长正文请用户重新放行、新 id 下一轮发。提示词命中会话起始 skill 触发器且超体积或多行 → `split_required` 静态拒发（退出码 2，零发送零副作用，放行 id 不消耗；阈值与归一化见 REFERENCE error 表），改文件为单行命令后同 id 重试。闸不分 agent kind、与前置命令独立；与 `reset_required` 双命中先报本错。
-- **无豁免**：闸没有豁免旗标，也不认口头豁免——用户明确要求「复用当前会话、不清会话」时，这五个 skill 在 `turn > 0` 仍必须带重置前置（agy/pi 用 `/new`，claude 用 `/clear`；想留上下文用 `/compact`，留摘要也算重置）。讨放行时调用方必须把具体重置命令亮给用户确认，不能只写「不清会话」；用户拒绝一切重置命令时，本轮停下呈报（改走普通回复，或请用户直接在目标终端操作），不静默加重置、不绕闸。
+- **命令单独一轮**：调用写在行首，只带短参数，例如 Claude 的 `/implement-spec 182` 或 Codex CLI 的 `$implement-spec 182`。两种前缀都受单行与体积限制。超限或含内部换行时静态拒发 `split_required`，退出码 2，零 herdr 调用。改单行短命令可用同 id 重试；长正文需重新放行，用新 id 下一轮发。精确边界、阈值与优先级见 REFERENCE「会话起始 skill 纪律」。
+- **旧会话必须重置**：前置缺少重置命令时，脚本在 `hc get` 之后、写台账前拒发 `reset_required`，消息带当前 turn，退出码 2，零发送。同一放行 id 可补已授权的重置前置重试。用户要求复用当前会话时仍须确认重置；若拒绝所有重置命令，本轮停下呈报。
 - **中途不触发**：清完以 `/grill-with-docs` 开场后，同会话接着跑 `to-spec`/`to-tickets` 不再清；`tdd`、`code-review`、`retro` 等中途 skill、回答提问的普通回复、行文中提及（如「答完再跑 /implement」）都不触发。**调用方发 `/to-spec`、`/to-tickets` 等中途 skill 时不清会话、不要加 `/clear`、`/new` 等重置前置**——复用路径上重置前置会照发（只有新鲜会话才跳过），误加即真清，掐断 grill→spec→tickets 的不间断窗口；新任务首轮的重置推荐也不适用于中途 skill。
-- **prototype 的桥是 handoff**：旧会话写 handoff 文件，新会话以 `/prototype` 对着该文件开场。
+- **prototype 的桥是 handoff**：旧会话写 handoff 文件，新会话用 `/prototype` 或 `$prototype` 读取该文件。`prototype` 不触发上述两道闸。
 - 新任务首轮推荐重置是建议不是闸（见「命名与任务边界」）；机械拒发范围只兜行首起始 skill＋turn>0＋前置无重置命中，普通任务新任务首轮不重置不被拒发。
 
 ## 交付：后台跑＋完成通知

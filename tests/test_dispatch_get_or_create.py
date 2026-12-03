@@ -115,7 +115,7 @@ def main():
     w.add_space(name="main")
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "create-happy-1",
-                                 launch=LAUNCH, cwd="/proj")
+                                 launch=LAUNCH, cwd="/proj", prompt="$implement-spec 182")
     assert rc == 0 and res["ok"], res
     # run 形状：--bg --keep --name --cwd -- zsh -l（单形态 shell 包装）
     runs = _runs(w)
@@ -131,7 +131,7 @@ def main():
     assert labels and labels[0][2:] == ["loop=1"], labels
     # 发送：启动命令裸 send（shell 不报 idle、不带 --if）＋主任务 --if idle，共两条
     new_addr = led["target_address"]
-    assert w.sends == [(new_addr, LAUNCH, False), (new_addr, PROMPT, True)], w.sends
+    assert w.sends == [(new_addr, LAUNCH, False), (new_addr, "$implement-spec 182", True)], w.sends
     # 领养：status 探测 → ls 核 pane → keep → ls 复核；绝不用裸 herdr-app
     # 显示名落地（ADR-0010，run_round 自动注入 DISPLAY）：ls 定位 tab → tab.rename → ls 复核名
     assert [c[0] for c in w.app_calls] == ["status", "ls", "do", "ls", "ls", "do", "ls"], w.app_calls
@@ -204,10 +204,10 @@ def main():
     w.add_tab(sp, terminals=["t50"])
     w.will_launch(LAUNCH, "agent")
     rc, res, led, td = run_round(w, "revive-happy-1",
-                                 launch=LAUNCH, cwd="/proj")
+                                 launch=LAUNCH, cwd="/proj", prompt="$implement-spec 182")
     assert rc == 0 and res["ok"], res
     assert _runs(w) == [] and _labels(w) == [], "复活不 run/不重写标签"
-    assert w.sends == [("t50", LAUNCH, False), ("t50", PROMPT, True)], w.sends
+    assert w.sends == [("t50", LAUNCH, False), ("t50", "$implement-spec 182", True)], w.sends
     assert led["target"] == NAME and led["target_address"] == "t50", res
     assert "launched" not in led and led["turn"] == 8, res
     g = w.hc_json(None, ["get", "t50"], 30)   # 跑后核终端级历史保留（cwd/turn）

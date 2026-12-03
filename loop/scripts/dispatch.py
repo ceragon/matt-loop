@@ -69,12 +69,12 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     墙钟截止（主任务墙钟另从主任务发送成功起计）。新鲜会话逐条跳过重置命中，台账
     reset_skipped 只记被跳过的命令、prestep 逐条记字面命令与发送/落定收据。
   - 会话起始 skill 纪律（ADR-0004；ADR-0029 S3 改认前置）：提示词行首出现
-    /wayfinder、/grill-with-docs、/implement、/implement-spec、/prototype 之一且前置
+    以 / 或 $ 调用的会话起始 skill（清单与词法边界见 REFERENCE.md）且前置
     里没有重置命中（首词精确等于 /clear、/new、/compact，区分大小写、带参也算）时，
     在 hc get 之后、写台账前校验：turn == 0（全新空会话）直接豁免放行；
     turn > 0 或缺失时拒发（reset_required，退出码 2），放行 id 不消耗，补
     --prestep "/clear" 等同 id 可重试。
-    分流判定创建/复活的新鲜会话视同 turn 0 豁免、不看终端 turn（turn 是终端级
+    分流判定创建/替换/复活的新鲜会话视同 turn 0 豁免、不看终端 turn（turn 是终端级
     累计计数，复活会话 turn>0 但会话是空的，ADR-0009 修正 ADR-0007）。
     其前另有静态形态闸 split_required（ADR-0017，#61）：命中触发器且归一化 UTF-16
     码元 >700 或含内部换行（尾部换行不算）时，在工具查找/hc get 之前拒发（退出码 2、
