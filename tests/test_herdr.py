@@ -236,6 +236,25 @@ def session_operations():
     assert not hasattr(Herdr, "create_space"), "create_space 应随 S5 删除"
 
 
+def kill_operation():
+    """hc kill（#182）：按地址执行、返回 Terminal；失败按 hc 原生 kind 外泄。"""
+    w = FakeHerdr()
+    w.add_terminal(address="t50", name="claude-test")
+    h, _ = make_herdr(w)
+    s = h.kill("t50")
+    assert isinstance(s, Session)
+    assert s.address == "t50" and s.state == "finished"
+    assert s.raw["reason"] == "killed"
+    # 已结束/不存在：not_found 原样外泄（调用方据此区分），不静默成功
+    try:
+        h.kill("t50")
+    except NotFound as e:
+        assert e.op == "kill" and e.native_kind == "not_found"
+    else:
+        raise AssertionError("kill finished terminal 须抛 NotFound")
+    print("X hc kill: address-bound Terminal, finished -> NotFound")
+
+
 def send_resend():
     w = FakeHerdr()
     w.add_terminal(address="t99")
@@ -485,6 +504,7 @@ def main():
     read_models()
     preflight_and_failures()
     session_operations()
+    kill_operation()
     send_resend()
     keep_polling()
     focus_restoration()

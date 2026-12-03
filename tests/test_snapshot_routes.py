@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_snapshot_routes.py — S 片特征化快照：四路分流（ADR-0021 决定 2/5；ADR-0029 S4）。
+"""test_snapshot_routes.py — S 片特征化快照：分流路径（ADR-0021 决定 2/5；ADR-0029 S4；ADR-0031）。
 
 跑法：python3 tests/test_snapshot_routes.py            # 与金样逐字比对
       python3 tests/test_snapshot_routes.py --update   # 首次生成/显式更新基线
@@ -9,7 +9,7 @@
 三面：stdout JSON、.result.json、台账终态与逐命令增量；时间戳与临时
 路径归一化后逐字比对。分发脚本零改动、Deps 零新增字段。
 
-覆盖四路分流的成功路径＋关键故障点：
+覆盖分流路径的成功路径＋关键故障点：
   1 既有成功（不建不 kill，发送/等待/回读/抽取全链）
   2 创建成功（run→label→等 shell→启动→领养→显示名→主任务）
   3 复活成功（原地重发启动命令，不 run/label/kill）
@@ -155,6 +155,29 @@ def main():
         r = case("existing_not_idle", w, td, rid="snap-not-idle-1")
         assert r.rc == 1 and r.result["error"]["kind"] == "not_idle"
     print("11 existing not_idle snapshot ok")
+
+    # 12-14 同名空闲替换（#182，ADR-0031）：idle／done／换程序。
+    # 金样钉住：先落关闭意图、kill 只发旧地址一次、确认 finished 后才 run、
+    # 启动与主任务都投递到新地址。
+    for name, rid, status, app in (
+            ("replace_success_idle", "snap-replace-idle-1", "idle", "claude-code"),
+            ("replace_success_done", "snap-replace-done-1", "done", "claude-code"),
+            ("replace_success_swap", "snap-replace-swap-1", "idle", "qoder")):
+        w = FakeHerdr()
+        w.add_terminal(address="t50", name=NAME, fg="agent", app=app,
+                       status=status, turn=5, labels={"loop": "1"})
+        sp = w.add_space(name="main")
+        w.add_tab(sp, terminals=["t50"])
+        w.will_launch(LAUNCH, "agent")
+        with tempfile.TemporaryDirectory() as td:
+            r = case(name, w, td, rid=rid, target=NAME,
+                     extra=_fresh_extra(), screen_after_run=SCREEN)
+            assert r.rc == 0, r.result
+        kill_entry = next(e for e in r.trace if e["command"] == "hc kill")
+        assert kill_entry["phase"] == "replace_killing", kill_entry
+        assert r.ledger["replace_intent"]["old_address"] == "t50"
+        assert r.ledger["replace_new_address"] != "t50"
+    print("12-14 replace success snapshots ok (idle/done/swap)")
 
     print("ALL SNAPSHOT ROUTE TESTS PASSED")
 

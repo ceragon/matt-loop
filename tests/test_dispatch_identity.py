@@ -47,7 +47,9 @@ def main():
 
     # 4 认不出前台 → classify 占位，gate_route 明文报错（不静默拒发）
     session = Session.from_raw(terminal(status={"state": "idle"}))
-    assert dispatch.classify(session) is dispatch.Route.occupied
+    assert dispatch.classify(
+        session, SimpleNamespace(launch=None, target="claude-test")) \
+        is dispatch.Route.occupied
     try:
         dispatch.gate_route(dispatch.Route.occupied, session,
                             SimpleNamespace(target="claude-test", launch=None,

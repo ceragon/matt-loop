@@ -1,0 +1,285 @@
+{
+ "scenario": "replace_success_done",
+ "rc": 0,
+ "stdout": "{\"ok\": true, \"reply\": \"已完成该功能。\", \"release_id\": \"snap-replace-done-1\"}\n",
+ "result_file": "{\"ok\": true, \"reply\": \"已完成该功能。\", \"release_id\": \"snap-replace-done-1\"}\n",
+ "ledger_final": {
+  "release_id": "snap-replace-done-1",
+  "task_name": "loop-27f3b58e",
+  "target": "claude-matt-loop",
+  "prompt_path": "<TMP>/prompt.md",
+  "prompt_sha256": "9986955dd4e1357b17df184714fab7e93be2b544e45c349cdea1dd6383cde4bf",
+  "anchor": "请实现某个功能",
+  "prestep": [],
+  "launch": "claude --dangerously-skip-permissions",
+  "cwd": "/proj",
+  "display_name": "LoopEng_测试任务",
+  "space": "main",
+  "target_address": "t101",
+  "phase": "done",
+  "created_at": "<TS>",
+  "replace_intent": {
+   "old_name": "claude-matt-loop",
+   "old_address": "t50",
+   "old_app": "claude-code",
+   "old_state": "done",
+   "old_turn": 5,
+   "intent_at": "<TS>"
+  },
+  "replace_kill": {
+   "ok": true,
+   "step": "kill",
+   "address": "t50",
+   "at": "<TS>",
+   "receipt": {
+    "state": "finished",
+    "reason": "killed"
+   }
+  },
+  "replace_finished_at": "<TS>",
+  "launched": true,
+  "launch_sent": true,
+  "launch_send": {
+   "turn": 0
+  },
+  "replace_new_address": "t101",
+  "space_selected": "sp1",
+  "space_restore": "not_needed",
+  "pane_adopted": true,
+  "space_landed": "sp1",
+  "workspace": "adopted",
+  "launch_done_at": "<TS>",
+  "naming_done_at": "<TS>",
+  "sent_at": "<TS>",
+  "send": {
+   "turn": 0
+  },
+  "resent": false,
+  "read_at": "<TS>",
+  "turn": 1,
+  "status": "idle",
+  "elapsed_s": 0.0,
+  "chars": 23,
+  "echo_found": true,
+  "turn_cut_line": 1,
+  "turn_chars": 23,
+  "turn_cut_layer": "aligned",
+  "turn_cut_skipped": [
+   "❯ "
+  ],
+  "turn_fold_hits": [],
+  "hc_read": {
+   "complete": true,
+   "how": "screen",
+   "why": null
+  },
+  "complete": true,
+  "complete_reason": [],
+  "anchor_found": true,
+  "run_record": "<TMP>/.loop/runs/snap-replace-done-1.turn.md",
+  "raw_record": "<TMP>/.loop/runs/snap-replace-done-1.raw.md",
+  "turn_record": "<TMP>/.loop/runs/snap-replace-done-1.turn.md",
+  "reply_chars": 7,
+  "done_at": "<TS>"
+ },
+ "phase_sequence": [
+  "replace_killing",
+  "replace_killed",
+  "launch_running",
+  "launch_labeling",
+  "launch_waiting_shell",
+  "launch_sending",
+  "adopting",
+  "launch_waiting_agent",
+  "naming",
+  "naming_done",
+  "sent_waiting",
+  "done"
+ ],
+ "commands": [
+  {
+   "command": "hc get",
+   "phase": null,
+   "changes": null
+  },
+  {
+   "command": "app ls",
+   "phase": null,
+   "changes": null
+  },
+  {
+   "command": "hc get",
+   "phase": "replace_killing",
+   "changes": {
+    "release_id": "snap-replace-done-1",
+    "task_name": "loop-27f3b58e",
+    "target": "claude-matt-loop",
+    "prompt_path": "<TMP>/prompt.md",
+    "prompt_sha256": "9986955dd4e1357b17df184714fab7e93be2b544e45c349cdea1dd6383cde4bf",
+    "anchor": "请实现某个功能",
+    "prestep": [],
+    "launch": "claude --dangerously-skip-permissions",
+    "cwd": "/proj",
+    "display_name": "LoopEng_测试任务",
+    "space": "main",
+    "target_address": "t50",
+    "phase": "replace_killing",
+    "created_at": "<TS>",
+    "replace_intent": {
+     "old_name": "claude-matt-loop",
+     "old_address": "t50",
+     "old_app": "claude-code",
+     "old_state": "done",
+     "old_turn": 5,
+     "intent_at": "<TS>"
+    }
+   }
+  },
+  {
+   "command": "hc kill",
+   "phase": "replace_killing",
+   "changes": {}
+  },
+  {
+   "command": "hc get",
+   "phase": "replace_killed",
+   "changes": {
+    "phase": "replace_killed",
+    "replace_kill": {
+     "ok": true,
+     "step": "kill",
+     "address": "t50",
+     "at": "<TS>",
+     "receipt": {
+      "state": "finished",
+      "reason": "killed"
+     }
+    }
+   }
+  },
+  {
+   "command": "hc run",
+   "phase": "launch_running",
+   "changes": {
+    "phase": "launch_running",
+    "replace_finished_at": "<TS>"
+   }
+  },
+  {
+   "command": "hc label",
+   "phase": "launch_labeling",
+   "changes": {
+    "target_address": "t101",
+    "phase": "launch_labeling",
+    "launched": true
+   }
+  },
+  {
+   "command": "hc get",
+   "phase": "launch_waiting_shell",
+   "changes": {
+    "phase": "launch_waiting_shell"
+   }
+  },
+  {
+   "command": "hc send",
+   "phase": "launch_sending",
+   "changes": {
+    "phase": "launch_sending"
+   }
+  },
+  {
+   "command": "app status",
+   "phase": "adopting",
+   "changes": {
+    "phase": "adopting",
+    "launch_sent": true,
+    "launch_send": {
+     "turn": 0
+    },
+    "replace_new_address": "t101"
+   }
+  },
+  {
+   "command": "app ls",
+   "phase": "adopting",
+   "changes": {}
+  },
+  {
+   "command": "app do terminal.keep",
+   "phase": "adopting",
+   "changes": {
+    "space_selected": "sp1",
+    "space_restore": "not_needed"
+   }
+  },
+  {
+   "command": "app ls",
+   "phase": "adopting",
+   "changes": {}
+  },
+  {
+   "command": "hc get",
+   "phase": "launch_waiting_agent",
+   "changes": {
+    "phase": "launch_waiting_agent",
+    "pane_adopted": true,
+    "space_landed": "sp1",
+    "workspace": "adopted"
+   }
+  },
+  {
+   "command": "app ls",
+   "phase": "naming",
+   "changes": {
+    "phase": "naming",
+    "launch_done_at": "<TS>"
+   }
+  },
+  {
+   "command": "app do tab.rename",
+   "phase": "naming",
+   "changes": {}
+  },
+  {
+   "command": "app ls",
+   "phase": "naming",
+   "changes": {}
+  },
+  {
+   "command": "hc send",
+   "phase": "naming_done",
+   "changes": {
+    "phase": "naming_done",
+    "naming_done_at": "<TS>"
+   }
+  },
+  {
+   "command": "hc wait",
+   "phase": "sent_waiting",
+   "changes": {
+    "phase": "sent_waiting",
+    "sent_at": "<TS>",
+    "send": {
+     "turn": 0
+    },
+    "resent": false
+   }
+  },
+  {
+   "command": "hc get",
+   "phase": "sent_waiting",
+   "changes": {}
+  },
+  {
+   "command": "hc get",
+   "phase": "sent_waiting",
+   "changes": {}
+  },
+  {
+   "command": "hc read",
+   "phase": "sent_waiting",
+   "changes": {}
+  }
+ ]
+}

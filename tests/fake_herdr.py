@@ -43,6 +43,8 @@ class FakeHerdr:
         self._fails = []             # 故障旋钮声明（命令, 模式, 参数）
         self._delays = []            # 延迟旋钮声明（同形）
         self._pending_panes = {}     # address -> 落地倒计时（每次 ls 减一）
+        self._pending_kills = {}     # address -> 结束倒计时（每次 get 减一，kill 延迟落地）
+        self._kill_receipt = None    # 事件：下一次 kill 返回这份畸形回执
         self._stale_status = None    # {"remaining": N, "value": 旧选中}
         self._closed = False         # 事件：app 没开着
         self._hide_tab_ids = False   # 事件：ls 不暴露标签页 id
@@ -103,6 +105,14 @@ class FakeHerdr:
         d["status"]["state"] = state
         d["status"].update(extra)
 
+    def set_turn(self, address, turn):
+        """场景方法：改终端级 turn（构造「两次观察之间 turn 变化」的竞态）。"""
+        self._terminals[address]["turn"] = turn
+
+    def set_name(self, address, name):
+        """场景方法：改终端绑定名（构造名字换绑的竞态；None＝解绑）。"""
+        self._terminals[address]["name"] = name
+
     def screen(self, address, text):
         """场景方法：摆 read 回读的屏幕文本。"""
         self._screens[address] = text
@@ -144,11 +154,12 @@ class FakeHerdr:
     # ---- 旋钮：故障与延迟共用「命令、模式、参数」三元组 ----
 
     # noop（命令成功但效果不落地）只对写命令有意义；只读命令声明即报错。
-    _NOOP_OK = frozenset({"send", "label", "rm", "terminal.keep",
+    _NOOP_OK = frozenset({"send", "label", "rm", "kill", "terminal.keep",
                           "space.select", "tab.rename"})
     # 延迟组合白名单：land_after＝效果在第 N 次观察时落地。
     _DELAY_OK = frozenset({("terminal.keep", "land_after"),
-                           ("space.select", "land_after")})
+                           ("space.select", "land_after"),
+                           ("kill", "land_after")})
 
     def fail(self, command, mode="error", *, kind=None, nth=None, message=None):
         """故障旋钮：某条命令按模式失败。error＝按 kind 抛错（nth 定位第几次，
@@ -173,7 +184,7 @@ class FakeHerdr:
 
     # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋3 个 do）。
     _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "rm",
-                            "status", "ls", "space.select",
+                            "kill", "status", "ls", "space.select",
                             "terminal.keep", "tab.rename"})
 
     def _guard_key(self, command):
@@ -210,6 +221,12 @@ class FakeHerdr:
                 return d["after"]
         return None
 
+    def _count_delay(self, command):
+        """hc 命令的延迟计数（app do 的计数在 _do 里做，这里只服务 hc kill）。"""
+        for d in self._delays:
+            if d["command"] == command:
+                d["n"] += 1
+
     # ---- 外部干扰：命名世界事件（方法触发，不是旋钮里的字符串） ----
 
     def app_closed(self):
@@ -244,6 +261,11 @@ class FakeHerdr:
     def session_killed_externally(self, address):
         """会话被外部杀掉：finished、reason=killed、无正常退出码，名字失解析。"""
         self._finish(self._terminals[address], reason="killed", exit_code=None)
+
+    def kill_receipt(self, raw):
+        """场景方法：下一次 hc kill 返回这份畸形回执（绕过契约自检——故意构造
+        回执形状异常，供替换路径的回执校验用例）。只生效一次。"""
+        self._kill_receipt = raw
 
     def _switch_space(self):
         other = next((sp for sp in self._spaces if sp["id"] != self._selected), None)
@@ -284,6 +306,7 @@ class FakeHerdr:
         noop = self._fault(cmd, "hc")
         if cmd == "get":
             d = self._require(args[1])
+            self._tick_kill(d)
             ret = self._terminal_json(d)
         elif cmd == "send":
             ret = self._send(args, noop)
@@ -308,6 +331,26 @@ class FakeHerdr:
                     else:
                         d["labels"].pop(k, None)
             ret = self._terminal_json(d)
+        elif cmd == "kill":
+            d = self._terminals.get(args[1])
+            if d is None or d["state"] != "live":
+                # 真实 hc 只杀 live 终端（schema 错误 kind：not_found/machine_unknown/
+                # unavailable）；finished 与不存在都按 not_found（实测退出码 3）。
+                raise self._hc_fail("not_found", "no live terminal %s" % args[1], 3)
+            if not noop:
+                self._count_delay("kill")
+                after = self._delay_after("kill", "land_after")
+                if after:
+                    # 回执成功但结束延迟：后续 get 观察到第 after 次才变 finished。
+                    self._pending_kills[d["address"]] = after
+                else:
+                    self._finish(d, reason="killed", exit_code=None)
+            ret = self._terminal_json(d)
+            if self._kill_receipt is not None:
+                # 畸形回执场景：原样返回，跳过契约自检（故意不满足 hc.kill）。
+                ret = self._kill_receipt
+                self._kill_receipt = None
+                return ret
         elif cmd == "rm":
             d = self._terminals.get(args[1])
             if d is None:
@@ -449,6 +492,19 @@ class FakeHerdr:
             self._switch_space()
         contract.check(key, ret)
         return ret
+
+    def _tick_kill(self, d):
+        """kill 异步结束（#182）：第 N 次 get 才真正 finished（回执已成功的延迟落地）。"""
+        addr = d["address"]
+        if addr not in self._pending_kills:
+            return
+        n = self._pending_kills[addr] - 1
+        if n <= 0:
+            del self._pending_kills[addr]
+            if d["state"] == "live":
+                self._finish(d, reason="killed", exit_code=None)
+        else:
+            self._pending_kills[addr] = n
 
     def _tick_panes(self):
         """keep 异步落地（#40）：第 N 次 ls 才把 pane 挂上。"""

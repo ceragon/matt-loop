@@ -11,7 +11,7 @@ dispatch 只做机械活：**发送 → 等落定 → 回读 → 断轮 → 剥�
 
 ## 每轮循环（走管道）
 
-1. **讨论定稿**：和用户定出要回复执行者的全文。备参数：`--target` 照抄自己恒加载配置里的会话名字面量（见「命名与任务边界」）；目标可能不存在/已死/空闲 shell，备好 `--launch`＋`--cwd`＋`--display-name`；`--space` 恒传同一值。若调会话起始 skill，先 `hc get` 看目标 `turn`：`turn == 0` 或本轮将创建/复活（新鲜会话）不用带重置前置；`turn > 0`（复用旧会话）必须备重置前置（`--prestep "/clear"` 等，按目标 agent 认哪个挑，见「会话起始 skill」），且命令行单独单行一轮、只带短参数，长正文下一轮。发 `/to-spec`、`/to-tickets` 等中途 skill 不清会话、不带重置前置（见「会话起始 skill」）。本轮若切目标模型，备 `--prestep "/model <名字>"`。新任务首轮：换显示名＋推荐前置重置（见「命名与任务边界」；中途 skill 不适用重置推荐）。**讨放行**：把全文连同创建参数（会话名、启动命令、cwd）、显示名（同任务同名、新任务换名）、目标空间、所需重置/模型前置一并贴出，一声「发」授权创建＋前置＋主任务，绝无静默创建；重置前置与单行形态在这一步一并确认，首调直带。完成判据：用户对全文及参数说「发」，拿到唯一放行 id（对内容方向说「行」不算放行）。
+1. **讨论定稿**：和用户定出要回复执行者的全文。**先分清这一轮是复用还是启动/替换**：复用轮继续原会话，**禁传 `--launch`**（连同成对的 `--cwd` 一并省略）；只有目标可能不存在/已死/空闲 shell，或要结束旧上下文、以同一会话名重建（含换程序）时，才备 `--launch`＋`--cwd`＋`--display-name`。后一种情况放行时须明确告诉用户「同名空闲会话将被关闭，旧上下文丢失」。备参数：`--target` 照抄自己恒加载配置里的会话名字面量（见「命名与任务边界」）；`--space` 恒传同一值。若调会话起始 skill，先 `hc get` 看目标 `turn`：`turn == 0` 或本轮将创建/替换/复活（新鲜会话）不用带重置前置；`turn > 0`（复用旧会话）必须备重置前置（`--prestep "/clear"` 等，按目标 agent 认哪个挑，见「会话起始 skill」），且命令行单独单行一轮、只带短参数，长正文下一轮。发 `/to-spec`、`/to-tickets` 等中途 skill 不清会话、不带重置前置（见「会话起始 skill」）。本轮若切目标模型，备 `--prestep "/model <名字>"`。新任务首轮：换显示名＋推荐前置重置（见「命名与任务边界」；中途 skill 不适用重置推荐）。**讨放行**：把全文连同创建参数（会话名、启动命令、cwd）、显示名（同任务同名、新任务换名）、目标空间、所需重置/模型前置一并贴出，一声「发」授权创建＋前置＋主任务，绝无静默创建；重置前置与单行形态在这一步一并确认，首调直带。完成判据：用户对全文及参数说「发」，拿到唯一放行 id（对内容方向说「行」不算放行）。
 2. **写放行文件（或内联）**：全文写成 UTF-8 文件，放 `$TMPDIR/loop/releases/<放行id>.txt`（目录不存在就建），放行后一字未改；短命令（如「确认」）可直接用 `--prompt-text "<原文>"` 内联，脚本逐字落到同一路径。完成判据：提示词就绪（dispatch 核对 sha256，改动即拒发）。
 3. **走管道推回**：调 dispatch 发送＋取回（见「调用」）。用 `--prestep` 时该放行一并授权全部前置＋主任务（每条都是字面斜杠命令，按给出次序发送）。完成判据：dispatch 返回、`.result.json` 生成。
 4. **判读结果**：读 `.result.json`（交付事实源，契约见「返回契约」），自行识别 `reply` 要不要拍板、结论为何，按「交回用户的形态」交给用户；`complete:false` 按 `complete_reason` 如实呈报成色。过程审计/回看读台账（路径由放行 id 推导，见「本地记录」）。完成判据：用户看到结果、给出下一轮方向。
@@ -31,19 +31,34 @@ python3 scripts/dispatch.py \
   --launch "<shell 启动命令>" --cwd <工作目录> --display-name <显示名>
 ```
 
-`--prestep` 可选、可重复、按序发送；`--launch`/`--cwd`/`--display-name` 首轮或目标可能缺失时带（display-name 新鲜路径必传、复用轮可选）。
+`--prestep` 可选、可重复、按序发送；`--launch`/`--cwd`/`--display-name` 只在启动/替换轮带（display-name 新鲜路径必传、复用轮可选）。
+
+**放行示例（两种轮次，别照抄错）**：
+
+```bash
+# 复用轮：继续原会话，禁传 --launch，也省略成对的 --cwd
+python3 scripts/dispatch.py --target <会话名> --release-id <放行id> \
+  --prompt-file <提示词文件> --space <目标空间> [--prestep "<斜杠命令>"]
+# 启动/替换轮：目标缺失/已死/空闲 shell，或同名 idle/done 要换程序/干净重启
+python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
+  --prompt-file <提示词文件> --space <目标空间> \
+  --launch "<shell 启动命令>" --cwd <工作目录> --display-name <显示名>
+```
+
+启动/替换轮对同名 live 终端会先核对四闸（live、`loop=1` 标签、`status.app` 非空、状态 idle/done）：全满足则关闭旧终端、确认 finished 后按原名重建（**不比对程序名**，同程序也重建）；不满足则走既有占位/拒绝路径，零 kill。换程序时把新的启动命令写进 `--launch` 即可；**仅为换 cwd 不要借这个机制关会话**（仍走手动关 tab）。
 
 - **提示词入口二选一**：`--prompt-file <路径>` 原文照发；`--prompt-text "<内联原文>"` 由脚本逐字落盘到 `$TMPDIR/loop/releases/<放行id>.txt`、对落盘内容算 sha256 记台账，之后走同一受理轨道。同传报 `bad_args`（退出码 2、零发送、id 不消耗），都不传由 argparse 拒。
-- `--target`：推荐传**会话名**（一名一 live，名字恒解析到最新 live 终端，不必追踪 t 号漂移；照抄成品字面量，见「命名与任务边界」）。预检 `hc get` 驱动 **get-or-create** 四路分流：
+- `--target`：推荐传**会话名**（一名一 live，名字恒解析到最新 live 终端，不必追踪 t 号漂移；照抄成品字面量，见「命名与任务边界」）。预检 `hc get` 驱动 **get-or-create** 五路分流：
   - **not_found / finished** → **创建**：需 `--launch`＋`--cwd`＋`--display-name`；finished 旧条目按 t 号留审计，名字恒解析到最新 live。
   - **live＋空闲 shell（前台 shell＋status null）＋loop 标签符** → **复活**：原地重发启动命令，名字/cwd/终端级历史不动，会话是空的。
-  - **live＋loop 标签＋前台非 shell＋`status.app` 非空** → **既有路径**：核 pane/补领养→idle 核对→发送。
+  - **live＋四闸（live、`loop=1` 标签、`status.app` 非空、状态 idle/done）＋本轮带了 `--launch`** → **替换**：关闭旧终端、确认 finished 后按原名重建；**不比对程序名**（同程序也重建）。四闸不全时落到下面的既有/占位/拒绝路径，零 kill。
+  - **live＋loop 标签＋前台非 shell＋`status.app` 非空（未带 `--launch`）** → **既有路径**：核 pane/补领养→idle 核对→发送。
   - **占位（无 loop 标签／herdr 认不出前台／shell 异常态）** → `session_occupied` 停轮呈报占位者（地址、前台、turn、状态），不建不 kill；请用户在 herdr-app 手动关 tab，下一轮 finished→创建，或换 `--target` 到另一命名会话。
-  - 创建/复活的终端恒可见于 herdr-app 工作区（领养），进不了即 `adopt_failed` 停轮（见 REFERENCE）。需创建/复活却没传 `--launch` → `launch_required`，缺 `--display-name` → `display_name_required`（补参同 id 重试，见 REFERENCE error 表）。
-- `--launch <shell 启动命令>`＋`--cwd <目录>`：**成对必填、无默认**，单传报 `bad_args`。启动命令**字面透传**（如 `--launch "claude --dangerously-skip-permissions"`），脚本不映射 kind→命令、不感知 herdr 模板；启动命令是命令不是提示词，占前置发送槽。`--cwd` 仅创建时生效：复用轮传了不改工作目录，复活沿用终端原 cwd；跨仓库任务靠提示词恒带目标仓库绝对路径，不靠 `--cwd`。
+  - 创建/替换/复活的终端恒可见于 herdr-app 工作区（领养），进不了即 `adopt_failed` 停轮（见 REFERENCE）。需创建/替换/复活却没传 `--launch` → `launch_required`，缺 `--display-name` → `display_name_required`（补参同 id 重试，见 REFERENCE error 表）。替换失败报 `replace_failed`（退出码 1）；关闭后创建/领养失败沿用 `launch_failed`／`adopt_failed`，message 说明旧终端已关及新终端是否已建。
+- `--launch <shell 启动命令>`＋`--cwd <目录>`：**成对必填、无默认**，单传报 `bad_args`。启动命令**字面透传**（如 `--launch "claude --dangerously-skip-permissions"`），脚本不映射 kind→命令、不感知 herdr 模板；启动命令是命令不是提示词，占前置发送槽。**复用轮禁传**（连同 `--cwd` 一起省略）：带上它即表示「愿在同一会话名上结束旧上下文并重建」，同名 live 终端 idle/done 时会被关闭重开（换程序也靠这一条）。`--cwd` 仅创建/替换时生效；复活沿用终端原 cwd。跨仓库任务靠提示词恒带目标仓库绝对路径，不靠 `--cwd`。
 - `--prestep <斜杠命令>`（可重复、默认不传）：主任务前的通用前置命令。每条按给出次序在同一 target 先 `--if idle` 发字面命令，等落定（idle/done＋屏幕静置）再发下一条，最后发主任务；不设上限。名字**原样透传**，脚本不认识模型、不核实生效。受理期机械校验空/纯空白、含换行、去空白后不以 `/` 开头（`bad_args`）。任一步发不出即整轮停；所有前置共用一个 3600 秒墙钟截止。前置不落 run_record；`/clear` 是本地命令、可能不进 working，前置落定用屏幕静置而非 turn 判据。重置前置的豁免与拒发见「会话起始 skill」。
 - `--space <名/id>`（**必传**，所有调用）：**空间定位**——领养 keep 的落点空间，落点意图每轮显式给出（多空间可共享同一 folder，不能从 cwd 推）。**两态解析**：`sp` 前缀→**id** 直配（不存在→`space_not_found`）；其余→**名**（`ls` 唯一匹配；重名→`bad_args`；不存在→`space_not_found`）。零匹配即报错，**不建空间**（新机器先手动建一次目标空间）；`/` 或 `~` 开头的值按名解析。与 `--cwd` 独立（空间 folder 未必等于终端 cwd）。只在需要 keep（pane 缺）时生效：目标≠当前选中才短暂切空间（约 1–2s，窗口内用户接管选中即让位，不抢回）；pane 已在提前返回、不抢焦点。已落错存量终端不移动（无跨空间挪 pane API），手动挪或 kill 重建。每轮恒传同一值（常驻空间，见「命名与任务边界」）。
-- `--display-name <显示名>`：命名会话标签页上给人看的名字。**创建/复活两条新鲜路径必传**（缺则 `display_name_required`）；复用轮可选——传了就更新 tab 名、不传保持旧值。机械校验：非空、1–64 字符、禁换行与控制字符（非法 `bad_args`）；**不校验式样**。落地失败不丢放行，台账记 `display_name_warning`，选项卡如实呈报。**传了就覆盖**（放行已授权名字本身）；复用轮传显示名前，调用方若知用户手工改过名，先向用户确认。每轮传纪律见「命名与任务边界」。
+- `--display-name <显示名>`：命名会话标签页上给人看的名字。**创建/替换/复活三条新鲜路径必传**（缺则 `display_name_required`）；复用轮可选——传了就更新 tab 名、不传保持旧值。机械校验：非空、1–64 字符、禁换行与控制字符（非法 `bad_args`）；**不校验式样**。落地失败不丢放行，台账记 `display_name_warning`，选项卡如实呈报。**传了就覆盖**（放行已授权名字本身）；复用轮传显示名前，调用方若知用户手工改过名，先向用户确认。每轮传纪律见「命名与任务边界」。
 
 **agent 命令对照**（重置/模型前置按目标 agent 认哪个挑，脚本字面透传、不按 agent 映射）：
 
@@ -65,13 +80,13 @@ python3 scripts/dispatch.py \
 - **新任务**：调用方判定任务意图切换后的首轮；同任务多轮不算。新任务首轮两件套：换显示名＋推荐前置重置（`--prestep "/clear"` 等，不限会话起始 skill，建议不是闸）。中途 skill（`to-spec`/`to-tickets` 等）延续当前窗口，不适用本重置推荐（见「会话起始 skill」）。
 - **cwd 与绝对路径纪律**：`--cwd` 仅创建生效、复用轮传了不改工作目录、复活沿用终端原 cwd；跨仓库任务提示词恒带目标仓库绝对路径，执行者跨目录干活。常驻仓库真的变更时：用户显式关 tab → finished → 下轮 get-or-create 带新 `--cwd` 重建。
 - **常驻空间**：一 bot 一常驻空间，`--space` 每轮恒传同一值；pane 已在提前返回、不跨空间挪。
-- **换 kind／cwd＝人手动关 tab 后自然重建**：**loop 永不 kill 会话**。请用户在 herdr-app 手动关 tab → 终端 finished → 下一轮 get-or-create 带新 `--launch`／`--cwd` 自然创建；换 `--target` 到另一命名会话是约定外逃生门（旧会话保留可切回）。
+- **换程序＝复用轮带 `--launch` 自动替换；仅换 cwd＝人手动关 tab**：ADR-0031 给同名空闲会话一条例外——复用轮带上启动参数，且同名终端 idle/done（并满足 `loop=1` 标签与 `status.app` 非空）时，loop 关旧、确认 finished 后同名重建；**不比对程序名**，同程序干净重启也适用。其余情况 loop 不 kill 会话；仅为换 cwd 请用户在 herdr-app 手动关 tab → 终端 finished → 下一轮 get-or-create 带新 `--cwd` 自然创建。换 `--target` 到另一命名会话仍是约定外逃生门（旧会话保留可切回）。**复用轮禁传 `--launch`**——传了就是重建授权，旧上下文会丢。
 - **存量不迁移**：`hc` 无 rename；旧名会话 get-or-create 到自然结束，旧 idle tab 用户手动关，不为改名杀在跑的工作。
 - **herdr 模板在调用方侧持久配置仓库**：用时把启动命令抄出来字面传 `--launch`，loop 不感知模板、不自建配置文件。
 
 ## 会话起始 skill
 
-五个 skill 是**会话起始 skill**：`wayfinder`、`grill-with-docs`、`implement`、`implement-spec`、`prototype`。它们只能作为空会话的开场任务：目标 `hc get` 的 `turn == 0`（尚未跑过任何轮次的全新空会话），脚本**自动豁免**，不带重置前置直接发；**刚创建/复活的新鲜会话视同 turn 0 豁免、不看终端 turn**（turn 是终端级累计计数，复活会话 turn>0 但会话是空的）；复用已有轮次的旧会话（`turn > 0` 或 `turn` 未知）**必须带重置前置**（`--prestep "/clear"`、`"/new"` 或 `"/compact"`，按目标 agent 认哪个挑，见「调用」对照表）先清目标执行者会话，且应在 Step 1 讨放行时一并把重置命令与推荐值带给用户确认；调用方自己的会话不动。连续性在工件里——地图 issue、GLOSSARY/ADR、票、handoff 文件——不在聊天里，清会话不丢东西。
+五个 skill 是**会话起始 skill**：`wayfinder`、`grill-with-docs`、`implement`、`implement-spec`、`prototype`。它们只能作为空会话的开场任务：目标 `hc get` 的 `turn == 0`（尚未跑过任何轮次的全新空会话），脚本**自动豁免**，不带重置前置直接发；**刚创建/替换/复活的新鲜会话视同 turn 0 豁免、不看终端 turn**（turn 是终端级累计计数，复活会话 turn>0 但会话是空的）；复用已有轮次的旧会话（`turn > 0` 或 `turn` 未知）**必须带重置前置**（`--prestep "/clear"`、`"/new"` 或 `"/compact"`，按目标 agent 认哪个挑，见「调用」对照表）先清目标执行者会话，且应在 Step 1 讨放行时一并把重置命令与推荐值带给用户确认；调用方自己的会话不动。连续性在工件里——地图 issue、GLOSSARY/ADR、票、handoff 文件——不在聊天里，清会话不丢东西。
 
 - **调用独占一行**：放行提示词里，会话起始 skill 的斜杠命令写在行首（可带参数，如 `/wayfinder #7`）。脚本在 `hc get` 之后、写台账之前做机械检查：前置里没有重置命令（`/clear`／`/new`／`/compact`）且 `turn != 0`（或 `turn` 缺失）→ 写台账前拒发（`reset_required`，退出码 2，message 带当前 `turn` 值），零发送、放行 id 不消耗，补 `--prestep "/clear"` 同 id 重试；`turn == 0` 直接放行。`/model` 不能替代重置，`compact` 也算重置（留摘要可接受）；重置命中的精确判据见 REFERENCE。
 - **命令行单独单行一轮**：命令轮严格单行、只带短参数（如 `/grill-with-docs #61`），长正文请用户重新放行、新 id 下一轮发。提示词命中会话起始 skill 触发器且超体积或多行 → `split_required` 静态拒发（退出码 2，零发送零副作用，放行 id 不消耗；阈值与归一化见 REFERENCE error 表），改文件为单行命令后同 id 重试。闸不分 agent kind、与前置命令独立；与 `reset_required` 双命中先报本错。
@@ -127,7 +142,7 @@ stdout 恰好一行 JSON，同一字符串写入 `$TMPDIR/loop/runs/<放行id>.r
 - `releases/<放行id>.txt`：放行提示词（调用方写文件或 `--prompt-text` 落盘；dispatch 原文照发）。
 - `runs/<放行id>.raw.md`：回读全文（审计，含被断轮切掉的旧轮）。
 - `runs/<放行id>.turn.md`：本轮原料（断轮段，剥回声的输入；台账 `turn_record` 与 `run_record` 都指它）。
-- `runs/<放行id>.json`：台账，先记账后发送；台账存在即拒同 id 重发（`duplicate_release`）。记创建/复活/领养各 phase，失败带部分状态。
+- `runs/<放行id>.json`：台账，先记账后发送；台账存在即拒同 id 重发（`duplicate_release`）。记创建/替换/复活/领养各 phase，失败带部分状态；替换轮另有 `replace_intent`（旧名/地址/app/状态/turn/时间）、`replace_kill`（回执或错误）、`replace_finished_at`、`replace_new_address`。
 - `runs/<放行id>.result.json`：封闭白名单结果（最终交付）＋发送诊断（仅失败时 `webhook_error`）。
 
 记录与台账都随 OS 临时清理、不持久：事后审计与拒重发保护止于重启（放行 id 每次唯一，跨重启复用风险低）。要长期留存某轮，自行另存。

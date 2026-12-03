@@ -245,7 +245,7 @@ def main():
     w.app_json(None, ["do", "space.select", json.dumps({"id": sp2})], 30)
     assert w.app_json(None, ["status"], 30)["space"] == sp1   # 抖动：报旧值
     assert w.app_json(None, ["status"], 30)["space"] == sp2
-    print("18 delay knob: stale status read after select")
+    print("17 delay knob: stale status read after select")
 
     # 19 故障键守卫：命令名拼错/模式拼错/不适用组合在声明阶段抛错
     for bad in [lambda: FakeHerdr().fail("sned", "error"),
@@ -340,7 +340,35 @@ def main():
     assert g["turn"] is False
     print("25 turn absent (None) / non-integer (False) scenarios expressible")
 
-    # 26 跨侧命令时序日志（T5b）：hc/app 调用按实际顺序入 command_log，do 带子命令名；
+    # 26 hc kill（#182 替换旧终端）：返回 Terminal；live→finished（reason=killed、
+    #    无正常退出码）；finished/不存在→not_found（实测退出码 3）。
+    w = FakeHerdr()
+    w.add_terminal(address="t99", name="claude-test")
+    r = w.hc_json(None, ["kill", "t99"], 30)
+    contract.check("hc.kill", r)
+    assert r["state"] == "finished" and r["reason"] == "killed"
+    assert r["exit_code"] is None
+    g = w.hc_json(None, ["get", "t99"], 30)
+    assert g["state"] == "finished" and g["reason"] == "killed"
+    raises("not_found", lambda: w.hc_json(None, ["kill", "t99"], 30))
+    raises("not_found", lambda: w.hc_json(None, ["kill", "nope"], 30))
+    print("26 kill: live -> finished/reason=killed, finished/missing -> not_found")
+
+    # 27 kill 回执成功但效果不落地（noop → 始终 live）；延迟落地（land_after=N 次 get）
+    w = FakeHerdr()
+    w.add_terminal(address="t99")
+    w.fail("kill", "noop")
+    contract.check("hc.kill", w.hc_json(None, ["kill", "t99"], 30))
+    assert w.hc_json(None, ["get", "t99"], 30)["state"] == "live"
+    w = FakeHerdr()
+    w.add_terminal(address="t99")
+    w.delay("kill", "land_after", after=3)
+    assert w.hc_json(None, ["kill", "t99"], 30)["state"] == "live"
+    states = [w.hc_json(None, ["get", "t99"], 30)["state"] for _ in range(3)]
+    assert states == ["live", "live", "finished"], states
+    print("27 kill: noop stays live, delayed finish lands after N get polls")
+
+    # 28 跨侧命令时序日志（T5b）：hc/app 调用按实际顺序入 command_log，do 带子命令名；
     #    失败调用也入日志（与 hc_calls/app_calls 同口径）。显示名时序断言用。
     #    命名避开 ADR-0022 台账 Journal 域词（那是运行时台账文件类，④片落地）。
     w = FakeHerdr()
@@ -356,18 +384,18 @@ def main():
     w2.app_closed()
     app_raises(lambda: w2.app_json(None, ["status"], 30))
     assert w2.command_log == [("app", "status", None)], w2.command_log
-    print("27 cross-side command_log records call order, do subcommand, failed calls")
+    print("28 cross-side command_log records call order, do subcommand, failed calls")
 
-    # 28 app_closed → app_opened（T5b）：用户打开 herdr-app 后命令照常（重试用）。
+    # 29 app_closed → app_opened（T5b）：用户打开 herdr-app 后命令照常（重试用）。
     w = FakeHerdr()
     w.add_space(name="main")
     w.app_closed()
     app_raises(lambda: w.app_json(None, ["status"], 30))
     w.app_opened()
     assert w.app_json(None, ["status"], 30)["space"] == "sp1"
-    print("28 event: app reopened after closed")
+    print("29 event: app reopened after closed")
 
-    # 29 ls 不暴露空间 id（T5b）：命中空间缺 id 的防御场景（契约 id 可空先例，
+    # 30 ls 不暴露空间 id（T5b）：命中空间缺 id 的防御场景（契约 id 可空先例，
     #    与 hide_tab_ids 同形）；status 仍报真实选中，只影响 ls 投影。
     w = FakeHerdr()
     w.add_space(name="proj")
@@ -376,9 +404,9 @@ def main():
     contract.check("app.ls", ls)
     assert ls["spaces"][0]["id"] is None and ls["spaces"][0]["name"] == "proj"
     assert w.app_json(None, ["status"], 30)["space"] == "sp1"
-    print("29 event: space ids hidden in ls, status unaffected")
+    print("30 event: space ids hidden in ls, status unaffected")
 
-    # 30 delay 的 nth（T5b）：只第 N 次该命令调用挂延迟（1 起，与 fail 的 nth 同形）；
+    # 31 delay 的 nth（T5b）：只第 N 次该命令调用挂延迟（1 起，与 fail 的 nth 同形）；
     #    缺省每次照旧。select 复核抖动只抖首次、还原 select 干净的场景用。
     w = FakeHerdr()
     sp1 = w.add_space(name="main")
@@ -389,7 +417,17 @@ def main():
     assert w.app_json(None, ["status"], 30)["space"] == sp2
     w.app_json(None, ["do", "space.select", json.dumps({"id": sp1})], 30)
     assert w.app_json(None, ["status"], 30)["space"] == sp1   # 第二次 select：不挂延迟
-    print("30 delay nth: only the Nth command invocation arms the delay")
+    print("31 delay nth: only the Nth command invocation arms the delay")
+
+    # 32 kill 回执畸形旋钮（#182）：下一次 kill 原样返回不合理回执、跳过契约自检；
+    #    只生效一次，后续 kill 照常返回 Terminal。
+    w = FakeHerdr()
+    w.add_terminal(address="t99")
+    w.add_terminal(address="t98")
+    w.kill_receipt({"address": "t99"})   # 故意缺 state
+    assert w.hc_json(None, ["kill", "t99"], 30) == {"address": "t99"}
+    contract.check("hc.kill", w.hc_json(None, ["kill", "t98"], 30))
+    print("32 malformed kill receipt: returned verbatim once, then back to Terminal")
 
     print("all fake-herdr tests passed")
 
