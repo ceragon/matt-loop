@@ -38,11 +38,11 @@
   },
   "replace_finished_at": "<TS>",
   "launched": true,
-  "replace_new_address": "t101",
   "launch_sent": true,
   "launch_send": {
    "turn": 0
   },
+  "replace_new_address": "t101",
   "space_selected": "sp1",
   "space_restore": "not_needed",
   "pane_adopted": true,
@@ -99,11 +99,6 @@
  "commands": [
   {
    "command": "hc get",
-   "phase": null,
-   "changes": null
-  },
-  {
-   "command": "app status",
    "phase": null,
    "changes": null
   },
@@ -176,8 +171,7 @@
    "changes": {
     "target_address": "t101",
     "phase": "launch_labeling",
-    "launched": true,
-    "replace_new_address": "t101"
+    "launched": true
    }
   },
   {
@@ -202,7 +196,8 @@
     "launch_sent": true,
     "launch_send": {
      "turn": 0
-    }
+    },
+    "replace_new_address": "t101"
    }
   },
   {

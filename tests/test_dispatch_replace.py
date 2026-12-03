@@ -11,7 +11,8 @@
     确认 finished 后才创建、启动命令与主任务各到新地址一次）
   2 预检拒绝（working/blocked/无标签/app 空/shell 异常；缺创建参数/缺显示名/GUI 未开）
   3 关闭前竞争（开工、turn 变化、自然结束、名字换绑 → 停轮，未 kill）
-  4 关闭失败或结果不明（报错、回执异常、延迟在限内落定、始终 live；重放 id 不再关）
+  4 关闭失败或结果不明（报错、回执形状异常、等待读数失败、延迟在限内落定、
+    始终 live；重放 id 不再关）
   5 关闭后重建失败（第三方抢名 → launch_failed；建成后领养失败 → adopt_failed）
   6 未传 --launch 行为不变（原地址收主任务、零 kill/run）
 """
@@ -68,37 +69,23 @@ def run_round(w, rid, *, target=NAME, launch=LAUNCH, cwd="/proj",
     return r, td
 
 
-class MutateAfterLocate:
-    """世界包装：locate 的 hc get（按名字）返回后注入一次世界变化，
-    构造「两次观察之间」的竞态；之后完全委派。"""
+class MutateAfter:
+    """世界包装：指定 hc 命令返回后注入一次世界变化，之后完全委派。
 
-    def __init__(self, world, mutate):
+    command/argument 定位触发点：locate 的 `get`（按名字）构造「两次观察之间」的
+    竞态；`kill` 构造第三方抢名等关闭后事件。"""
+
+    def __init__(self, world, mutate, command, argument=None):
         self._world = world
         self._mutate = mutate
+        self._command = command
+        self._argument = argument
         self._fired = False
 
     def hc_json(self, hc_bin, args, timeout_s):
         ret = self._world.hc_json(hc_bin, args, timeout_s)
-        if not self._fired and args[0] == "get" and args[1] == NAME:
-            self._fired = True
-            self._mutate()
-        return ret
-
-    def app_json(self, app_bin, args, timeout_s):
-        return self._world.app_json(app_bin, args, timeout_s)
-
-
-class MutateAfterKill:
-    """世界包装：hc kill 返回后注入一次世界变化（第三方抢名等）。"""
-
-    def __init__(self, world, mutate):
-        self._world = world
-        self._mutate = mutate
-        self._fired = False
-
-    def hc_json(self, hc_bin, args, timeout_s):
-        ret = self._world.hc_json(hc_bin, args, timeout_s)
-        if not self._fired and args[0] == "kill":
+        if (not self._fired and args[0] == self._command
+                and (self._argument is None or args[1] == self._argument)):
             self._fired = True
             self._mutate()
         return ret
@@ -262,7 +249,8 @@ def group3_recheck_races():
     for label, mutate in cases:
         w = replace_world()
         r, _ = run_round(w, "rep-race-%s" % label,
-                         world_factory=lambda world, m=mutate: MutateAfterLocate(world, lambda: m(w)))
+                         world_factory=lambda world, m=mutate: MutateAfter(
+                             world, lambda: m(w), "get", NAME))
         assert r.rc == 1 and r.result["error"]["kind"] == "not_idle", (label, r.result)
         assert _kills(w) == [], (label, "旧地址不得被关闭")
         assert _runs(w) == [] and w.sends == [] and _labels(w) == [], label
@@ -295,7 +283,7 @@ def group4_close_failures():
         assert led["replace_kill"]["kind"] == kind
         assert "replace_finished_at" not in led
         assert led["phase"] == "error:replace_failed"
-    print("4a kill error/abnormal receipt: replace_failed rc1, zero create ok")
+    print("4a kill error: replace_failed rc1, zero create ok")
 
     # 4b 成功但结束延迟：限时内落定 → 继续创建
     w = replace_world()
@@ -330,6 +318,51 @@ def group4_close_failures():
     assert len(_kills(w)) == 1, "重放不得再次关闭"
     print("4d consumed id replay: duplicate_release, no second kill ok")
 
+    # 4e 回执成功后、等待 finished 的 hc get 读取失败 → replace_failed、零创建
+    # 第 1 次 get 是 locate（按名字），第 2 次是 kill 前复核（旧地址），第 3 次是
+    # 等 finished 的首次读取。
+    w = replace_world()
+    w.fail("get", "error", nth=3)
+    r, _ = run_round(w, "rep-wait-getfail")
+    assert r.rc == 1 and r.result["error"]["kind"] == "replace_failed", r.result
+    msg = r.result["error"]["message"]
+    assert "t50" in msg and "等待 finished 时读取失败" in msg, msg
+    assert "unavailable" in msg, msg
+    assert len(_kills(w)) == 1 and _runs(w) == [] and w.sends == [], "零创建零发送"
+    led = r.ledger
+    assert led["replace_kill"]["ok"] is True
+    assert "replace_finished_at" not in led
+    assert led["replace_error"]["step"] == "wait_finished"
+    assert led["replace_error"]["kind"] == "unavailable"
+    assert led["replace_error"]["last_observed"]["state"] == "未观测"
+    assert led["phase"] == "error:replace_failed"
+    print("4e wait-finished read failure: replace_failed rc1, zero create ok")
+
+    # 4f kill 回执形状异常 → replace_failed，不得记 replace_kill.ok=true
+    bad_receipts = [
+        ("not-object", "not-a-dict", "回执不是对象"),
+        ("missing-address", {"state": "finished"}, "回执缺地址"),
+        ("wrong-address", {"address": "t99", "state": "finished"}, "与旧地址不符"),
+        ("bad-state", {"address": "t50", "state": "weird"}, "不在 live/finished"),
+    ]
+    for label, raw, want in bad_receipts:
+        w = replace_world()
+        w.kill_receipt(raw)
+        r, _ = run_round(w, "rep-bad-receipt-%s" % label)
+        assert r.rc == 1 and r.result["error"]["kind"] == "replace_failed", r.result
+        msg = r.result["error"]["message"]
+        assert "t50" in msg and "kill 回执异常" in msg and want in msg, (label, msg)
+        # 最后观测取复核拿到的事实（live/idle/turn 5），不是开账时的 intent 值
+        assert "state=live" in msg and "status=idle" in msg and "turn=5" in msg, \
+            (label, msg)
+        assert len(_kills(w)) == 1 and _runs(w) == [] and w.sends == [], label
+        led = r.ledger
+        assert led["replace_kill"]["ok"] is False, (label, led["replace_kill"])
+        assert led["replace_kill"]["reason"] == "bad_receipt", led["replace_kill"]
+        assert "replace_finished_at" not in led, label
+        assert led["phase"] == "error:replace_failed"
+    print("4f malformed kill receipts: replace_failed, ok:false, zero create ok")
+
 
 def group5_rebuild_failures():
     # 5a 旧地址已关后第三方抢先同名创建 → launch_failed；抢名者零 label/send
@@ -339,8 +372,8 @@ def group5_rebuild_failures():
         world.add_terminal(address="t60", name=NAME, fg="agent",
                            status="idle", turn=1)
 
-    r, _ = run_round(w, "rep-taken", world_factory=lambda world: MutateAfterKill(
-        world, lambda: third_party(w)))
+    r, _ = run_round(w, "rep-taken", world_factory=lambda world: MutateAfter(
+        world, lambda: third_party(w), "kill"))
     assert r.rc == 1 and r.result["error"]["kind"] == "launch_failed", r.result
     msg = r.result["error"]["message"]
     assert "旧终端 t50 已关" in msg, msg

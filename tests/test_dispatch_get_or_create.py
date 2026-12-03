@@ -19,7 +19,8 @@ Deps.env 注入承担（默认空映射，不读 os.environ、不写模块全局
     3c 复活 launch_required 同 id 重试。
   4 占位呈报（无标签/前台认不出）；4b 残留 loop-agent 标签不影响判据；
     4h 不再区分 agent kind（前台 grok、status.app=grok 照发）。
-    （S4 起 loop 永不 kill 会话：重建路径与 --rebuild 已删。）
+    （仅带 `--launch` 且同名空闲的替换路径会 kill（ADR-0031），其余路径永不 kill：
+    重建路径与 --rebuild 已删。）
   5 finished→同名创建旧留审计；5b 创建 launch_required 同 id 重试；5c 非法会话名 bad_args；
     5d-5h launch_failed 各部分状态（发送失败/超时/终端死亡/身份不符/标签失败）；
     5i duplicate_release 优先；5j 复活 launch_failed 变体（发送失败/超时/死亡）。

@@ -44,6 +44,7 @@ class FakeHerdr:
         self._delays = []            # 延迟旋钮声明（同形）
         self._pending_panes = {}     # address -> 落地倒计时（每次 ls 减一）
         self._pending_kills = {}     # address -> 结束倒计时（每次 get 减一，kill 延迟落地）
+        self._kill_receipt = None    # 事件：下一次 kill 返回这份畸形回执
         self._stale_status = None    # {"remaining": N, "value": 旧选中}
         self._closed = False         # 事件：app 没开着
         self._hide_tab_ids = False   # 事件：ls 不暴露标签页 id
@@ -261,6 +262,11 @@ class FakeHerdr:
         """会话被外部杀掉：finished、reason=killed、无正常退出码，名字失解析。"""
         self._finish(self._terminals[address], reason="killed", exit_code=None)
 
+    def kill_receipt(self, raw):
+        """场景方法：下一次 hc kill 返回这份畸形回执（绕过契约自检——故意构造
+        回执形状异常，供替换路径的回执校验用例）。只生效一次。"""
+        self._kill_receipt = raw
+
     def _switch_space(self):
         other = next((sp for sp in self._spaces if sp["id"] != self._selected), None)
         if other is not None:
@@ -340,6 +346,11 @@ class FakeHerdr:
                 else:
                     self._finish(d, reason="killed", exit_code=None)
             ret = self._terminal_json(d)
+            if self._kill_receipt is not None:
+                # 畸形回执场景：原样返回，跳过契约自检（故意不满足 hc.kill）。
+                ret = self._kill_receipt
+                self._kill_receipt = None
+                return ret
         elif cmd == "rm":
             d = self._terminals.get(args[1])
             if d is None:

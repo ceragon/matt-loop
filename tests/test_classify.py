@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_classify.py — 五路分流纯函数 classify(session|None, request=None)（P1，ADR-0020 决定 4；ADR-0029 S4；ADR-0031）。
+"""test_classify.py — 五路分流纯函数 classify(session|None, request)（P1，ADR-0020 决定 4；ADR-0029 S4；ADR-0031）。
 
 跑法：python3 tests/test_classify.py
 缝：dispatch.classify 纯函数直调（无 I/O、无全局替换、不碰 ctx）。
@@ -7,6 +7,8 @@
 agent kind。表驱动覆盖分流裁决、标签/身份/shell 判定、非 live/finished → not_idle，
 以及 #182 的 replace 触发（--launch＋四闸）。
 """
+from types import SimpleNamespace
+
 import harness
 from harness import dispatch
 from herdr import Session
@@ -63,14 +65,15 @@ def _check_error(exc, want):
 
 
 def main():
+    reuse_req = SimpleNamespace(launch=None, target="claude-test")
     for i, (label, session, want) in enumerate(CASES, 1):
         if isinstance(want, str):
-            got = dispatch.classify(session)
+            got = dispatch.classify(session, reuse_req)
             assert isinstance(got, dispatch.Route), got
             assert got is dispatch.Route[want], (label, got)
         else:
             try:
-                dispatch.classify(session)
+                dispatch.classify(session, reuse_req)
             except dispatch.DispatchError as e:
                 _check_error(e, want)
             else:
@@ -85,7 +88,6 @@ def main():
     print("fresh derivation (create/revive/replace) ok")
 
     # replace 触发（#182）：request 带 --launch 且四闸全满足；不带 --launch 仍既有
-    from types import SimpleNamespace
     launch_req = SimpleNamespace(launch="claude --dangerously-skip-permissions",
                                  target="claude-test")
     assert dispatch.classify(sess(), launch_req) is dispatch.Route.replace
@@ -100,11 +102,8 @@ def main():
     assert dispatch.classify(sess(labels={}), launch_req) is dispatch.Route.occupied
     assert dispatch.classify(sess(foreground=SHELL_FG, status=NO_STATUS),
                              launch_req) is dispatch.Route.revive
-    # 复用轮（不带 --launch）仍是既有；request=None 同判
-    assert dispatch.classify(sess(), SimpleNamespace(launch=None,
-                                                     target="claude-test")) \
-        is dispatch.Route.existing
-    assert dispatch.classify(sess(), None) is dispatch.Route.existing
+    # 复用轮（不带 --launch）仍是既有
+    assert dispatch.classify(sess(), reuse_req) is dispatch.Route.existing
     print("replace trigger: --launch + four gates; otherwise existing/revive/occupied ok")
     print("ALL CLASSIFY TESTS PASSED")
 
