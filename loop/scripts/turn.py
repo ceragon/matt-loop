@@ -19,14 +19,11 @@ def _strip_ws(s):
     return re.sub(r"\s+", "", s)
 
 
-# 会话起始 skill（ADR-0004）：新会话必须以其中之一开场，调用时目标会话必须先重置。
-# 清单出自 /ask-matt 工作流（默认调用方已装 Matt 全套 skill）；中途 skill
-# （to-spec/to-tickets/tdd/code-review/retro 等）不在内，普通回复不触发。
-# 行首匹配：允许行前空白，命令后须不是词字符或连字符（/implementing、/implement-foo
-# 不误中，/wayfinder#7 无空格带参算调用）；implement-spec 排在 implement 前，命中时报长名。
-# 行文中提及不触发——讨论工作流的普通回复要放行；「调用独占一行」由 SKILL.md 纪律约定。
+# ADR-0004：两种前缀共用清单。斜杠沿用旧边界（/wayfinder#7 算调用），
+# 美元前缀只认完整名字（以行尾或空格/tab 分隔参数）。
+_SESSION_START_NAMES = r"(?:implement-spec|implement|wayfinder|grill-with-docs)"
 SESSION_START_RE = re.compile(
-    r"^[ \t]*/(implement-spec|implement|wayfinder|grill-with-docs|prototype)(?![\w-])",
+    rf"^[ \t]*(/{_SESSION_START_NAMES}(?![\w-])|\${_SESSION_START_NAMES}(?=[ \t]|$))",
     re.MULTILINE)
 
 
@@ -37,11 +34,12 @@ def generate_short_task_name(release_id: str) -> str:
 
 
 def find_session_start_trigger(text):
-    """行首斜杠命令命中会话起始 skill 时返回 (skill, 行号)，否则 None。"""
+    """行首调用会话起始 skill 时返回 (skill, 行号, 前缀)，否则 None。"""
     m = SESSION_START_RE.search(text)
     if m is None:
         return None
-    return m.group(1), text.count("\n", 0, m.start()) + 1
+    command = m.group(1)
+    return command[1:], text.count("\n", 0, m.start()) + 1, command[0]
 
 
 def normalize_paste(text):

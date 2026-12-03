@@ -3,10 +3,7 @@
 
 跑法：python3 tests/test_dispatch_reset_discipline.py
 覆盖：
-  1 纯函数 find_session_start_trigger：五个 skill 行首命中（带参/无空格带参/行前空白/
-    多行行号/CRLF/报长名）；行中提及、/implementing、/implement-foo、/prototype2、
-    无斜杠裸名都不触发；多处命中报第一处。
-  2 触发＋无重置前置＋turn>0：写台账前拒发，rc=2、kind=reset_required、message 带 skill/行号/turn；
+  1 两种前缀调用会话起始 skill，拒发消息带实际调用名。\n  2 触发＋无重置前置＋turn>0：写台账前拒发，rc=2、kind=reset_required、message 带 skill/行号/turn；
     零发送、台账不存在（放行 id 不消耗）、result.json 与 stdout 逐字一致。
   3 同一放行 id 补 --prestep "/clear" 重试成功：前置＋主任务两条，证明 id 未被消耗。
   4 /new /clear /compact 三条重置首词都放行。
@@ -24,7 +21,6 @@ import tempfile
 from pathlib import Path
 
 import harness
-from harness import dispatch
 from fake_herdr import FakeHerdr
 from helpers import SCREEN, tmp_env
 from helpers import ANCHOR as ANCHOR_SRC
@@ -32,7 +28,7 @@ from helpers import ANCHOR as ANCHOR_SRC
 # 期望值独立声明（#133 R4）：生产侧只有 SESSION_START_RE 正则，本清单是测试的
 # 外部真值，不从被测模块导入——改漏一处即红。
 SESSION_START_SKILLS = (
-    "wayfinder", "grill-with-docs", "implement", "implement-spec", "prototype",
+    "wayfinder", "grill-with-docs", "implement", "implement-spec",
 )
 
 
@@ -63,28 +59,42 @@ def run_case(prompt, presteps, rid, td, w):
 
 
 def main():
-    f = dispatch.find_session_start_trigger
+    with tempfile.TemporaryDirectory() as td:
+        prompt = "$implement-spec 182"
+        w = _world(turn=5)
+        rc, res, ledger, _ = run_case(prompt, (), "codex-reset", td, w)
+        assert rc == 2 and res["error"]["kind"] == "reset_required", res
+        msg = res["error"]["message"]
+        assert "$implement-spec" in msg and "第 1 行" in msg and "turn=5" in msg, msg
+        assert not ledger.exists() and w.sends == []
+        rc, res, _, _ = run_case(prompt, ("/new",), "codex-reset", td, w)
+        assert rc == 0 and res["ok"], res
+        assert w.sends == [("t99", "/new", True), ("t99", prompt, True)], w.sends
 
-    # 1 纯函数：命中
+    # Every protected command reports its literal spelling, including punctuation
+    # allowed by the historical slash boundary.
     for skill in SESSION_START_SKILLS:
-        assert f("/" + skill) == (skill, 1), skill
-        assert f("/" + skill + " #7") == (skill, 1), skill
-    assert f("/wayfinder#7") == ("wayfinder", 1)          # 无空格带参
-    assert f("  /implement #3") == ("implement", 1)        # 行前空格
-    assert f("\t/prototype q1") == ("prototype", 1)        # 行前 tab
-    assert f("先读票。\n第二行\n/grill-with-docs 开始") == ("grill-with-docs", 3)
-    assert f("/wayfinder #7\r\n后续") == ("wayfinder", 1)  # CRLF
-    assert f("/implement-spec #3") == ("implement-spec", 1)  # 报长名
-    assert f("/implement #1\n/wayfinder #2") == ("implement", 1)  # 多处命中报第一处
-    # 1b 纯函数：不触发
-    assert f("答完这几个问题再跑 /implement") is None      # 行中提及
-    assert f("/implementing") is None
-    assert f("/implement-foo") is None
-    assert f("/prototype2") is None
-    assert f("/grill-with-docs-extra") is None
-    assert f("wayfinder 地图更新了") is None               # 无斜杠裸名
-    assert f("普通回复，没有命令") is None
-    print("1 find_session_start_trigger: hits and non-hits ok")
+        for prompt in ("/" + skill, "$" + skill, "$" + skill + "\r\n", "$" + skill + "\r",
+                       "\t$" + skill + "\t#7", "  /" + skill + "#7"):
+            with tempfile.TemporaryDirectory() as td:
+                w = _world()
+                rc, res, ledger, _ = run_case(prompt, (), "disc-trigger", td, w)
+                assert rc == 2 and res["error"]["kind"] == "reset_required", (prompt, res)
+                assert prompt.strip()[0] + skill in res["error"]["message"], res
+                assert not ledger.exists() and w.sends == []
+
+    for prompt in (
+        "$HOME", "$5", "${implement}", "$wayfinder#7", "$implement.sh",
+        "$Implement", "$implementing", "$to-spec", "请讨论 $implement",
+        "/implementing", "/implement-foo", "/prototype2", "/grill-with-docs-extra",
+        "wayfinder 地图更新了", "普通回复，没有命令",
+        "/prototype\n正文", "$prototype\n正文",
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            w = _world()
+            rc, res, _, _ = run_case(prompt, (), "disc-ordinary", td, w)
+            assert rc == 0 and res["ok"], (prompt, res)
+            assert w.sends == [("t99", prompt, True)], w.sends
 
     # 2 触发＋无前置＋turn>0：台账前拒发，id 不消耗
     with tempfile.TemporaryDirectory() as td:

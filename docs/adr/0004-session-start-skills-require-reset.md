@@ -28,11 +28,10 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 
 ## 决定
 
-五个 skill 定为**会话起始 skill**：`wayfinder`、`grill-with-docs`、`implement`、
-`implement-spec`、`prototype`。它们只能作为空会话的开场任务，两层强制：
+会话起始 skill 需要新鲜会话，或已按放行执行重置前置。当前清单与前缀见下文 #184 补记。最初实施分两层：
 
 1. **文字纪律**（SKILL.md「会话起始 skill」节＋护栏第二条＋「每轮循环」Step 1）：目标已有轮次（`turn > 0`）时，调用必须带 `--reset new/clear/compact` 先清目标执行者会话（Step 1 讨放行时一并确认，不先空跑撞拒发再回来二轮请示）；`turn == 0` 的全新空会话免 `--reset`；调用独占一行（行首斜杠命令）；点名 /ask-matt 为工作流出处，默认调用方已装 Matt 全套 skill。SKILL.md 同时写明已核实的 agent 命令对照（`agy`/`pi` 认 `/new`＋`/compact`、`claude` 认 `/clear`＋`/compact`、`codex` 三者都认、`grok` `/new`≡`/clear`）。
-2. **机械预检**（dispatch.py）：放在 `hc get`＋身份预检之后、写台账与任何发送之前。提示词文件**行首**命中五个斜杠命令之一（允许行前空白；命令后须非词字符且非连字符；implement-spec 优先报长名）且 `--reset=none` 时：
+2. **机械预检**（dispatch.py）：放在 `hc get`＋身份预检之后、写台账与任何发送之前。提示词文件**行首**命中清单中的斜杠命令（允许行前空白；命令后须非词字符且非连字符；implement-spec 优先报长名）且 `--reset=none` 时：
    - 若 `hc get` 的 `turn` 为精确整数 `0`（全新空会话，无历史上下文可污染），**直接豁免放行**，省去无效重置与来回请示；
    - 若 `turn > 0` 或缺失，拒发：`error(kind=reset_required)`，退出码 2，message 带 skill 名、行号与当前 `turn` 值。放行 id 不消耗，补 `--reset` 同 id 可重试；台账已存在时 `duplicate_release` 优先，`not_idle`/`identity_mismatch` 先于 `reset_required`。
 
@@ -57,12 +56,11 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
   全变复杂，收益与 --reset 相同（都是空上下文）。被否：复用现有 --reset 机制。
 - **清单更宽**（加 to-spec/to-tickets/prototype/research 等所有阶段 skill）：
   与 ask-matt 的 Context hygiene 冲突——grill→spec→tickets 须一个不间断窗口，
-  中途清会话反而丢思考。被否：只收五个会话起始 skill（prototype 按用户要求纳入，
-  ask-matt 本来就要求它新会话开场）。
+  中途清会话反而丢思考。被否：当时把 prototype 的 handoff 流程也纳入机械检查；#184 后保留 handoff 用法，移出闸清单。
 
 ## Consequences
 
-- 调用方调这五个 skill 时永远从工件（票/地图/文档/handoff）重新定向，上下文干净；
+- 调用方调会话起始 skill 时永远从工件（票/地图/文档/handoff）重新定向，上下文干净；
   放行提示词里的调用要写行首，行中提及不触发。
 - dispatch 多一个预检拒发点（reset_required，退出码 2，有 JSON 与 result.json）；
   拒发在台账之前，放行 id 不消耗，重试无需重新放行。
@@ -81,17 +79,16 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 ## 修订补记（2026-11-27）
 
 `SESSION_START_SKILLS` 常量已删（#133 R4）：它只被测试引用，生产判定的唯一出处是
-`turn.py` 的 `SESSION_START_RE` 行首触发器（正则内逐字列出五项）。测试改为自带一份
-外部真值清单，改漏一处即红。决定不变——五个会话起始 skill 的口径与 `reset_required`
+`turn.py` 的 `SESSION_START_RE` 行首触发器。测试改为自带一份
+外部真值清单，改漏一处即红。当时会话起始 skill 的口径与 `reset_required`
 预检行为都没有变化。
 
 ## 修订补记（2026-12-03）
 
 确认两条调用方纪律，机械闸判据与代码零改动：
 
-1. **无豁免**：用户明确要求「复用当前会话、不清会话」时，五个会话起始 skill 在
-   `turn > 0` 仍必须带重置前置，闸没有豁免旗标、也不认口头豁免（本 ADR「只能作为
-   空会话的开场任务」与 2026-11-23 修订「旧上下文清空仍须用户授权」的直接推论；
+1. **无豁免**：用户明确要求「复用当前会话、不清会话」时，会话起始 skill 在
+   `turn > 0` 仍必须带重置前置，闸没有豁免旗标、也不认口头豁免（见 2026-11-23 修订「旧上下文清空仍须用户授权」；
    不新增「用户批准即免重置」分支，Consequences「脚本不再加复杂豁免逻辑」维持）。
    想留上下文的既有出口是 `/compact`（算重置、留摘要可接受，见 Considered Options）。
    讨放行时调用方必须把具体重置命令亮给用户确认（agy/pi 用 `/new`、claude 用
@@ -105,3 +102,9 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 
 落点：SKILL.md「会话起始 skill」无豁免条目＋「中途不触发」条目、Step 1 与「命名与
 任务边界」新任务条目同步；REFERENCE.md reset_required 表行与纪律节同步。
+
+## 修订补记（2026-12-03，#184）
+
+`wayfinder`、`grill-with-docs`、`implement`、`implement-spec` 共用两道闸。调用方按目标选前缀（Claude 用 `/`，Codex CLI 用 `$`），脚本按原文发送。任一行行首可有空格/tab，前缀须紧贴名字。斜杠沿用原边界（`/wayfinder#7` 命中），美元只接受名字后行尾或空格/tab（`$implement-spec 182` 命中，`$wayfinder#7`、`$implement.sh` 不命中）。两个前缀均区分大小写。
+
+`prototype` 移出重置闸与单行闸，旧会话写 handoff、新会话读取的用法保留。调用其余清单内的 skill 须有新鲜会话，或已按放行执行重置前置。Codex 推荐 `/new`，也认 `/clear`、`/compact`；`/compact` 留摘要仍合规。单行闸的优先级与 700 码元上限见 [ADR-0017](0017-split-required-single-line.md)。

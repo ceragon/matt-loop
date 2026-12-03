@@ -111,8 +111,8 @@ Safety contract highlights:
 
 - A prompt is sent only with a unique, explicit **release id**; one release
   runs exactly one round.
-- Session-start skills (wayfinder, grilling, implement, …) require a fresh
-  (`turn == 0`, or freshly created/revived) or explicitly reset session;
+- Session-start skills (e.g. `/wayfinder` for Claude or `$wayfinder` for Codex CLI) require a fresh
+  (`turn == 0`, or freshly created/replaced/revived) or explicitly reset session;
   otherwise the round is refused.
 - Named sessions are always visible in the herdr-app workspace (adoption is a
   hard invariant; the app must stay open). Occupied names and unrecognized
@@ -161,7 +161,7 @@ extraction backend, or learning settings.
    already exist — the loop never creates one, so create it once in herdr-app
    before the first round.
 
-   Use exactly one of `--prompt-file` or `--prompt-text "<inline text>"`.
+   Use exactly one of `--prompt-file` or `--prompt-text '$implement-spec 182'`.
    When the target must be created or revived (missing/finished/idle shell),
    also pass `--launch "<shell command>" --cwd <dir>`; `--display-name` is
    required on that fresh path. Repeat `--prestep "<slash command>"` for

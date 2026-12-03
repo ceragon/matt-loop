@@ -39,14 +39,14 @@ def replace_world(*, status="idle", turn=5, app="claude-code", labels=None,
 
 def run_round(w, rid, *, target=NAME, launch=LAUNCH, cwd="/proj",
               display_name=DISPLAY, space="main", td=None, clock=None,
-              trace=False, world_factory=None):
+              trace=False, world_factory=None, prompt=PROMPT):
     """装配 argv＋经唯一 harness.run 跑一轮；trace=True 时经 SnapshotWorld 记录
     每条命令到达时的台账（只观察，不比对金样）；world_factory 可包装世界（竞态注入）。
     返回 (harness 结果, td)。"""
     if td is None:
         td = tempfile.mkdtemp()
     pf = Path(td) / "prompt.md"
-    pf.write_text(PROMPT, encoding="utf-8")
+    pf.write_text(prompt, encoding="utf-8")
     argv = ["--target", target, "--release-id", rid, "--prompt-file", str(pf)]
     if launch is not None:
         argv += ["--launch", launch]
@@ -140,14 +140,14 @@ def group1_success():
 
     # 1b done 同样可替换
     w = replace_world(status="done", turn=9)
-    r, td = run_round(w, "rep-done-1")
+    r, td = run_round(w, "rep-done-1", prompt="$implement-spec 182")
     assert r.rc == 0 and r.result["ok"], r.result
     assert r.ledger["replace_intent"]["old_state"] == "done"
     assert r.ledger["replace_intent"]["old_turn"] == 9
     assert [c for c in _kills(w)] == [["kill", "t50"]]
     assert r.ledger["replace_finished_at"] is not None
     assert w.sends == [(r.ledger["target_address"], LAUNCH, False),
-                       (r.ledger["target_address"], PROMPT, True)]
+                       (r.ledger["target_address"], "$implement-spec 182", True)]
     print("1b done replace: idle/done both replaceable ok")
 
     # 1c 同程序仍重建：旧 app=claude-code，启动命令仍是 claude（不比对程序名）

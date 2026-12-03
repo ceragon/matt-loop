@@ -1358,9 +1358,10 @@ def io_failed_error(e, ledger_opened):
 
 @dataclass(frozen=True)
 class Admitted:
-    """admit 阶段产出：本轮提示词文本、首个非空行、锚点、sha 与两个落盘路径。"""
+    """admit 阶段产出：本轮提示词文本、起始 skill 命中、首个非空行、锚点、sha 与落盘路径。"""
 
     text: str
+    session_start: tuple[str, int, str] | None
     first_line: str
     anchor: str
     sha: str
@@ -1458,28 +1459,29 @@ def admit(state):
         )
     # 静态形态闸（ADR-0017，#61）：会话起始 skill 命令行必须单独单行一轮。
     normalized = normalize_paste(text)
-    split_hit = find_session_start_trigger(normalized)
-    if split_hit is not None:
+    session_start = find_session_start_trigger(normalized)
+    if session_start is not None:
         units = utf16_units(normalized)
         multiline = has_internal_newline(normalized)
         if multiline or units > SPLIT_MAX_UTF16:
-            skill, lineno = split_hit
+            skill, lineno, prefix = session_start
             reasons = []
             if multiline:
                 reasons.append("含内部换行（尾部换行不算）")
             if units > SPLIT_MAX_UTF16:
                 reasons.append(f"归一化 UTF-16 码元 {units} > 闸值 {SPLIT_MAX_UTF16}")
+            detail = "Claude Code 折叠超体积/多行粘贴致 slash 命令不展开，" if prefix == "/" else ""
             raise DispatchError(
                 "split_required",
-                f"提示词第 {lineno} 行调用会话起始 skill /{skill}，"
+                f"提示词第 {lineno} 行调用会话起始 skill {prefix}{skill}，"
                 + "、".join(reasons)
-                + "：Claude Code 折叠超体积/多行粘贴致 slash 命令不展开，命令行必须单独单行一轮",
+                + f"：{detail}命令行必须单独单行一轮",
                 ["改提示词文件为单行命令（只带短参数）后用同一放行 id 重试（零发送、id 不消耗）",
                  "长正文请用户重新放行、新 id 下一轮发；纪律与证据见 SKILL.md「会话起始 skill」（ADR-0017）"],
                 returncode=2)
-    return Admitted(text=text, first_line=nonempty[0], anchor=anchor, sha=sha,
-                    prompt_path=prompt_path, raw_path=raw_path,
-                    turn_path=turn_path)
+    return Admitted(text=text, session_start=session_start, first_line=nonempty[0],
+                    anchor=anchor, sha=sha, prompt_path=prompt_path,
+                    raw_path=raw_path, turn_path=turn_path)
 
 
 # locate 阶段：非 NotFound 的 session 失败原样穿透（ADR-0020 决定 11 的第一处显式 PASS）。
@@ -1555,12 +1557,12 @@ def discipline(state, admitted):
     request = state.request
     has_reset = any(is_reset_prestep(cmd) for cmd in request.prestep)
     if not has_reset and not state.route.is_fresh:
-        hit = find_session_start_trigger(admitted.text)
+        hit = admitted.session_start
         if hit is not None:
             turn = state.session.turn
             is_fresh = isinstance(turn, int) and not isinstance(turn, bool) and turn == 0
             if not is_fresh:
-                skill, lineno = hit
+                skill, lineno, prefix = hit
                 turn_desc = (
                     f"turn={turn}"
                     if isinstance(turn, int) and not isinstance(turn, bool)
@@ -1568,7 +1570,7 @@ def discipline(state, admitted):
                 )
                 raise DispatchError(
                     "reset_required",
-                    f"提示词第 {lineno} 行调用会话起始 skill /{skill}，"
+                    f"提示词第 {lineno} 行调用会话起始 skill {prefix}{skill}，"
                     f"目标当前 {turn_desc}（非全新空会话）：必须先重置目标会话，"
                     "前置里没有重置命令",
                     ["补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new，"

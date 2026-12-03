@@ -16,8 +16,8 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 | --- | --- | --- |
 | `python_too_old` | 解释器低于 3.10 且 uv 自举失败（uv 探不到或重 exec 失败） | 装 3.10+ 解释器，或装 uv（脚本自动经 `uv run --no-python-downloads` 重跑） |
 | `duplicate_release` | 该放行 id 已有台账/落盘 | 查台账；重发须用户重新放行、新 id |
-| `reset_required` | 提示词行首调用会话起始 skill（wayfinder/grill-with-docs/implement/implement-spec/prototype）、前置里没有重置命中（首词精确等于 `/clear`／`/new`／`/compact`，区分大小写、带参也算）且目标 `turn != 0`（或缺失）；在 `hc get`＋身份检查之后、写台账前拒发，零发送 | 补 `--prestep "/clear"`（或 `"/new"`／`"/compact"`，按目标 agent 认哪个挑）用**同一放行 id** 重试（id 不消耗）；闸无豁免旗标，用户要求「不清会话」不构成豁免——把具体重置命令（留上下文用 `/compact`）亮给用户确认，用户拒绝一切重置则停轮呈报；清单与边界见 SKILL.md「会话起始 skill」 |
-| `split_required` | 提示词行首命中会话起始 skill 且归一化 UTF-16 码元 >700 或含内部换行（尾部换行不算；归一化＝CRLF/CR→`\n`、tab→4 空格）：Claude Code 折叠超体积/多行粘贴致 slash 命令不展开；`hc get`/领养前静态拒发，零发送零副作用（退出码 2，id 不消耗） | 改提示词文件为单行命令（只带短参数）用**同一放行 id** 重试；长正文请用户重新放行、新 id 下一轮发；纪律见 SKILL.md「会话起始 skill」 |
+| `reset_required` | 提示词行首调用会话起始 skill、前置里没有重置命中（首词精确等于 `/clear`／`/new`／`/compact`，区分大小写、带参也算）且目标 `turn != 0`（或缺失）；在 `hc get`＋身份检查之后、写台账前拒发，零发送 | 补 `--prestep "/clear"`（或 `"/new"`／`"/compact"`，按目标 agent 认哪个挑）用**同一放行 id** 重试（id 不消耗）；闸无豁免旗标，用户要求「不清会话」不构成豁免——把具体重置命令（留上下文用 `/compact`）亮给用户确认，用户拒绝一切重置则停轮呈报；清单见 SKILL.md「会话起始 skill」，词法边界见下文 |
+| `split_required` | 提示词行首命中会话起始 skill 且归一化 UTF-16 码元 >700 或含内部换行（尾部换行不算；归一化＝CRLF/CR→`\n`、tab→4 空格）；两种前缀共用 loop 发送上限；`hc get`/领养前静态拒发，零发送零副作用（退出码 2，id 不消耗） | 改提示词文件为单行命令（只带短参数）用**同一放行 id** 重试；长正文请用户重新放行、新 id 下一轮发；纪律见 SKILL.md「会话起始 skill」 |
 | `bad_args` | 静态旗标错误：`--launch`/`--cwd` 单传（须成对）；创建时 `--target` 不是合法会话名（1–32 位 a-z0-9-_，t 号保留；replace 同样要求 `--target` 是合法会话名，t 号不可）；`--display-name` 非法（空、超 64 字符、含换行或控制字符）；`--space` 空/纯空白、名重名命中多个空间（`--space` 缺失由 argparse 拒，无 JSON）；`--prestep` 空/纯空白、含换行、去空白后不以 `/` 开头；`--prompt-file` 与 `--prompt-text` 同传（二选一；都不传由 argparse 拒，无 JSON）。写台账前拒发（退出码 2，id 不消耗；名重名在领养解析时发现，预检路径同样零发送、id 不消耗） | 改正旗标用同一放行 id 重试；`--target` 推荐传会话名（成品字面量、照抄不拼装） |
 | `launch_required` | 目标 not_found/finished/空闲 shell，需创建/复活却没传 `--launch`（＋`--cwd`）；写台账前拒发，零发送（退出码 2，id 不消耗） | 补 `--launch <shell 启动命令> --cwd <目录>` 用**同一放行 id** 重试；创建参数须随放行一并贴出（SKILL.md） |
 | `display_name_required` | 创建/复活新鲜路径缺 `--display-name`；写台账前拒发，零发送（退出码 2，id 不消耗） | 补 `--display-name <显示名>` 用**同一放行 id** 重试；显示名须随放行一并贴出（SKILL.md） |
@@ -66,11 +66,15 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 落地时序：领养复核 pane 落地后、前置/主任务发送前，`find_tab_id` 拿 tab id → `tab.rename` → `ls` 复核 `tab.name == 显示名`（命令成功不算数）；台账 `naming` phase。脚本不派生、不拼接、不理解显示名，只机械校验＋落地（校验边界与必传范围见 SKILL.md「调用」）。**失败降级告警不丢放行**：rename 失败/复核不符/无 tab → 台账 `display_name_warning`（reason：`rename_error`/`rename_mismatch`/`no_tab`），主流程继续，选项卡如实呈报；pane 落地仍是硬闸（`adopt_failed` 不变）。台账 `display_name` 回显本轮传入值（未传则无）。**不写 summary 标签**：机器可读靠自动跟随 tab 名的 `where` 标签。
 
-### 预检顺序与会话起始 skill 纪律
+### 预检顺序
 
 预检顺序：`duplicate_release` → `split_required`（静态，先于工具查找）→ 分流（`hc get`，含身份判据）→ `launch_required` → `display_name_required` → 核 pane/补领养（既有/复活路径）＋app/`--space` 预检（替换路径），均写台账前 → 会话起始 skill 纪律（创建/替换/复活视同 turn 0 豁免）→ 写台账 → 前置 → 主任务。台账 launch/adopt/naming 各 phase（等 shell、发启动、等 agent、领养中、设显示名各步），失败部分状态进台账。
 
-会话起始 skill 纪律：提示词**行首**出现 `/wayfinder`、`/grill-with-docs`、`/implement`、`/implement-spec`、`/prototype` 之一（允许行前空白；命令后须非词字符且非连字符，`/implementing`、`/implement-foo` 不误中，`/wayfinder#7` 算调用；`implement-spec` 优先报长名）且前置里没有重置命中（首词精确等于 `/clear`／`/new`／`/compact`，区分大小写、带参也算）时，在 `hc get` 之后、写台账与任何发送之前校验目标 `turn`：`turn == 0`（精确整数 `0`）直接豁免放行；`turn > 0` 或缺失时拒发（`reset_required`，退出码 2，message 带 skill 名、行号与当前 `turn` 值）。分流判定创建/替换/复活的新鲜会话视同 turn 0 豁免、不看终端 turn。行文中提及不触发；放行 id 不消耗，补 `--prestep "/clear"` 同 id 可重试。闸无豁免旗标：用户明确要求「复用当前会话、不清会话」也不跳过，仍必须带重置命中（留上下文用 `/compact`），讨放行时把具体重置命令亮给用户确认（见 SKILL.md「会话起始 skill」无豁免条目）。`/to-spec`、`/to-tickets` 等中途 skill 不在触发清单，调用方发它们不清会话、不加重置前置——复用路径上重置前置照发（只有新鲜会话才跳过），误加即真清。「调用独占一行」是 SKILL.md 的文字纪律，机械检查只兜行首这一层；`not_idle` 先于 `reset_required`。命令行单行轮纪律：命中触发器且归一化（CRLF/CR→`\n`、tab→4 空格）后超体积或含内部换行（尾部换行不算；阈值见 error kind 表 `split_required`）时，在 `hc get` 之前静态拒发 `split_required`，先于 `reset_required`，不分 agent、与前置命令独立；闸值硬编码零旋钮。
+### 会话起始 skill 纪律
+
+- **行首调用**：任一行开头允许空格或 tab，随后是 `/` 或 `$` 紧贴 SKILL.md 清单中的名字，区分大小写。斜杠调用的名字后须为行尾或非词字符且非连字符，所以 `/wayfinder#7` 命中，`/implement-foo` 不命中。美元调用的名字后须为行尾、空格或 tab，所以 `$implement-spec 182` 命中，`$wayfinder#7`、`$implement.sh`、`$implementing`、`$Implement` 不命中。行中提及不触发。首处命中决定报错的前缀、完整名字与行号。
+- **静态形态闸**：两种调用均将 CRLF/CR 归一为 LF、tab 展为 4 空格，按归一化全文计 UTF-16 码元（含尾部换行）。超过 700 码元，或去掉所有尾部 LF 后仍含换行，报 `split_required`。此检查在 `duplicate_release` 之后、工具查找与 `hc get` 之前，零 herdr 调用；对新鲜会话和带重置前置的调用同样生效。700 码元单行可通过形态闸。
+- **重置闸**：目标身份、状态与分流检查通过后，创建、替换、复活轮或精确整数 `turn == 0` 的会话直接放行。其他会话须有已放行的重置前置（首词精确等于 `/new`、`/clear` 或 `/compact`，区分大小写，可带参数）；否则写台账前报 `reset_required`，消息带实际调用、行号和当前 turn，零发送、id 不消耗。两道闸双命中先报 `split_required`。调用方按目标选择前缀与重置命令，脚本逐字发送。`/compact` 留摘要也算重置。中途 skill 复用旧会话时请省略重置前置，以保留会话上下文。
 
 ### 发送门
 
