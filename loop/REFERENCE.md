@@ -4,7 +4,7 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 ## error 返回契约
 
-失败退出码 1；参数/配置类错误退出码 2（argparse 报错无 JSON；`reset_required`、`split_required`、`launch_required`、`display_name_required`、`bad_args` 是预检拒发，退出码 2、有 JSON）。result/stdout 字段契约见 SKILL.md「返回契约」。进入统一交付出口的早期 error（如非法放行 id，未建立安全运行路径）不写结果文件，但 webhook 启用时仍 POST error 投影。argparse 拒绝与 `python_too_old` 自举失败不走统一交付出口：前者无 JSON，后者只向 stdout 输出 error。
+失败退出码 1；参数/配置类错误退出码 2（argparse 报错无 JSON；`reset_required`、`split_required`、`launch_required`、`display_name_required`、`bad_args` 是预检拒发，退出码 2、有 JSON）。result/stdout 字段契约见 SKILL.md「返回契约」。argparse 拒绝与 `python_too_old` 自举失败不走统一交付出口：前者无 JSON，后者只向 stdout 输出不含 `release_id` 的 error，不写结果文件、不发 webhook。统一交付出口的时序与例外见「通知投影与 webhook」。
 
 过程细节与部分状态一律进台账（`runs/<放行id>.json`，路径由放行 id 推导）：`phase`/`task_name`/`target`/`target_address`/`prestep`/`turn`/`status`/`chars`/`elapsed_s`/`prompt_sha256`/`anchor`/`run_record`/`raw_record`/`turn_record`。前置部分状态逐条看台账 `prestep`（`command`、是否 `skipped`、`send`/`done_at` 收据，标明「前置已发／主任务未发」）；命名会话部分状态 `launched`（本轮已建终端）、`launch_sent`（启动命令已发）、`workspace`（`adopted`/`failed`）、`adopt_reason`（`app_closed`/`keep_error`/`no_pane`/`space_not_found`/`select_error`）、`pane_adopted`（pane 落地部分状态；keep 落地复核通过即报）、`reset_skipped`（新鲜会话被跳过的重置命令列表）；显示名 `display_name`（本轮传入显示名，尝试过 rename 就带）、`display_name_warning`（rename 失败告警，reason：`rename_error`/`rename_mismatch`/`no_tab`，不丢放行）；空间定位 `space`（本轮传入 `--space` 请求值）、`space_selected`（解析出的目标空间 id，解析成功才带）、`space_landed`（pane 实际落进的空间 id，落地复核通过才带）、`space_restore`（还原选中结果：`restored`/`user_switched`/`not_needed`/`failed`）；同名替换 `replace_intent`（旧名字/地址/app/状态/turn/时间）、`replace_kill`（`ok:true` 回执或 `ok:false` 的错误类别与 message）、`replace_finished_at`（观察到旧地址 finished 的时间）、`replace_new_address`（新建终端地址）、`replace_recheck`（复核发现的变化与观察）、`replace_error`（读数/等待失败）。已知完整性标记时（台账有 `complete` 键）result 另带 `complete`/`complete_reason`（回读后发生的错误不丢已判定的回读标记，只涉 `echo_degraded`／`whole_segment`／`truncated`）。
 
@@ -86,9 +86,9 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 投影字段契约见 SKILL.md「返回契约」。统一交付出口先从**内存中的 result** 派生 POST 正文（去掉 `release_id` 与发送诊断），逐字来自本轮结果、不补造；只序列化一次，所有重试复用同一组字节。启用 webhook 时的时序是 **POST → 必要重试 → 写 result → stdout**；关闭时跳过 POST。由结果派生不等于结果文件先落盘，webhook 唤醒时文件可能还不存在。`webhook_error` 是 POST 后才产生的发送诊断，**只归 result**，绝不进 POST 正文；stderr 只打这个标签。
 
-结果文件直接写入、非原子替换，文件出现不等于写完；应等平台明确报告 dispatch 进程退出后再读。早期 error 未建立安全运行路径时不写文件；结果文件写失败只在 stderr 记诊断，stdout 仍可能输出结果；进程被杀或输出异常也可能没有可用结果。成功写入时文件与 stdout 的 JSON 逐字一致。本机调用方以结果文件为完整交付事实源；云端 Bot 只取得 webhook 投影并据此交回，不声称核验本机文件。
+结果文件直接写入、非原子替换，文件出现不等于写完。进入统一交付出口的早期 error（如非法放行 id，未建立安全运行路径）不写文件，但 webhook 启用时仍 POST error 投影；结果文件写失败只在 stderr 记诊断，stdout 仍可能输出结果；进程被杀或输出异常也可能没有可用结果。同 id 可重试时，前次已写结果、本次在建立安全路径前退出或未能覆盖文件，可能残留旧结果（如 `split_required` 后同 id 重试遇到早期 `bad_args`）。成功写入时文件与 stdout 的 JSON 逐字一致。读取时机与调用方处理见 SKILL.md「交付」。
 
-可选 webhook：成功/报错都 POST 通知投影字节，鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时；发失败不连累整轮，result 只在失败时记 `webhook_error` 单字符串（`"HTTP 401"` 或 `"URLError:SSLEOFError"`，缺席＝正常或关闭）。凭据来源见 SKILL.md「交付」。
+进入统一交付出口时，启用 webhook 即 POST 通知投影字节（成功或 error），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时。凭据来源与发送失败的处理见 SKILL.md「交付」及「返回契约」。
 
 webhook 出网默认跟随本机系统代理：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `2s`、`6s`）；`4xx` 等非 5xx 状态码立刻失败、不重试；没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
 
