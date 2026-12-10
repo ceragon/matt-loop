@@ -42,9 +42,9 @@ from errors import DispatchError  # noqa: E402
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402
 from journal import Journal  # noqa: E402
 from turn import (  # noqa: E402
-    SessionStartTrigger, cut_turn, find_session_start_trigger, fold_hits,
-    generate_short_task_name, normalize_paste, strip_echo, utf16_units,
-    verbatim_present,
+    SessionStartTrigger, cut_turn, find_midway_trigger,
+    find_session_start_trigger, fold_hits, generate_short_task_name,
+    normalize_paste, strip_echo, utf16_units, verbatim_present,
 )
 
 # 保留地址规则：t 号是保留地址、不能作会话名。
@@ -1370,12 +1370,38 @@ class Admitted:
     turn_path: Path
 
 
+def check_reset_forbidden(normalized, presteps):
+    """中途 skill 静态闸（#188）：行首命中 to-spec／to-tickets 且前置含重置 → 拒发。
+
+    判据只认行首调用与 `--prestep` 首词精确命中重置（与 reset_required 共用
+    `is_reset_prestep`）；正文内嵌的重置命令不扫。位于 duplicate_release 之后、
+    split_required 之前，写台账与任何 herdr 调用之前。带 `--launch` 的新建/复活/
+    替换轮同样拒发，不设豁免（分流不猜，给全新会话发 to-spec 本身没有 grill 上下文）。
+    残留边界：先单独发一轮重置、再发不带前置的 to-spec 拦不住；识别责任在调用方。
+    """
+    midway = find_midway_trigger(normalized)
+    if midway is None:
+        return
+    conflicting = [raw.strip() for raw in presteps if is_reset_prestep(raw)]
+    if not conflicting:
+        return
+    raise DispatchError(
+        "reset_forbidden",
+        f"提示词第 {midway.lineno} 行调用中途 skill {midway.command}，"
+        f"但前置里含重置命令 {'、'.join(conflicting)}："
+        "to-spec／to-tickets 之前不许压缩或清空"
+        "（/compact、/clear、/new 与带参形式都禁止）",
+        ["去掉重置前置后用同一放行 id 重试"],
+        returncode=2)
+
+
 def admit(state):
     """阶段 1 admit：全部静态闸，次序即契约（ADR-0020 决定 3）。
 
     `--launch`/`--cwd` 成对 → 显示名机械校验 → `--space` 机械校验 →
     结构与工具 → 放行 id → 任务名 → 提示词读取 → 锚点/sha →
-    路径构造 → duplicate_release → split_required。首个命中即停。
+    路径构造 → duplicate_release → reset_forbidden → split_required。
+    首个命中即停。
     """
     request = state.request
     deps = state.deps
@@ -1457,8 +1483,10 @@ def admit(state):
             f"放行 id {request.release_id} 已有台账或原文落盘，一个放行只跑一轮",
             ["查看台账确认上次结果；要重发须经用户重新放行、用新 id"],
         )
-    # 静态形态闸（ADR-0017，#61）：会话起始 skill 命令行必须单独单行一轮。
     normalized = normalize_paste(text)
+    # 中途 skill 重置禁忌（#188）：写在形态闸前，两者都是零 herdr 的静态闸。
+    check_reset_forbidden(normalized, request.prestep)
+    # 静态形态闸（ADR-0017，#61）：会话起始 skill 命令行必须单独单行一轮。
     session_start = find_session_start_trigger(normalized)
     if session_start is not None:
         units = utf16_units(normalized)
