@@ -37,12 +37,20 @@ _Avoid_: 确认、批准
 _Avoid_: 任务、作业
 
 **受理**（Admission）:
-一轮的第一步：在碰 herdr 之前，对请求本身做静态检查（参数成对与机械校验、前置命令三条机械校验、放行 id 合法、提示词可读且非空、放行未重复、会话起始 skill 的单行形态）；任一不过即整轮 error、零发送、不动任何会话。
+一轮的第一步：在碰 herdr 之前，对请求本身做静态检查（参数成对与机械校验、前置命令三条机械校验、放行 id 合法、提示词可读且非空、放行未重复、中途 skill 的重置前置禁忌、会话起始 skill 的单行形态）；任一不过即整轮 error、零发送、不动任何会话。
 _Avoid_: 预检
 
 **前置命令**（Pre-step）:
 主任务发送前、在同一目标会话上按给出次序先发的字面斜杠命令，用可重复的 `--prestep` 逐条给出（如 `/clear` `/new` `/compact` 或 `/model <名字>`，调用方按目标 agent 认哪个挑）；每条等落定（idle/done＋屏幕静置）再发下一条，最后发主任务。放行一并授权全部前置＋主任务；前置字面透传、不断轮、不落 run_record。重置闸只认首词精确等于 `/clear` `/new` `/compact`（区分大小写、带参数也算）；新鲜会话逐条跳过重置命中。无 `--prestep` 即无前置。
 _Avoid_: 清屏、预处理、开场 prompt
+
+**会话起始 skill**（Session-Start Skill）:
+需要新鲜会话、或已按放行执行重置前置才能调用的 skill：`wayfinder`、`grill-with-docs`、`implement`、`implement-spec`。与**中途 skill** 互斥；`/compact` 在此算合规重置。判据细节见 ADR-0004／ADR-0017。
+_Avoid_: 开场 skill、启动 skill
+
+**中途 skill**（Midway Skill）:
+在已有会话里延续当前窗口、不得清会话或带重置前置的 skill：机械闸认 `to-spec`、`to-tickets`，纪律层另含 `tdd`、`code-review`、`retro` 等。与会话起始 skill 互斥；`/compact`、`/clear`、`/new` 在 `to-spec`／`to-tickets` 之前均为禁忌（`reset_forbidden`），窗口将满时呈报用户。判据细节见 ADR-0004。
+_Avoid_: 阶段 skill、链中 skill
 
 **新结果**（New Result）:
 本轮发送之后，目标会话第一次落定（结束一轮工作且屏幕稳定）时的最新回复。

@@ -108,3 +108,31 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 `wayfinder`、`grill-with-docs`、`implement`、`implement-spec` 共用两道闸。调用方按目标选前缀（Claude 用 `/`，Codex CLI 用 `$`），脚本按原文发送。任一行行首可有空格/tab，前缀须紧贴名字。斜杠沿用原边界（`/wayfinder#7` 命中），美元只接受名字后行尾或空格/tab（`$implement-spec 182` 命中，`$wayfinder#7`、`$implement.sh` 不命中）。两个前缀均区分大小写。
 
 `prototype` 移出重置闸与单行闸，旧会话写 handoff、新会话读取的用法保留。调用其余清单内的 skill 须有新鲜会话，或已按放行执行重置前置。Codex 推荐 `/new`，也认 `/clear`、`/compact`；`/compact` 留摘要仍合规。单行闸的优先级与 700 码元上限见 [ADR-0017](0017-split-required-single-line.md)。
+
+## 修订补记（2026-12-10，#188）
+
+用户裁定：`to-spec`／`to-tickets` 之前不许压缩、不许清空。grill→spec→tickets
+必须共用一个不间断窗口（`to-spec` 以当前对话为输入，`to-tickets` 再从 spec 与
+对话拆票）；ask-matt 的「Context hygiene」原文也要求到 `/to-tickets` 后才清理。
+
+新增静态闸 `reset_forbidden`：提示词行首命中 `to-spec`／`to-tickets`（`/`、`$`
+双前缀，词法边界与会话起始 skill 相同）且任一 `--prestep` 首词精确等于
+`/compact`、`/clear`、`/new`（区分大小写、含带参）时，在 `duplicate_release`
+之后、`split_required` 之前拒发（退出码 2、有 JSON、零 herdr 调用、零发送、
+放行 id 不消耗）；带 `--launch` 的新建/复活/替换轮同样拒发，不设豁免（给全新
+会话发 `to-spec` 本身没有 grill 上下文，属误用）。hints 只有一条：去掉重置前置
+后用同一放行 id 重试。
+
+本条不改变会话起始 skill 的口径：`/compact` 在那里仍是合规重置（留摘要可接受），
+只是在 `to-spec`／`to-tickets` 的延续窗口内一并禁止。ask-matt 的 smart-zone
+「可 `/compact` 后继续」与本工作流冲突，以本工作流为准；窗口将满时停下呈报用户，
+由用户决定收窄范围重开 grill 或换新会话补齐上下文。用户口头「就压缩一下」不构成
+例外。
+
+纪律层与机械闸刻意不对称：闸只窄认 `to-spec`／`to-tickets`，纪律层覆盖
+`tdd`、`code-review`、`retro` 等其他中途 skill——它们同样不得带重置前置或先清
+会话，但不在静态闸清单内（正文/普通讨论误伤面大，识别责任在调用方）。
+
+残留边界如实声明：先单独发一轮 `/compact`、再发一轮不带前置的 `to-spec`，静态闸
+看不到「上一轮压缩过」，拦不住；提示词正文里内嵌的重置命令行也不扫。不为此引入
+跨轮状态或正文扫描（turn 计数不会因 compact 可靠归零，herdr 也没有压缩标记）。
