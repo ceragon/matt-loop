@@ -28,7 +28,7 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 
 ## 决定
 
-会话起始 skill 需要新鲜会话，或已按放行执行重置前置。当前清单与前缀见下文 #184 补记。最初实施分两层：
+会话起始 skill 需要新鲜会话，或已按放行执行重置前置。当前清单与前缀见下文 #184 与 #190 补记。最初实施分两层：
 
 1. **文字纪律**（SKILL.md「会话起始 skill」节＋护栏第二条＋「每轮循环」Step 1）：目标已有轮次（`turn > 0`）时，调用必须带 `--reset new/clear/compact` 先清目标执行者会话（Step 1 讨放行时一并确认，不先空跑撞拒发再回来二轮请示）；`turn == 0` 的全新空会话免 `--reset`；调用独占一行（行首斜杠命令）；点名 /ask-matt 为工作流出处，默认调用方已装 Matt 全套 skill。SKILL.md 同时写明已核实的 agent 命令对照（`agy`/`pi` 认 `/new`＋`/compact`、`claude` 认 `/clear`＋`/compact`、`codex` 三者都认、`grok` `/new`≡`/clear`）。
 2. **机械预检**（dispatch.py）：放在 `hc get`＋身份预检之后、写台账与任何发送之前。提示词文件**行首**命中清单中的斜杠命令（允许行前空白；命令后须非词字符且非连字符；implement-spec 优先报长名）且 `--reset=none` 时：
@@ -136,3 +136,30 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 残留边界如实声明：先单独发一轮 `/compact`、再发一轮不带前置的 `to-spec`，静态闸
 看不到「上一轮压缩过」，拦不住；提示词正文里内嵌的重置命令行也不扫。不为此引入
 跨轮状态或正文扫描（turn 计数不会因 compact 可靠归零，herdr 也没有压缩标记）。
+
+## 修订补记（2026-12-10，#190）
+
+pi 调 skill 的语法与 Claude、Codex 都不同：Claude 用 `/名字`，Codex CLI 用
+`$名字`，pi 用 `/skill:名字`。此前触发器只认前两种，`/skill:implement-spec`、
+`/skill:to-spec` 等在三道静态闸（`reset_required`、`split_required`、
+`reset_forbidden`）里全部静默跳过，pi 等于没有重置纪律兜底。补记如下：
+
+1. **第三种前缀并入同一词法边界**：`/skill:名字` 与 `/名字`、`$名字` 并列，同时
+   作用于会话起始 skill 与中途 skill 两份清单，判据、闸序与错误种类都不变。
+2. **精确匹配边界**：pi 的 `/skill:` 调用要求名字后紧跟空格或行尾，与 `$` 同形
+   （`/skill:to-spec.md`、`/skill:wayfinder#7`、`/skill:implement-spec-x`、
+   `/skills:to-spec` 均不命中）。理由是与 pi 源码 `_expandSkillCommand` 的行为
+   逐字对齐：整体先 trim，再从 `/skill:` 后切到第一个空格，与已装 skill 名做
+   精确相等比对；不匹配就原样透传给模型（不报错）。因此名字里混入 `#`、`.`、
+   多余后缀或换行都不构成调用。斜杠式仍沿用旧边界（Claude 真把 `wayfinder#7`
+   当调用），不把 `/` 收窄，也不加宽成「任何 `/` 开头的词都算」。
+3. **前缀字段返回完整字面量**：`SkillTrigger.prefix` 返回 `/`、`$` 或 `/skill:`，
+   而非首字符。这样既有按前缀分支的文案自动分流：`split_required` 的
+   「Claude Code 折叠」说明只对 `/` 生效，`/skill:` 与 `$` 一样不加解释；
+   `reset_required` 的 hints 用既有通用文案（已写明 pi 认 `/new`、`/compact`）。
+4. **不新增解释文案、不改投递层**：pi 的拒发信息只陈述规则本身，不新增错误种类、
+   不改闸序；`--prestep` 仍是字面斜杠命令（重置在 pi 上仍是不带 `skill:` 的
+   `/new`、`/compact`），创建/替换/复活/发送/回读对齐一律不动。
+5. **文档同步**：SKILL.md 的 agent 对照表与「会话起始 skill」「中途 skill」两节、
+   REFERENCE.md「会话起始 skill 纪律」的词法边界均并列三前缀，并写明 pi 的
+   名字后跟空格或行尾这一精确边界。

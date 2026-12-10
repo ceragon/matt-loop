@@ -3,7 +3,8 @@
 
 跑法：python3 tests/test_dispatch_reset_discipline.py
 覆盖：
-  1 两种前缀调用会话起始 skill，拒发消息带实际调用名。
+  1 三种前缀（`/`、`$`、pi 的 `/skill:`）调用会话起始 skill，拒发消息带实际调用名；
+    pi 的 `/skill:` 名字后须紧跟空格或行尾，hint 走通用文案（写明 pi 认 /new／/compact）。
   2 触发＋无重置前置＋turn>0：写台账前拒发，rc=2、kind=reset_required、message 带 skill/行号/turn；
     零发送、台账不存在（放行 id 不消耗）、result.json 与 stdout 逐字一致。
   3 同一放行 id 补 --prestep "/clear" 重试成功：前置＋主任务两条，证明 id 未被消耗。
@@ -87,10 +88,36 @@ def main():
                 assert prompt.strip()[0] + skill in res["error"]["message"], res
                 assert not ledger.exists() and w.sends == []
 
+    # pi 前缀 /skill:：与另两种前缀同闸；名字后须紧跟空格或行尾（精确边界）
+    for skill in SESSION_START_SKILLS:
+        for prompt in ("/skill:" + skill, "/skill:" + skill + " 182",
+                       "\t/skill:" + skill, "  /skill:" + skill + "\t#7"):
+            with tempfile.TemporaryDirectory() as td:
+                w = _world()
+                rc, res, ledger, _ = run_case(prompt, (), "disc-pi-trigger", td, w)
+                assert rc == 2 and res["error"]["kind"] == "reset_required", (prompt, res)
+                assert "/skill:" + skill in res["error"]["message"], res
+                assert not ledger.exists() and w.sends == []
+
+    # pi：turn>0 无重置前置 → reset_required，hint 走通用文案（写明 pi 认 /new／/compact）
+    with tempfile.TemporaryDirectory() as td:
+        w = _world(turn=5)
+        rc, res, ledger, _ = run_case("/skill:implement-spec 188", (), "pi-reset-hint", td, w)
+        assert rc == 2 and res["error"]["kind"] == "reset_required", res
+        msg = res["error"]["message"]
+        assert "/skill:implement-spec" in msg and "第 1 行" in msg and "turn=5" in msg, msg
+        hint = res["error"]["hints"][0]
+        assert "pi" in hint and "/new" in hint and "/compact" in hint, hint
+        assert "Codex 推荐" not in hint, hint
+        assert not ledger.exists() and w.sends == []
+
     for prompt in (
         "$HOME", "$5", "${implement}", "$wayfinder#7", "$implement.sh",
         "$Implement", "$implementing", "$to-spec", "请讨论 $implement",
         "/implementing", "/implement-foo", "/prototype2", "/grill-with-docs-extra",
+        "/skill:wayfinder#7", "/skill:implement-spec-x", "/skills:to-spec",
+        "/skill:to-spec.md", "请先跑 /skill:wayfinder 再讨论",
+        "讨论 /skill:to-spec 的边界",
         "wayfinder 地图更新了", "普通回复，没有命令",
         "/prototype\n正文", "$prototype\n正文",
     ):

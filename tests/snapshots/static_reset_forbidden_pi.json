@@ -1,0 +1,9 @@
+{
+ "scenario": "static_reset_forbidden_pi",
+ "rc": 2,
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-reset-forbidden-pi-1\", \"error\": {\"kind\": \"reset_forbidden\", \"message\": \"提示词第 1 行调用中途 skill /skill:to-spec，但前置里含重置命令 /compact：to-spec／to-tickets 之前不许压缩或清空（/compact、/clear、/new 与带参形式都禁止）\", \"hints\": [\"去掉重置前置后用同一放行 id 重试\"]}}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-reset-forbidden-pi-1\", \"error\": {\"kind\": \"reset_forbidden\", \"message\": \"提示词第 1 行调用中途 skill /skill:to-spec，但前置里含重置命令 /compact：to-spec／to-tickets 之前不许压缩或清空（/compact、/clear、/new 与带参形式都禁止）\", \"hints\": [\"去掉重置前置后用同一放行 id 重试\"]}}\n",
+ "ledger_final": null,
+ "phase_sequence": [],
+ "commands": []
+}

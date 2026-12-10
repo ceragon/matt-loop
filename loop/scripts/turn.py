@@ -20,12 +20,13 @@ def _strip_ws(s):
     return re.sub(r"\s+", "", s)
 
 
-# ADR-0004：两种前缀共用清单。斜杠沿用旧边界（/wayfinder#7 算调用），
-# 美元前缀只认完整名字（以行尾或空格/tab 分隔参数）。
+# ADR-0004：三种前缀共用清单。斜杠沿用旧边界（/wayfinder#7 算调用），
+# 美元前缀只认完整名字（以行尾或空格/tab 分隔参数）；pi 的 `/skill:` 与美元同
+# 用精确边界（名字后须紧跟空格或行尾），对齐 pi 源码的首空格切分＋精确相等。
 def _line_start_skill_re(names):
-    """行首 skill 触发器的唯一词法边界（ADR-0004；#188 中途 skill 复用）。"""
+    """行首 skill 触发器的唯一词法边界（ADR-0004；#188 中途 skill 复用；#190 pi）。"""
     return re.compile(
-        rf"^[ \t]*(/{names}(?![\w-])|\${names}(?=[ \t]|$))",
+        rf"^[ \t]*(/skill:{names}(?=[ \t]|$)|/{names}(?![\w-])|\${names}(?=[ \t]|$))",
         re.MULTILINE)
 
 
@@ -52,11 +53,18 @@ class SkillTrigger:
 
     @property
     def prefix(self):
+        """完整前缀字面量：`/`、`$` 或 pi 的 `/skill:`（ADR-0004 #190）。
+
+        pipeline 按完整字面量分支（`== "/"` 的 Claude 文案、`== "$"` 的 Codex
+        hint），所以 `/skill:` 天然走通用分支，不误套首字符语义。
+        """
+        if self.command.startswith("/skill:"):
+            return "/skill:"
         return self.command[0]
 
     @property
     def skill(self):
-        return self.command[1:]
+        return self.command[len(self.prefix):]
 
 
 def _find_trigger(regex, text):

@@ -3,14 +3,15 @@
 
 跑法：python3 tests/test_dispatch_reset_forbidden.py
 覆盖：
-  1 中途 skill（to-spec／to-tickets）× 双前缀（/、$）× 三种重置前置（/compact、
+  1 中途 skill（to-spec／to-tickets）× 三前缀（/、$、pi 的 /skill:）× 三种重置前置（/compact、
     /clear、/new）：写台账前拒发 reset_forbidden，rc=2、message 带 skill/行号/冲突
     前置、hints 只有一条；零 herdr/app 调用、零发送、id 不消耗、result.json 与 stdout
     逐字一致。
   2 带参重置前置（/compact now、/clear now、/new -x）同样命中。
   3 带 --launch 的新建/复活/替换轮同样拒发，无豁免；闸在工具查找前，零 hc 调用。
   4 无前置、或仅 /model 前置 → 放行（中途 skill 不在会话起始重置闸内）。
-  5 双前缀、大小写与词法边界：行首命中（含前导空白、行尾/空格/tab/# 边界），
+  5 三前缀、大小写与词法边界：行首命中（含前导空白、行尾/空格/tab/# 边界；pi 的
+    `/skill:` 须名字后跟空格或行尾），
     行中提及与近似名字不命中。
   6 既有会话起始 skill＋/compact 前置仍照常放行（reset_required 行为不变）。
   7 duplicate_release 优先于 reset_forbidden（台账已存在时第一闸）。
@@ -104,7 +105,7 @@ def main():
     # 1/2 全矩阵：双前缀 × 两个中途 skill × 三种重置前置（含带参）
     cases = []
     for skill in MIDWAY_SKILLS:
-        for prefix in ("/", "$"):
+        for prefix in ("/", "$", "/skill:"):
             for reset in RESET_PRESTEPS:
                 cases.append((prefix + skill + " 182", reset))
     for skill in MIDWAY_SKILLS:
@@ -157,6 +158,9 @@ def main():
         "  /to-spec 182",
         "\t$to-tickets\t7",
         "第一行\n第二行\n/to-spec 182",
+        "  /skill:to-spec 182",
+        "\t/skill:to-tickets\t7",
+        "第一行\n第二行\n/skill:to-spec 182",
     )
     for i, prompt in enumerate(hits):
         with tempfile.TemporaryDirectory() as td:
@@ -175,8 +179,15 @@ def main():
         "/to-spec-x",
         "$to-spec.sh",
         "$to-ticket",
+        "/skill:to-spec.md 182",
+        "/skill:to-specs 182",
+        "/skill:to-spec-x",
+        "/skills:to-spec 182",
+        "/skill:To-Spec 182",
         "请先跑 /to-spec 182 再讨论",
         "讨论 $to-tickets 的用法",
+        "请先跑 /skill:to-spec 182 再讨论",
+        "讨论 /skill:to-tickets 的用法",
     )
     for i, prompt in enumerate(misses):
         with tempfile.TemporaryDirectory() as td:
