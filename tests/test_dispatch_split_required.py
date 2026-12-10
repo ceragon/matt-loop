@@ -19,6 +19,8 @@
  12 --prestep "/clear"＋多行 → 仍拒 split_required。
  13 新鲜路径（not_found＋launch/cwd/display_name 齐）＋多行 → 仍拒、零 hc 调用。
  14 emoji 体积：纯函数 350 个＝700、351 个＝702；端到端见例内注释。
+ 15 pi 的 `/skill:` 前缀同样受单行/体积闸；split 文案不带「Claude 折叠」解释，
+    也不加 pi 专属解释；行中提及不触发。
 
 T5a（ADR-0021，#99）：纯函数计量（1、14 前半）保留原位；完整轮用例迁 FakeHerdr＋
 harness.run（唯一 CLI 缝），零 hc 调用断言用假世界日志 w.hc_calls；not_found 场景
@@ -92,6 +94,36 @@ def main():
             rc, res, _, _ = run_case(prompt, td, w, "codex-single")
             assert rc == 0 and res["ok"], res
             assert w.sends == [("t99", prompt, True)], w.sends
+
+    # pi /skill: 同样受单行/体积闸；零 herdr 调用，文案不带 Claude 折叠解释，
+    # 也不加 pi 专属解释（prefix 为完整字面量后，detail 只对 "/" 生效）。
+    for prompt, command, reason in (
+        ("/skill:implement-spec 188\n请实现", "/skill:implement-spec", "含内部换行"),
+        ("/skill:wayfinder " + "x" * 800, "/skill:wayfinder", "817 > 闸值 700"),
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            w = _world(turn=5)
+            rc, res, ledger, _ = run_case(prompt, td, w, "pi-split")
+            assert rc == 2 and res["error"]["kind"] == "split_required", res
+            msg = res["error"]["message"]
+            assert "第 1 行" in msg and command in msg and reason in msg, msg
+            assert "Claude" not in msg and "折叠" not in msg and "slash" not in msg, msg
+            assert not ledger.exists() and w.hc_calls == [] and w.app_calls == []
+
+    for prompt in ("/skill:implement-spec 188", "/skill:grill-with-docs"):
+        with tempfile.TemporaryDirectory() as td:
+            w = _world(turn=0)
+            rc, res, _, _ = run_case(prompt, td, w, "pi-single")
+            assert rc == 0 and res["ok"], res
+            assert w.sends == [("t99", prompt, True)], w.sends
+
+    # 行中提及 /skill:＋超体积多行：不触发、照常发
+    with tempfile.TemporaryDirectory() as td:
+        w = _world(turn=5)
+        p = "先讨论 /skill:wayfinder 的方案\n" + "长" * 800
+        rc, res, _, _ = run_case(p, td, w, "pi-split-mid")
+        assert rc == 0 and res["ok"], res
+        assert w.sends == [("t99", p, True)], w.sends
 
     # 1 纯函数计量：归一化、UTF-16 码元、内部换行判定
     assert dispatch.normalize_paste("a\r\nb\rc\td") == "a\nb\nc    d"
