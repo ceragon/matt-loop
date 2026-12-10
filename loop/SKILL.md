@@ -95,7 +95,7 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 - **中途 skill 禁重置**：清完以 `/grill-with-docs` 开场后，同会话接着跑 `to-spec`/`to-tickets` 不再清；`tdd`、`code-review`、`retro` 等其他中途 skill、回答提问的普通回复、行文中提及（如「答完再跑 /implement」）都不触发会话起始闸。**调用方发 `/to-spec`、`/to-tickets`（pi 为 `/skill:to-spec`、`/skill:to-tickets`，名字后须紧跟空格或行尾）时不清会话、不带任何重置前置——`/compact`、`/clear`、`/new`（含带参）都禁止**，也不得在同一窗口先单独压缩或清空再发；复用路径上重置前置会照发（只有新鲜会话才跳过），误加即真清或真压缩，掐断 grill→spec→tickets 的不间断窗口。行首命中且前置含重置时脚本静态拒发 `reset_forbidden`（见 REFERENCE error 表）。新任务首轮的重置推荐同样不适用于中途 skill。
 - **窗口将满**：不压缩凑合，停下向用户呈报，由用户决定（收窄范围重开 grill，或换新会话补齐上下文）。ask-matt 的 smart-zone「可 `/compact` 后继续」在本工作流不适用，调用方以 loop 为准。
 - **闸窄纪律宽**：机械闸只认 `to-spec`／`to-tickets`；`tdd`、`code-review`、`retro` 等其他中途 skill 不在闸清单内，但同样不得带重置前置或先清会话，识别责任在调用方。残留边界如实声明：先单独发一轮 `/compact`、再发不带前置的 `to-spec` 静态闸拦不住；提示词正文内嵌的重置命令也不扫，不为此引入跨轮状态或正文扫描。
-- **prototype 的桥是 handoff**：旧会话写 handoff 文件，新会话用 `/prototype` 或 `$prototype` 读取该文件。`prototype` 不触发上述两道闸。
+- **prototype 的桥是 handoff**：旧会话写 handoff 文件，新会话用 `/prototype`、`$prototype` 或 pi 的 `/skill:prototype` 读取该文件。`prototype` 不触发上述两道闸。
 - 新任务首轮推荐重置是建议不是闸（见「命名与任务边界」）；机械拒发范围只兜行首起始 skill＋turn>0＋前置无重置命中，以及行首中途 skill＋前置含重置；普通任务新任务首轮不重置不被拒发。
 
 ## 交付：承载与唤醒

@@ -102,7 +102,7 @@ def _assert_allowed(r, w, prompt, presteps):
 
 
 def main():
-    # 1/2 全矩阵：双前缀 × 两个中途 skill × 三种重置前置（含带参）
+    # 1/2 全矩阵：三前缀 × 两个中途 skill × 三种重置前置（含带参）
     cases = []
     for skill in MIDWAY_SKILLS:
         for prefix in ("/", "$", "/skill:"):
@@ -152,7 +152,7 @@ def main():
         _assert_allowed(r, w, prompt, ("/model sonnet",))
     print("4 no prestep / only /model prestep: allowed")
 
-    # 5 双前缀、大小写与词法边界：命中
+    # 5 三前缀、大小写与词法边界：命中
     hits = (
         "/to-spec#7",
         "  /to-spec 182",
@@ -194,7 +194,7 @@ def main():
             w = _world()
             r = run_case(prompt, ("/compact",), "miss-%02d" % i, td, w)
             _assert_allowed(r, w, prompt, ("/compact",))
-    print("5 dual prefix / case / lexical boundaries: hits and misses ok")
+    print("5 triple prefix / case / lexical boundaries: hits and misses ok")
 
     # 6 既有会话起始 skill＋/compact 前置：reset_required 行为逐字不变
     for prompt in ("/wayfinder #7", "$implement-spec 182"):

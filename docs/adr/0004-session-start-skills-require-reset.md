@@ -156,10 +156,16 @@ pi 调 skill 的语法与 Claude、Codex 都不同：Claude 用 `/名字`，Code
 3. **前缀字段返回完整字面量**：`SkillTrigger.prefix` 返回 `/`、`$` 或 `/skill:`，
    而非首字符。这样既有按前缀分支的文案自动分流：`split_required` 的
    「Claude Code 折叠」说明只对 `/` 生效，`/skill:` 与 `$` 一样不加解释；
-   `reset_required` 的 hints 用既有通用文案（已写明 pi 认 `/new`、`/compact`）。
+   `reset_required` 的 hints 走既有通用文案。
 4. **不新增解释文案、不改投递层**：pi 的拒发信息只陈述规则本身，不新增错误种类、
    不改闸序；`--prestep` 仍是字面斜杠命令（重置在 pi 上仍是不带 `skill:` 的
    `/new`、`/compact`），创建/替换/复活/发送/回读对齐一律不动。
 5. **文档同步**：SKILL.md 的 agent 对照表与「会话起始 skill」「中途 skill」两节、
    REFERENCE.md「会话起始 skill 纪律」的词法边界均并列三前缀，并写明 pi 的
    名字后跟空格或行尾这一精确边界。
+
+> 评审更正（2026-12-10）：上文第 3 点原称通用文案「已写明 pi 认 `/new`、`/compact`」
+> 系错误前提——当时括注只写了 `agy/pi 认 /new`，未把 `/compact` 归因给 pi。现已补全
+> 为 `agy/pi 认 /new／/compact`，测试断言也改为精确查该子串。票面验收「既有 `/`、`$`
+> 快照逐字不变」经用户 2026-12-10 裁定让位于这一事实性更正：受影响快照仅该括注一行
+> 变化，其余文案与快照零漂移。

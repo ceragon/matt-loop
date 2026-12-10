@@ -1,8 +1,8 @@
 {
  "scenario": "static_reset_required",
  "rc": 2,
- "stdout": "{\"ok\": false, \"release_id\": \"snap-reset-req-1\", \"error\": {\"kind\": \"reset_required\", \"message\": \"提示词第 1 行调用会话起始 skill /wayfinder，目标当前 turn=5（非全新空会话）：必须先重置目标会话，前置里没有重置命令\", \"hints\": [\"补 --prestep \\\"/new\\\"／\\\"/clear\\\"／\\\"/compact\\\"（agy/pi 认 /new，claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试\", \"清单与边界见 SKILL.md「会话起始 skill」；工作流出处 /ask-matt\"]}}\n",
- "result_file": "{\"ok\": false, \"release_id\": \"snap-reset-req-1\", \"error\": {\"kind\": \"reset_required\", \"message\": \"提示词第 1 行调用会话起始 skill /wayfinder，目标当前 turn=5（非全新空会话）：必须先重置目标会话，前置里没有重置命令\", \"hints\": [\"补 --prestep \\\"/new\\\"／\\\"/clear\\\"／\\\"/compact\\\"（agy/pi 认 /new，claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试\", \"清单与边界见 SKILL.md「会话起始 skill」；工作流出处 /ask-matt\"]}}\n",
+ "stdout": "{\"ok\": false, \"release_id\": \"snap-reset-req-1\", \"error\": {\"kind\": \"reset_required\", \"message\": \"提示词第 1 行调用会话起始 skill /wayfinder，目标当前 turn=5（非全新空会话）：必须先重置目标会话，前置里没有重置命令\", \"hints\": [\"补 --prestep \\\"/new\\\"／\\\"/clear\\\"／\\\"/compact\\\"（agy/pi 认 /new／/compact，claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试\", \"清单与边界见 SKILL.md「会话起始 skill」；工作流出处 /ask-matt\"]}}\n",
+ "result_file": "{\"ok\": false, \"release_id\": \"snap-reset-req-1\", \"error\": {\"kind\": \"reset_required\", \"message\": \"提示词第 1 行调用会话起始 skill /wayfinder，目标当前 turn=5（非全新空会话）：必须先重置目标会话，前置里没有重置命令\", \"hints\": [\"补 --prestep \\\"/new\\\"／\\\"/clear\\\"／\\\"/compact\\\"（agy/pi 认 /new／/compact，claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试\", \"清单与边界见 SKILL.md「会话起始 skill」；工作流出处 /ask-matt\"]}}\n",
  "ledger_final": null,
  "phase_sequence": [],
  "commands": [

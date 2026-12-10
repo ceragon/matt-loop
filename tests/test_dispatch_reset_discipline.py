@@ -107,7 +107,7 @@ def main():
         msg = res["error"]["message"]
         assert "/skill:implement-spec" in msg and "第 1 行" in msg and "turn=5" in msg, msg
         hint = res["error"]["hints"][0]
-        assert "pi" in hint and "/new" in hint and "/compact" in hint, hint
+        assert "agy/pi 认 /new／/compact" in hint, hint
         assert "Codex 推荐" not in hint, hint
         assert not ledger.exists() and w.sends == []
 
