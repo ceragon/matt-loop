@@ -70,7 +70,7 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 | `codex` | `/new`、`/clear`、`/compact` | **别传**：裸 `/model` 开选择器→blocked→`dialog_blocked` 停轮；换模型用启动旗标 `-m` 重开会话 |
 | `grok` | `/new`≡`/clear` 都认 | 认 `/model <名字> [window] [effort]` |
 
-主任务调用 skill：Claude 用 `/名字`，Codex CLI 用 `$名字`；重置仍用表中的斜杠命令。Codex 推荐 `/new`。
+主任务调用 skill：Claude 用 `/名字`（如 `/implement-spec 182`），Codex CLI 用 `$名字`（如 `$implement-spec 182`），pi 用 `/skill:名字`（如 `/skill:implement-spec 182`；名字后须紧跟空格或行尾）。重置仍用表中的斜杠命令。Codex 推荐 `/new`。
 
 ## 命名与任务边界
 
@@ -90,9 +90,9 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 
 会话起始 skill 包括 `wayfinder`、`grill-with-docs`、`implement`、`implement-spec`。调用它们需要新鲜会话，或已按放行执行重置前置。目标 `turn == 0` 或本轮刚创建、替换、复活时可直接发送。复用旧会话（`turn > 0` 或未知）时，在 Step 1 把具体重置命令连同主任务交给用户放行。Codex 推荐 `--prestep "/new"`，也接受 `/clear`、`/compact`；用 `/compact` 保留摘要也符合纪律。**`to-spec`／`to-tickets` 等中途 skill 不在本清单**，二者互斥：中途 skill 延续同一窗口，禁带任何重置前置（见下「中途 skill 禁重置」）。
 
-- **命令单独一轮**：调用写在行首，只带短参数，例如 Claude 的 `/implement-spec 182` 或 Codex CLI 的 `$implement-spec 182`。两种前缀都受单行与体积限制。超限或含内部换行时静态拒发 `split_required`，退出码 2，零 herdr 调用。改单行短命令可用同 id 重试；长正文需重新放行，用新 id 下一轮发。精确边界、阈值与优先级见 REFERENCE「会话起始 skill 纪律」。
+- **命令单独一轮**：调用写在行首，只带短参数，例如 Claude 的 `/implement-spec 182`、Codex CLI 的 `$implement-spec 182` 或 pi 的 `/skill:implement-spec 182`。三种前缀（`/`、`$`、pi 的 `/skill:`）都受单行与体积限制；pi 的名字后须紧跟空格或行尾，`/skill:to-spec.md`、`/skill:wayfinder#7`、`/skill:implement-spec-x` 不算调用。超限或含内部换行时静态拒发 `split_required`，退出码 2，零 herdr 调用。改单行短命令可用同 id 重试；长正文需重新放行，用新 id 下一轮发。精确边界、阈值与优先级见 REFERENCE「会话起始 skill 纪律」。
 - **旧会话必须重置**：前置缺少重置命令时，脚本在 `hc get` 之后、写台账前拒发 `reset_required`，消息带当前 turn，退出码 2，零发送。同一放行 id 可补已授权的重置前置重试。用户要求复用当前会话时仍须确认重置；若拒绝所有重置命令，本轮停下呈报。
-- **中途 skill 禁重置**：清完以 `/grill-with-docs` 开场后，同会话接着跑 `to-spec`/`to-tickets` 不再清；`tdd`、`code-review`、`retro` 等其他中途 skill、回答提问的普通回复、行文中提及（如「答完再跑 /implement」）都不触发会话起始闸。**调用方发 `/to-spec`、`/to-tickets` 时不清会话、不带任何重置前置——`/compact`、`/clear`、`/new`（含带参）都禁止**，也不得在同一窗口先单独压缩或清空再发；复用路径上重置前置会照发（只有新鲜会话才跳过），误加即真清或真压缩，掐断 grill→spec→tickets 的不间断窗口。行首命中且前置含重置时脚本静态拒发 `reset_forbidden`（见 REFERENCE error 表）。新任务首轮的重置推荐同样不适用于中途 skill。
+- **中途 skill 禁重置**：清完以 `/grill-with-docs` 开场后，同会话接着跑 `to-spec`/`to-tickets` 不再清；`tdd`、`code-review`、`retro` 等其他中途 skill、回答提问的普通回复、行文中提及（如「答完再跑 /implement」）都不触发会话起始闸。**调用方发 `/to-spec`、`/to-tickets`（pi 为 `/skill:to-spec`、`/skill:to-tickets`，名字后须紧跟空格或行尾）时不清会话、不带任何重置前置——`/compact`、`/clear`、`/new`（含带参）都禁止**，也不得在同一窗口先单独压缩或清空再发；复用路径上重置前置会照发（只有新鲜会话才跳过），误加即真清或真压缩，掐断 grill→spec→tickets 的不间断窗口。行首命中且前置含重置时脚本静态拒发 `reset_forbidden`（见 REFERENCE error 表）。新任务首轮的重置推荐同样不适用于中途 skill。
 - **窗口将满**：不压缩凑合，停下向用户呈报，由用户决定（收窄范围重开 grill，或换新会话补齐上下文）。ask-matt 的 smart-zone「可 `/compact` 后继续」在本工作流不适用，调用方以 loop 为准。
 - **闸窄纪律宽**：机械闸只认 `to-spec`／`to-tickets`；`tdd`、`code-review`、`retro` 等其他中途 skill 不在闸清单内，但同样不得带重置前置或先清会话，识别责任在调用方。残留边界如实声明：先单独发一轮 `/compact`、再发不带前置的 `to-spec` 静态闸拦不住；提示词正文内嵌的重置命令也不扫，不为此引入跨轮状态或正文扫描。
 - **prototype 的桥是 handoff**：旧会话写 handoff 文件，新会话用 `/prototype` 或 `$prototype` 读取该文件。`prototype` 不触发上述两道闸。

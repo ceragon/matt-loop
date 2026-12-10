@@ -128,6 +128,32 @@ def main():
         assert r.rc == 2 and r.result["error"]["kind"] == "reset_forbidden"
     print("10 reset_forbidden snapshot ok")
 
+    # 11 pi /skill: 静态形态闸：多行触发 split_required，文案不带 Claude 折叠解释
+    w = helpers.world()
+    with tempfile.TemporaryDirectory() as td:
+        r = case("static_split_required_pi", w, td, rid="snap-split-pi-1",
+                 prompt="/skill:wayfinder #7\n第二行说明")
+        assert r.rc == 2 and r.result["error"]["kind"] == "split_required"
+        assert "Claude" not in r.result["error"]["message"]
+    print("11 pi /skill: split_required snapshot ok")
+
+    # 12 pi /skill: 会话起始纪律闸：turn>0 无重置前置 → reset_required 通用 hint
+    w = helpers.world()
+    with tempfile.TemporaryDirectory() as td:
+        r = case("static_reset_required_pi", w, td, rid="snap-reset-req-pi-1",
+                 prompt="/skill:wayfinder #7")
+        assert r.rc == 2 and r.result["error"]["kind"] == "reset_required"
+        assert "pi" in r.result["error"]["hints"][0]
+    print("12 pi /skill: reset_required snapshot ok")
+
+    # 13 pi /skill: 中途 skill 禁重置前置：reset_forbidden 静态闸
+    w = helpers.world()
+    with tempfile.TemporaryDirectory() as td:
+        r = case("static_reset_forbidden_pi", w, td, rid="snap-reset-forbidden-pi-1",
+                 prompt="/skill:to-spec 182", extra=["--prestep", "/compact"])
+        assert r.rc == 2 and r.result["error"]["kind"] == "reset_forbidden"
+    print("13 pi /skill: reset_forbidden snapshot ok")
+
     print("ALL SNAPSHOT CONTRACT TESTS PASSED")
 
 
