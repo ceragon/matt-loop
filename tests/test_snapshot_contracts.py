@@ -14,6 +14,7 @@
   7 原生 kind 穿透之二：wait_for_result 的未包装 get（check-in 兜底）
   8 split_required 先于 reset_required（同一 prompt 双命中先报 split）
   9 reset_required 单命中（对照：无 split 形态时纪律闸照常拦）
+  10 reset_forbidden 静态闸（#188）：行首 to-spec＋重置前置，零 herdr 调用
     （10/11 LOOP_LEARNING off/on 两态快照已随学习整线退役删除，ADR-0027 决定 1）
 """
 import tempfile
@@ -118,6 +119,14 @@ def main():
                  prompt="/wayfinder #7")
         assert r.rc == 2 and r.result["error"]["kind"] == "reset_required"
     print("9 reset_required snapshot ok")
+
+    # 10 reset_forbidden 静态闸（#188）：行首 to-spec 带重置前置，零 herdr 调用
+    w = helpers.world()
+    with tempfile.TemporaryDirectory() as td:
+        r = case("static_reset_forbidden", w, td, rid="snap-reset-forbidden-1",
+                 prompt="/to-spec 182", extra=["--prestep", "/compact"])
+        assert r.rc == 2 and r.result["error"]["kind"] == "reset_forbidden"
+    print("10 reset_forbidden snapshot ok")
 
     print("ALL SNAPSHOT CONTRACT TESTS PASSED")
 

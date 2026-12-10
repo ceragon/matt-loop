@@ -13,13 +13,16 @@
   5 双前缀、大小写与词法边界：行首命中（含前导空白、行尾/空格/tab/# 边界），
     行中提及与近似名字不命中。
   6 既有会话起始 skill＋/compact 前置仍照常放行（reset_required 行为不变）。
+  7 duplicate_release 优先于 reset_forbidden（台账已存在时第一闸）。
+  8 reset_forbidden 先于 split_required（会话起始 skill 多行/超体积＋to-spec 行＋
+    重置前置的双命中）。
 """
 import tempfile
 from pathlib import Path
 
 import harness
 from fake_herdr import FakeHerdr
-from helpers import DISPLAY, LAUNCH, NAME, SCREEN, tmp_env
+from helpers import ANCHOR as ANCHOR_SRC, DISPLAY, LAUNCH, NAME, SCREEN, tmp_env
 
 # 期望值独立声明：生产侧只有 turn.py 的 MIDWAY_SKILL_RE，本清单是测试的外部真值。
 MIDWAY_SKILLS = ("to-spec", "to-tickets")
@@ -189,6 +192,29 @@ def main():
             r = run_case(prompt, ("/compact",), "start-compact", td, w)
             _assert_allowed(r, w, prompt, ("/compact",))
     print("6 session-start skill + /compact prestep: unchanged")
+
+    # 7 duplicate_release 优先于 reset_forbidden：同 id 已有台账时第一闸先报
+    with tempfile.TemporaryDirectory() as td:
+        w = _world()
+        r = run_case(ANCHOR_SRC, (), "forbid-dup", td, w)
+        assert r.rc == 0 and r.result["ok"], r.result
+        w2 = _world()
+        r = run_case("$to-spec 182", ("/compact",), "forbid-dup", td, w2)
+        assert r.rc == 1 and r.result["error"]["kind"] == "duplicate_release", r.result
+        assert w2.hc_calls == [] and w2.sends == [], (w2.hc_calls, w2.sends)
+    print("7 duplicate_release takes precedence over reset_forbidden")
+
+    # 8 reset_forbidden 先于 split_required：会话起始 skill 多行/超体积＋to-spec 行＋重置前置
+    double_hits = (
+        ("/wayfinder #7\n请绘图\n/to-spec 182", "/to-spec"),
+        ("/wayfinder " + "x" * 800 + "\n/to-tickets 7", "/to-tickets"),
+    )
+    for i, (prompt, command) in enumerate(double_hits):
+        with tempfile.TemporaryDirectory() as td:
+            w = _world()
+            r = run_case(prompt, ("/new",), "forbid-split-%d" % i, td, w)
+            _assert_forbidden(r, w, command, "/new")
+    print("8 reset_forbidden reported before split_required on double hit")
 
     print("ALL RESET-FORBIDDEN TESTS PASSED")
 

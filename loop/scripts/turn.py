@@ -59,10 +59,6 @@ class SkillTrigger:
         return self.command[1:]
 
 
-# 兼容既有调用点/导出的名字（ADR-0004）。
-SessionStartTrigger = SkillTrigger
-
-
 def _find_trigger(regex, text):
     m = regex.search(text)
     if m is None:

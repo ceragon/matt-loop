@@ -42,7 +42,7 @@ from errors import DispatchError  # noqa: E402
 from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402
 from journal import Journal  # noqa: E402
 from turn import (  # noqa: E402
-    SessionStartTrigger, cut_turn, find_midway_trigger,
+    SkillTrigger, cut_turn, find_midway_trigger,
     find_session_start_trigger, fold_hits, generate_short_task_name,
     normalize_paste, strip_echo, utf16_units, verbatim_present,
 )
@@ -432,6 +432,14 @@ def is_reset_prestep(command):
     return bool(parts) and parts[0] in RESET_PRESTEP_WORDS
 
 
+def reset_presteps(presteps):
+    """挑出前置里的重置命令（去首尾空白、保给出次序）；判据见 is_reset_prestep。
+
+    静态禁重置闸、纪律闸与前置计划共用的唯一形状（#188 审查）。
+    """
+    return [raw.strip() for raw in presteps if is_reset_prestep(raw)]
+
+
 def prestep_specs(request, route):
     """前置按序计划（ADR-0029 S3）：可重复、按给出次序逐条产 spec，不设上限。
 
@@ -439,11 +447,12 @@ def prestep_specs(request, route):
     （create/revive）只跳过重置命中，其余前置（如 /model）照跑。
     纯函数：无 I/O、不碰台账。
     """
+    reset_commands = reset_presteps(request.prestep)
     specs = []
     for raw in request.prestep:
         command = raw.strip()
-        reset = is_reset_prestep(command)
-        specs.append(Prestep(command=command, skipped=reset and route.is_fresh))
+        specs.append(Prestep(command=command,
+                             skipped=route.is_fresh and command in reset_commands))
     return tuple(specs)
 
 
@@ -1361,7 +1370,7 @@ class Admitted:
     """admit 阶段产出：本轮提示词文本、起始 skill 命中、首个非空行、锚点、sha 与落盘路径。"""
 
     text: str
-    session_start: SessionStartTrigger | None
+    session_start: SkillTrigger | None
     first_line: str
     anchor: str
     sha: str
@@ -1382,7 +1391,7 @@ def check_reset_forbidden(normalized, presteps):
     midway = find_midway_trigger(normalized)
     if midway is None:
         return
-    conflicting = [raw.strip() for raw in presteps if is_reset_prestep(raw)]
+    conflicting = reset_presteps(presteps)
     if not conflicting:
         return
     raise DispatchError(
@@ -1582,7 +1591,7 @@ def preflight(state, herdr):
 def discipline(state, admitted):
     """阶段 4 discipline（ADR-0004；ADR-0029 S3 改认前置重置命中）。"""
     request = state.request
-    has_reset = any(is_reset_prestep(cmd) for cmd in request.prestep)
+    has_reset = bool(reset_presteps(request.prestep))
     if not has_reset and not state.route.is_fresh:
         hit = admitted.session_start
         if hit is not None:

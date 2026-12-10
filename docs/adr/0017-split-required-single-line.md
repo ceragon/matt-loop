@@ -4,6 +4,12 @@ status: accepted
 
 # 会话起始 skill 命令行超体积/多行拒发（split_required）
 
+> 补记（#188，2026-12-10）：决定 5 的优先级链补入 `reset_forbidden`——
+> 参数类错误 → `duplicate_release` → `reset_forbidden` → `split_required` → 一切
+> 目标态错误（含 `reset_required`）。`reset_forbidden` 拦 `to-spec`／`to-tickets`
+> 带重置前置，详见 [ADR-0004](0004-session-start-skills-require-reset.md) 的
+> 2026-12-10 补记；本 ADR 的 `split_required` 判据与闸值不变。
+
 > 注记（ADR-0029）：决定 4 提到的 `--reset` 与 `--expect-proc` 已退役——重置／切
 > 模型统一为可重复的 `--prestep`（S3），身份不再靠 `--expect-proc` 旁证（S4）。
 > split_required 闸、命令轮严格单行、「与重置前置独立」的判定口径不变。

@@ -41,7 +41,7 @@ _Avoid_: 任务、作业
 _Avoid_: 预检
 
 **前置命令**（Pre-step）:
-主任务发送前、在同一目标会话上按给出次序先发的字面斜杠命令，用可重复的 `--prestep` 逐条给出（如 `/clear` `/new` `/compact` 或 `/model <名字>`，调用方按目标 agent 认哪个挑）；每条等落定（idle/done＋屏幕静置）再发下一条，最后发主任务。放行一并授权全部前置＋主任务；前置字面透传、不断轮、不落 run_record。重置闸只认首词精确等于 `/clear` `/new` `/compact`（区分大小写、带参数也算）；新鲜会话逐条跳过重置命中。无 `--prestep` 即无前置。
+主任务发送前、在同一目标会话上按给出次序先发的字面斜杠命令，用可重复的 `--prestep` 逐条给出（如 `/clear` `/new` `/compact` 或 `/model <名字>`，调用方按目标 agent 认哪个挑）；每条等落定（idle/done＋屏幕静置）再发下一条，最后发主任务。放行一并授权全部前置＋主任务；前置字面透传、不断轮、不落 run_record。重置命中判据只认首词精确等于 `/clear` `/new` `/compact`（区分大小写、带参数也算，见 ADR-0029）；新鲜会话逐条跳过重置命中，这是会话起始 skill 的 `reset_required` 口径；但 `to-spec`／`to-tickets` 的中途 skill 禁忌 `reset_forbidden` 不因新鲜或 `--launch` 而豁免（见**中途 skill**与 ADR-0004 的 #188 补记）。无 `--prestep` 即无前置。
 _Avoid_: 清屏、预处理、开场 prompt
 
 **会话起始 skill**（Session-Start Skill）:
