@@ -4,6 +4,13 @@ status: accepted
 
 # 一轮管线：`run(request, deps) → Outcome`，直线阶段加 `RunState`
 
+> 补记（#188，2026-12-10）：决定 3 的静态闸序补入 `reset_forbidden`——
+> `duplicate_release` → `reset_forbidden` → `split_required`；`reset_forbidden`
+> 拦 `to-spec`／`to-tickets` 带重置前置，详见
+> [ADR-0004](0004-session-start-skills-require-reset.md) 的 2026-12-10 补记。
+> 决定 3 其余闸序（含 `split_required` 先于 `reset_required`）与「一张表驱动
+> 测试覆盖全部先后与双命中」不变。
+
 > 注记（ADR-0029）：决定 1 的「20 个 flag」与七个时间旋钮收成 `Timing` 随 S1 改判
 > ——六个时间旋钮（`extract_timeout` 已先由 ADR-0027 退役）改常量、`--loop-dir` 改由
 > `TMPDIR` 推导，`Timing` 类、`Request.loop_dir` 与台账 `params` 段删除；终态 flag

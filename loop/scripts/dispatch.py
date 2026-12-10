@@ -79,6 +79,9 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     其前另有静态形态闸 split_required（ADR-0017，#61）：命中触发器且归一化 UTF-16
     码元 >700 或含内部换行（尾部换行不算）时，在工具查找/hc get 之前拒发（退出码 2、
     零发送零副作用、id 不消耗），先于 reset_required、不分 agent、与前置命令独立。
+    更前还有中途 skill 重置禁忌闸 reset_forbidden（ADR-0004 的 #188 补记）：提示词
+    行首命中 to-spec／to-tickets 且任一前置首词命中重置时拒发（退出码 2、零发送、
+    id 不消耗），不设新鲜会话豁免，hints 只给去掉前置后用同一放行 id 重试。
   - 首发只用 --if idle；被拒（status_mismatch）且 hc get 复核为 done 时，
     再核一次非 working/blocked 后不带 --if 补发一次（被拒时零字节进入，不算重发）。
     永不 --force，不碰 hc keys。

@@ -4,7 +4,7 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 ## error 返回契约
 
-失败退出码 1；参数/配置类错误退出码 2（argparse 报错无 JSON；`reset_required`、`split_required`、`launch_required`、`display_name_required`、`bad_args` 是预检拒发，退出码 2、有 JSON）。result/stdout 字段契约见 SKILL.md「返回契约」。argparse 拒绝与 `python_too_old` 自举失败不走统一交付出口：前者无 JSON，后者只向 stdout 输出不含 `release_id` 的 error，不写结果文件、不发 webhook。统一交付出口的时序与例外见「通知投影与 webhook」。
+失败退出码 1；参数/配置类错误退出码 2（argparse 报错无 JSON；`reset_required`、`reset_forbidden`、`split_required`、`launch_required`、`display_name_required`、`bad_args` 是预检拒发，退出码 2、有 JSON）。result/stdout 字段契约见 SKILL.md「返回契约」。argparse 拒绝与 `python_too_old` 自举失败不走统一交付出口：前者无 JSON，后者只向 stdout 输出不含 `release_id` 的 error，不写结果文件、不发 webhook。统一交付出口的时序与例外见「通知投影与 webhook」。
 
 过程细节与部分状态一律进台账（`runs/<放行id>.json`，路径由放行 id 推导）：`phase`/`task_name`/`target`/`target_address`/`prestep`/`turn`/`status`/`chars`/`elapsed_s`/`prompt_sha256`/`anchor`/`run_record`/`raw_record`/`turn_record`。前置部分状态逐条看台账 `prestep`（`command`、是否 `skipped`、`send`/`done_at` 收据，标明「前置已发／主任务未发」）；命名会话部分状态 `launched`（本轮已建终端）、`launch_sent`（启动命令已发）、`workspace`（`adopted`/`failed`）、`adopt_reason`（`app_closed`/`keep_error`/`no_pane`/`space_not_found`/`select_error`）、`pane_adopted`（pane 落地部分状态；keep 落地复核通过即报）、`reset_skipped`（新鲜会话被跳过的重置命令列表）；显示名 `display_name`（本轮传入显示名，尝试过 rename 就带）、`display_name_warning`（rename 失败告警，reason：`rename_error`/`rename_mismatch`/`no_tab`，不丢放行）；空间定位 `space`（本轮传入 `--space` 请求值）、`space_selected`（解析出的目标空间 id，解析成功才带）、`space_landed`（pane 实际落进的空间 id，落地复核通过才带）、`space_restore`（还原选中结果：`restored`/`user_switched`/`not_needed`/`failed`）；同名替换 `replace_intent`（旧名字/地址/app/状态/turn/时间）、`replace_kill`（`ok:true` 回执或 `ok:false` 的错误类别与 message）、`replace_finished_at`（观察到旧地址 finished 的时间）、`replace_new_address`（新建终端地址）、`replace_recheck`（复核发现的变化与观察）、`replace_error`（读数/等待失败）。已知完整性标记时（台账有 `complete` 键）result 另带 `complete`/`complete_reason`（回读后发生的错误不丢已判定的回读标记，只涉 `echo_degraded`／`whole_segment`／`truncated`）。
 
@@ -17,6 +17,7 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 | `python_too_old` | 解释器低于 3.10 且 uv 自举失败（uv 探不到或重 exec 失败） | 装 3.10+ 解释器，或装 uv（脚本自动经 `uv run --no-python-downloads` 重跑） |
 | `duplicate_release` | 该放行 id 已有台账/落盘 | 查台账；重发须用户重新放行、新 id |
 | `reset_required` | 提示词行首调用会话起始 skill、前置里没有重置命中（首词精确等于 `/clear`／`/new`／`/compact`，区分大小写、带参也算）且目标 `turn != 0`（或缺失）；在 `hc get`＋身份检查之后、写台账前拒发，零发送 | 补 `--prestep "/clear"`（或 `"/new"`／`"/compact"`，按目标 agent 认哪个挑）用**同一放行 id** 重试（id 不消耗）；闸无豁免旗标，用户要求「不清会话」不构成豁免——把具体重置命令（留上下文用 `/compact`）亮给用户确认，用户拒绝一切重置则停轮呈报；清单见 SKILL.md「会话起始 skill」，词法边界见下文 |
+| `reset_forbidden` | 提示词行首命中中途 skill（`to-spec`／`to-tickets`，`/`、`$` 双前缀，词法边界同会话起始 skill）且任一 `--prestep` 首词精确等于 `/compact`／`/clear`／`/new`（区分大小写、带参也算）；`duplicate_release` 之后、`split_required` 之前静态拒发，零 herdr 调用、零发送（退出码 2，id 不消耗）；带 `--launch` 的新建/复活/替换轮同样拒发，无豁免 | 去掉重置前置后用**同一放行 id** 重试；`to-spec`／`to-tickets` 须延续当前窗口，窗口将满时停下呈报用户（ADR-0004）。残留边界：先单独发一轮重置、再发不带前置的中途 skill，静态闸看不到；正文内嵌重置不扫——识别责任在调用方 |
 | `split_required` | 提示词行首命中会话起始 skill 且归一化 UTF-16 码元 >700 或含内部换行（尾部换行不算；归一化＝CRLF/CR→`\n`、tab→4 空格）；两种前缀共用 loop 发送上限；`hc get`/领养前静态拒发，零发送零副作用（退出码 2，id 不消耗） | 改提示词文件为单行命令（只带短参数）用**同一放行 id** 重试；长正文请用户重新放行、新 id 下一轮发；纪律见 SKILL.md「会话起始 skill」 |
 | `bad_args` | 静态旗标错误：`--launch`/`--cwd` 单传（须成对）；创建时 `--target` 不是合法会话名（1–32 位 a-z0-9-_，t 号保留；replace 同样要求 `--target` 是合法会话名，t 号不可）；`--display-name` 非法（空、超 64 字符、含换行或控制字符）；`--space` 空/纯空白、名重名命中多个空间（`--space` 缺失由 argparse 拒，无 JSON）；`--prestep` 空/纯空白、含换行、去空白后不以 `/` 开头；`--prompt-file` 与 `--prompt-text` 同传（二选一；都不传由 argparse 拒，无 JSON）。写台账前拒发（退出码 2，id 不消耗；名重名在领养解析时发现，预检路径同样零发送、id 不消耗） | 改正旗标用同一放行 id 重试；`--target` 推荐传会话名（成品字面量、照抄不拼装） |
 | `launch_required` | 目标 not_found/finished/空闲 shell，需创建/复活却没传 `--launch`（＋`--cwd`）；写台账前拒发，零发送（退出码 2，id 不消耗） | 补 `--launch <shell 启动命令> --cwd <目录>` 用**同一放行 id** 重试；创建参数须随放行一并贴出（SKILL.md） |
@@ -70,13 +71,14 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 ### 预检顺序
 
-预检顺序：`duplicate_release` → `split_required`（静态，先于工具查找）→ 分流（`hc get`，含身份判据）→ `launch_required` → `display_name_required` → 核 pane/补领养（既有/复活路径）＋app/`--space` 预检（替换路径），均写台账前 → 会话起始 skill 纪律（创建/替换/复活视同 turn 0 豁免）→ 写台账 → 前置 → 主任务。台账 launch/adopt/naming 各 phase（等 shell、发启动、等 agent、领养中、设显示名各步），失败部分状态进台账。
+预检顺序：`duplicate_release` → `reset_forbidden` → `split_required`（两者静态，先于工具查找）→ 分流（`hc get`，含身份判据）→ `launch_required` → `display_name_required` → 核 pane/补领养（既有/复活路径）＋app/`--space` 预检（替换路径），均写台账前 → 会话起始 skill 纪律（创建/替换/复活视同 turn 0 豁免）→ 写台账 → 前置 → 主任务。台账 launch/adopt/naming 各 phase（等 shell、发启动、等 agent、领养中、设显示名各步），失败部分状态进台账。
 
 ### 会话起始 skill 纪律
 
 - **行首调用**：任一行开头允许空格或 tab，随后是 `/` 或 `$` 紧贴 SKILL.md 清单中的名字，区分大小写。斜杠调用的名字后须为行尾或非词字符且非连字符，所以 `/wayfinder#7` 命中，`/implement-foo` 不命中。美元调用的名字后须为行尾、空格或 tab，所以 `$implement-spec 182` 命中，`$wayfinder#7`、`$implement.sh`、`$implementing`、`$Implement` 不命中。行中提及不触发。首处命中决定报错的前缀、完整名字与行号。
 - **静态形态闸**：两种调用均将 CRLF/CR 归一为 LF、tab 展为 4 空格，按归一化全文计 UTF-16 码元（含尾部换行）。超过 700 码元，或去掉所有尾部 LF 后仍含换行，报 `split_required`。此检查在 `duplicate_release` 之后、工具查找与 `hc get` 之前，零 herdr 调用；对新鲜会话和带重置前置的调用同样生效。700 码元单行可通过形态闸。
 - **重置闸**：目标身份、状态与分流检查通过后，创建、替换、复活轮或精确整数 `turn == 0` 的会话直接放行。其他会话须有已放行的重置前置（首词精确等于 `/new`、`/clear` 或 `/compact`，区分大小写，可带参数）；否则写台账前报 `reset_required`，消息带实际调用、行号和当前 turn，零发送、id 不消耗。两道闸双命中先报 `split_required`。调用方按目标选择前缀与重置命令，脚本逐字发送。`/compact` 留摘要也算重置。中途 skill 复用旧会话时请省略重置前置，以保留会话上下文。
+- **中途 skill 禁重置（#188）**：`to-spec`／`to-tickets` 不在会话起始清单内，不触发 `reset_required`；但无论目标 turn 多少、是否带 `--launch`，只要行首命中且前置含重置命中（`/compact`、`/clear`、`/new`，含带参）就报 `reset_forbidden`，位置在 `duplicate_release` 之后、`split_required` 之前。`/compact` 在会话起始 skill 场景仍是合规重置（留摘要可接受），在 `to-spec`／`to-tickets` 窗口内一并禁止；ask-matt smart-zone 的压缩出口在本工作流不适用，窗口将满时停下呈报用户。闸窄（只认 `to-spec`／`to-tickets`）而纪律宽（`tdd`、`code-review`、`retro` 等其他中途 skill 同样不得清会话或带重置前置），见 ADR-0004。残留边界：先单独发一轮重置、再发不带前置的中途 skill，静态闸看不到「上一轮压缩过」；提示词正文内嵌的重置命令行也不扫。不引入跨轮状态或正文扫描。
 
 ### 发送门
 

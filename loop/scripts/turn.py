@@ -22,10 +22,19 @@ def _strip_ws(s):
 
 # ADR-0004：两种前缀共用清单。斜杠沿用旧边界（/wayfinder#7 算调用），
 # 美元前缀只认完整名字（以行尾或空格/tab 分隔参数）。
+def _line_start_skill_re(names):
+    """行首 skill 触发器的唯一词法边界（ADR-0004；#188 中途 skill 复用）。"""
+    return re.compile(
+        rf"^[ \t]*(/{names}(?![\w-])|\${names}(?=[ \t]|$))",
+        re.MULTILINE)
+
+
 _SESSION_START_NAMES = r"(?:implement-spec|implement|wayfinder|grill-with-docs)"
-SESSION_START_RE = re.compile(
-    rf"^[ \t]*(/{_SESSION_START_NAMES}(?![\w-])|\${_SESSION_START_NAMES}(?=[ \t]|$))",
-    re.MULTILINE)
+SESSION_START_RE = _line_start_skill_re(_SESSION_START_NAMES)
+# 中途 skill（#188）：与会话起始 skill 共用行首/前缀/词法边界，但不参与重置豁免，
+# 反而禁止任何重置前置（延续 grill→spec→tickets 的同一窗口）。
+_MIDWAY_SKILL_NAMES = r"(?:to-spec|to-tickets)"
+MIDWAY_SKILL_RE = _line_start_skill_re(_MIDWAY_SKILL_NAMES)
 
 
 def generate_short_task_name(release_id: str) -> str:
@@ -35,7 +44,9 @@ def generate_short_task_name(release_id: str) -> str:
 
 
 @dataclass(frozen=True)
-class SessionStartTrigger:
+class SkillTrigger:
+    """行首 skill 调用：完整命令（含前缀）与所在行号，两类触发器形状相同。"""
+
     command: str
     lineno: int
 
@@ -48,12 +59,21 @@ class SessionStartTrigger:
         return self.command[1:]
 
 
-def find_session_start_trigger(text):
-    """返回首个行首会话起始 skill 调用及其行号，否则 None。"""
-    m = SESSION_START_RE.search(text)
+def _find_trigger(regex, text):
+    m = regex.search(text)
     if m is None:
         return None
-    return SessionStartTrigger(m.group(1), text.count("\n", 0, m.start()) + 1)
+    return SkillTrigger(m.group(1), text.count("\n", 0, m.start()) + 1)
+
+
+def find_session_start_trigger(text):
+    """返回首个行首会话起始 skill 调用及其行号，否则 None。"""
+    return _find_trigger(SESSION_START_RE, text)
+
+
+def find_midway_trigger(text):
+    """返回首个行首中途 skill（to-spec／to-tickets）调用及其行号，否则 None。"""
+    return _find_trigger(MIDWAY_SKILL_RE, text)
 
 
 def normalize_paste(text):
