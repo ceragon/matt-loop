@@ -1607,7 +1607,7 @@ def discipline(state, admitted):
                     hint = ('Codex 推荐 --prestep "/new"，也接受 /clear 或 /compact'
                             '（保留摘要），补上前置后用同一放行 id 重试')
                 else:
-                    hint = ("补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new，"
+                    hint = ("补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new／/compact，"
                             "claude 认 /clear，codex 认 /new／/clear）后用同一放行 id 重试")
                 raise DispatchError(
                     "reset_required",

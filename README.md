@@ -111,7 +111,8 @@ Safety contract highlights:
 
 - A prompt is sent only with a unique, explicit **release id**; one release
   runs exactly one round.
-- Session-start skills (e.g. `/wayfinder` for Claude or `$wayfinder` for Codex CLI) require a fresh
+- Session-start skills (e.g. `/wayfinder` for Claude, `$wayfinder` for Codex CLI,
+  or `/skill:wayfinder` for pi) require a fresh
   (`turn == 0`, or freshly created/replaced/revived) or explicitly reset session;
   otherwise the round is refused.
 - Named sessions are always visible in the herdr-app workspace (adoption is a

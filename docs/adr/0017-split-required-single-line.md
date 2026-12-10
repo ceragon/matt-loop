@@ -4,6 +4,10 @@ status: accepted
 
 # 会话起始 skill 命令行超体积/多行拒发（split_required）
 
+> 注记（#190，2026-12-10）：会话起始 skill／中途 skill 的触发器新增第三前缀
+> `/skill:`（pi），它同样通过本 ADR 的 `split_required` 单行/体积闸；判据与闸值不变。
+> 详见 [ADR-0004](0004-session-start-skills-require-reset.md) 的 2026-12-10 #190 补记。
+
 > 补记（#188，2026-12-10）：决定 5 的优先级链补入 `reset_forbidden`——
 > 参数类错误 → `duplicate_release` → `reset_forbidden` → `split_required` → 一切
 > 目标态错误（含 `reset_required`）。`reset_forbidden` 拦 `to-spec`／`to-tickets`
