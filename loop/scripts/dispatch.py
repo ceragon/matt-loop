@@ -247,6 +247,15 @@ def try_json(s):
         return None
 
 
+def tool_timeout_error(argv0, timeout_s):
+    """命令超时的统一错误（message／hints 是运行时契约；测试假世界复用同一事实源）。"""
+    return DispatchError(
+        "tool_timeout",
+        f"{argv0} 子进程超过护栏 {timeout_s:.0f} 秒未退出",
+        ["目标或模型可能挂起；本轮已停止，未再发送任何内容"],
+    )
+
+
 def run_cmd(argv, timeout_s):
     try:
         return subprocess.run(
@@ -265,11 +274,7 @@ def run_cmd(argv, timeout_s):
             ["确认 PATH；某些机器非交互 shell 的 PATH 不全，脚本已探常见工具目录"],
         )
     except subprocess.TimeoutExpired:
-        raise DispatchError(
-            "tool_timeout",
-            f"{argv[0]} 子进程超过护栏 {timeout_s:.0f} 秒未退出",
-            ["目标或模型可能挂起；本轮已停止，未再发送任何内容"],
-        )
+        raise tool_timeout_error(argv[0], timeout_s)
 
 
 def hc_json(hc_bin, args, timeout_s, run=None):

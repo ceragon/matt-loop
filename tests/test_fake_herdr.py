@@ -249,6 +249,7 @@ def main():
 
     # 19 故障键守卫：命令名拼错/模式拼错/不适用组合在声明阶段抛错
     for bad in [lambda: FakeHerdr().fail("sned", "error"),
+                lambda: FakeHerdr().slow("sned", 1.0),            # 慢命令同样受守卫
                 lambda: FakeHerdr().delay("terminal.keep", "land_afterr"),
                 lambda: FakeHerdr().fail("get", "bogus_mode"),
                 lambda: FakeHerdr().fail("get", "noop"),          # 只读命令无 noop
