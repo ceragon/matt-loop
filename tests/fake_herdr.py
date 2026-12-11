@@ -4,9 +4,9 @@ FakeHerdr 持有终端、空间、标签页、窗格四类领域状态，对外�
 .app_json 两个命令层入口，与 Deps 的两个命令层字段一一对应。领域状态只经
 场景方法构造、经入口读写；返回前过契约一致性检查（contract.check）。
 
-场景靠方法构造；故障与延迟共用「命令、模式、参数」三元组旋钮（命令名必须来自
-真实命令词汇表，拼错在声明阶段抛错）；外部干扰是命名世界事件方法。
-构造器里不再有一排布尔。
+场景靠方法构造；故障／延迟／慢命令旋钮都按命令名定位（nth 定位第几次调用，
+1 起，缺省每次；命令名必须来自真实命令词汇表，拼错在声明阶段抛错）；外部干扰是
+命名世界事件方法。构造器里不再有一排布尔。
 
 fake 说 dict、不说 argv/stdout；错误映射由 test_command_parse.py 守住。
 """
@@ -42,6 +42,7 @@ class FakeHerdr:
         self._launch = None          # (启动命令文本, 效果)
         self._fails = []             # 故障旋钮声明（命令, 模式, 参数）
         self._delays = []            # 延迟旋钮声明（同形）
+        self._slows = []             # 慢命令旋钮声明（命令, 时长秒, nth）
         self._pending_panes = {}     # address -> 落地倒计时（每次 ls 减一）
         self._pending_kills = {}     # address -> 结束倒计时（每次 get 减一，kill 延迟落地）
         self._kill_receipt = None    # 事件：下一次 kill 返回这份畸形回执
@@ -151,7 +152,7 @@ class FakeHerdr:
                           for a in terminals]})
         return tb_id
 
-    # ---- 旋钮：故障与延迟共用「命令、模式、参数」三元组 ----
+    # ---- 旋钮：故障／延迟／慢命令（均按命令名定位，nth 定位第几次调用） ----
 
     # noop（命令成功但效果不落地）只对写命令有意义；只读命令声明即报错。
     _NOOP_OK = frozenset({"send", "label", "rm", "kill", "terminal.keep",
@@ -182,6 +183,31 @@ class FakeHerdr:
         self._delays.append({"command": command, "mode": mode, "after": after,
                              "nth": nth, "n": 0})
 
+    def slow(self, command, seconds, *, nth=None):
+        """慢命令旋钮：该次 hc 命令耗时 seconds 秒。调用方护栏短于它时按
+        tool_timeout 失败（与 run_cmd 超时同形、同文案），护栏不短于它则正常返回。
+        nth 定位第几次该命令调用才挂慢（1 起，缺省每次），与 fail 的 nth 同形。
+        用于钉「不同阶段传不同查询护栏」：同一命令在不同阶段可有不同护栏。"""
+        self._guard_key(command)
+        self._slows.append({"command": command, "seconds": seconds,
+                            "nth": nth, "n": 0})
+
+    @staticmethod
+    def _nth_knobs(knobs, command):
+        """按命令名筛选旋钮，并按调用次数计 n；nth 命中（或未设）才 yield。"""
+        for k in knobs:
+            if k["command"] != command:
+                continue
+            k["n"] += 1
+            if k["nth"] is not None and k["n"] != k["nth"]:
+                continue
+            yield k
+
+    def _slow(self, command, timeout_s):
+        for k in self._nth_knobs(self._slows, command):
+            if timeout_s < k["seconds"]:
+                raise dispatch.tool_timeout_error("hc", timeout_s)
+
     # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋3 个 do）。
     _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "rm",
                             "kill", "status", "ls", "space.select",
@@ -199,12 +225,7 @@ class FakeHerdr:
     def _fault(self, command, side):
         """error 模式当场抛错；返回本次调用是否 noop。"""
         noop = False
-        for k in self._fails:
-            if k["command"] != command:
-                continue
-            k["n"] += 1
-            if k["nth"] is not None and k["n"] != k["nth"]:
-                continue
+        for k in self._nth_knobs(self._fails, command):
             if k["mode"] == "error":
                 msg = k["message"] or ("%s refused（故障旋钮）" % command)
                 if side == "hc":
@@ -303,6 +324,7 @@ class FakeHerdr:
         self.hc_calls.append(list(args))
         cmd = args[0]
         self.command_log.append(("hc", cmd))
+        self._slow(cmd, timeout_s)
         noop = self._fault(cmd, "hc")
         if cmd == "get":
             d = self._require(args[1])
