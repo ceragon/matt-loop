@@ -22,8 +22,12 @@ from errors import DispatchError  # noqa: E402
 # 命令护栏（网关不 import 分发脚本，避免反向依赖）：hc send 会等人未写完的草稿
 # （draft_wait 默认 60 秒），护栏须大于它；hc get / hc read 是即时查询，30 秒足够宽；
 # hc wait 子进程护栏 = 本次 --timeout + 余量。
+# 前置落定阶段（等 /compact 等命令收尾）的 hc get / read 例外：压缩期间查询可能长时间
+# 不返回，30 秒即时查询护栏会把慢查询误判成挂起（#192）。该档只由调用方按阶段显式
+# 传入，网关不按命令名或墙钟自动切档。
 SEND_GUARD_S = 120.0
 QUERY_GUARD_S = 30.0
+SETTLE_QUERY_GUARD_S = 1800.0
 WAIT_GUARD_MARGIN_S = 30.0
 
 # 区分「调用方没传」与「传了合法值 None」（original 可为 None：没有选中空间）。
@@ -311,9 +315,12 @@ class Herdr:
 
     # ---- 会话簇 ----
 
-    def session(self, target):
-        """hc get；找不到抛 NotFound，不返回 None。"""
-        return self._get(target, op="session")
+    def session(self, target, *, guard_s=QUERY_GUARD_S):
+        """hc get；找不到抛 NotFound，不返回 None。
+
+        guard_s 是本次查询护栏：默认即时查询档；前置落定阶段由调用方传
+        SETTLE_QUERY_GUARD_S（#192）。"""
+        return self._get(target, op="session", guard_s=guard_s)
 
     def create_session(self, name, cwd):
         raw = self._hc(
@@ -399,14 +406,15 @@ class Herdr:
                        timeout + WAIT_GUARD_MARGIN_S, op="wait_change")
         return Change.from_raw(raw)
 
-    def read(self, target, lines):
-        """回读文本；缺 text 键按输出层失败抛 HerdrFailure（不静默返回 None）。"""
-        return self.readback(target, lines).text
+    def read(self, target, lines, *, guard_s=QUERY_GUARD_S):
+        """回读文本；缺 text 键按输出层失败抛 HerdrFailure（不静默返回 None）。
+        guard_s 同 session：默认即时查询档，前置落定阶段传 SETTLE_QUERY_GUARD_S。"""
+        return self.readback(target, lines, guard_s=guard_s).text
 
-    def readback(self, target, lines):
+    def readback(self, target, lines, *, guard_s=QUERY_GUARD_S):
         """回读的文本＋完整原始结果（台账记 complete/how/why 用）。"""
         raw = self._hc(["read", target, "--lines", str(lines)],
-                       QUERY_GUARD_S, op="read")
+                       guard_s, op="read")
         text = raw.get("text") if isinstance(raw, dict) else None
         if not isinstance(text, str):
             raise HerdrFailure(
@@ -502,8 +510,9 @@ class Herdr:
             raise self._failure(e, op=op, source="app", stage=stage,
                                partial=partial) from e
 
-    def _get(self, target, *, op, stage=None, partial=None):
-        raw = self._hc(["get", target], QUERY_GUARD_S, op=op, stage=stage,
+    def _get(self, target, *, op, stage=None, partial=None,
+             guard_s=QUERY_GUARD_S):
+        raw = self._hc(["get", target], guard_s, op=op, stage=stage,
                        partial=partial)
         return Session.from_raw(raw)
 

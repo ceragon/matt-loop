@@ -39,7 +39,7 @@ from pathlib import Path
 # 与分发脚本同目录；直跑/经 importlib 加载时都能导入兄弟模块。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from errors import DispatchError  # noqa: E402
-from herdr import Herdr, HerdrFailure, NotFound  # noqa: E402
+from herdr import SETTLE_QUERY_GUARD_S, Herdr, HerdrFailure, NotFound  # noqa: E402
 from journal import Journal  # noqa: E402
 from turn import (  # noqa: E402
     SkillTrigger, cut_turn, find_midway_trigger,
@@ -711,18 +711,19 @@ def do_send(state, herdr, text):
 def reset_settle(deps, herdr, target):
     """前置落定复核：idle/done 且屏幕连续 SETTLE_CHECKS 次静置不变。
     /clear 是本地命令、可能不进 working/不增 turn，故用屏幕内容稳定而非 turn 判据。
-    屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。"""
+    屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。
+    这里的 get／read 属落定阶段，用 SETTLE_QUERY_GUARD_S（1800 秒，#192）。"""
     prev = None
     for _ in range(SETTLE_CHECKS):
         deps.sleep(SETTLE_SECONDS)
-        g = herdr.session(target)
+        g = herdr.session(target, guard_s=SETTLE_QUERY_GUARD_S)
         guard(g,
               exited=DispatchError("target_exited", "前置落定复核时目标终端已结束", []),
               error=DispatchError("target_error", "前置落定复核时目标自报 error", []))
         state = g.status_state
         if state not in ("idle", "done"):
             return False
-        screen = herdr.read(target, READ_LINES)
+        screen = herdr.read(target, READ_LINES, guard_s=SETTLE_QUERY_GUARD_S)
         if prev is not None and screen != prev:
             return False
         prev = screen
@@ -732,9 +733,12 @@ def reset_settle(deps, herdr, target):
 def wait_for_reset(deps, herdr, target, deadline):
     """等前置（/new /clear /compact /model）落定：短轮询 hc get 至 idle/done，再屏幕静置复核。
     不要求 turn 增长（/clear、/model 可能不增 turn）。前置不抽取、不落 run_record。
-    轮询骨架走 poll（ADR-0020 决定 8）；落定判据在本函数里（idle/done＋屏幕静置）。"""
+    轮询骨架走 poll（ADR-0020 决定 8）；落定判据在本函数里（idle/done＋屏幕静置）。
+    等待期间的查询用 SETTLE_QUERY_GUARD_S（1800 秒，#192）：护栏放宽的是单次查询，
+    不是墙钟——poll 的截止检查只在每轮开始前做，静置复核内部不检查，故本票不保证
+    严格 3600 秒上限（缺口另议）。"""
     def step():
-        g = herdr.session(target)
+        g = herdr.session(target, guard_s=SETTLE_QUERY_GUARD_S)
         guard(g,
               exited=DispatchError("target_exited", "前置期间目标终端已结束",
                                    ["hc get 查看 reason"]),
