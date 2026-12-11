@@ -49,12 +49,12 @@ def world(screen=SCREEN):
 
 
 def timeout_clock():
-    """墙钟超时场景专用虚拟时钟：每次 monotonic 读推进 2500 秒（仍不真睡）。
+    """墙钟超时场景专用虚拟时钟：每次 monotonic 读推进 11000 秒（仍不真睡）。
 
-    2500 的理由：小于单轮墙钟上限 3600，截止点后的第一次轮询仍能走一步；
-    第二次读累计越过 3600，超时在 1–2 次轮询内触发，不刷爆快照命令流。
+    11000 的理由：小于单轮墙钟上限 21600（6 小时），截止点后的第一次轮询仍能走一步；
+    两次读累计越过 21600，超时在 1–2 次轮询内触发，不刷爆快照命令流。
     """
-    return harness.VirtualClock(read_step=2500.0)
+    return harness.VirtualClock(read_step=11000.0)
 
 
 def argv(td, rid, extra=()):

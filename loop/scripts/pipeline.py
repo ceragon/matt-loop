@@ -111,7 +111,7 @@ def translate(failure, rules):
 # 回读范围（ADR-0013）：网关 read/readback 的 lines 实参共用这一份。
 READ_LINES = 1000
 # 单轮等待常量（ADR-0029 决定 5）：S1 删掉时间旋钮后固定为已裁定的生产默认值。
-WALL_CLOCK_S = 3600.0        # 一轮墙钟上限；前置与主任务同值，发送成功起计、不重置
+WALL_CLOCK_S = 21600.0       # 一轮墙钟上限（6 小时）；前置与主任务同值，发送成功起计、不重置
 CHECK_IN_S = 180.0           # hc wait 每次 check-in
 SETTLE_SECONDS = 10.0        # 落定复核每次静置
 SETTLE_CHECKS = 2            # 落定复核次数
@@ -549,6 +549,20 @@ def dialog_error(session):
 # ---------------------------------------------------------------- 等待小件
 
 
+def _main_wall_clock_timeout():
+    """主任务墙钟到点的既有 timeout 出口（等待与落定复核共用同一文案）。"""
+    return DispatchError(
+        "timeout", "墙钟超时：目标会话仍在工作",
+        ["原文未取回；可稍后用 hc read 查看，或经用户放行后另起一轮"])
+
+
+def _prestep_wall_clock_timeout():
+    """前置墙钟到点的既有 timeout 出口（轮询与落定复核共用同一文案）。"""
+    return DispatchError(
+        "timeout", "前置墙钟超时：目标仍未落定",
+        ["主任务未发送；本轮已停止，可经用户放行后另起一轮"])
+
+
 def poll(deps, step, *, deadline, interval, on_timeout):
     """重复的轮询骨架（ADR-0020 决定 8）：到 deadline 抛调用方给的 on_timeout；
     step 返回 None 表示继续，返回非 None 即返回值；每轮未落定后 sleep(interval)。
@@ -597,11 +611,7 @@ def wait_for_result(deps, herdr, target, baseline, deadline):
     while True:
         remaining = deadline - deps.monotonic()
         if remaining <= 0:
-            raise DispatchError(
-                "timeout",
-                "墙钟超时：目标会话仍在工作",
-                ["原文未取回；可稍后用 hc read 查看，或经用户放行后另起一轮"],
-            )
+            raise _main_wall_clock_timeout()
         t = min(CHECK_IN_S, remaining)
         try:
             w = herdr.wait_change(target, t)
@@ -630,7 +640,7 @@ def wait_for_result(deps, herdr, target, baseline, deadline):
             if state == "error":
                 raise DispatchError("target_error", "目标自报 error", ["到目标会话屏幕前查看"])
             if state in ("idle", "done") and (w.turn or 0) > baseline:
-                outcome = settle(deps, herdr, target, w.turn)
+                outcome = settle(deps, herdr, target, w.turn, deadline)
                 if outcome is not None:
                     return outcome
                 continue
@@ -643,17 +653,23 @@ def wait_for_result(deps, herdr, target, baseline, deadline):
               error=DispatchError("target_error", "目标自报 error", ["到目标会话屏幕前查看"]))
         state = g.status_state
         if state in ("idle", "done") and (g.turn or 0) > baseline:
-            outcome = settle(deps, herdr, target, g.turn)
+            outcome = settle(deps, herdr, target, g.turn, deadline)
             if outcome is not None:
                 return outcome
 
 
-def settle(deps, herdr, target, wait_turn):
+def settle(deps, herdr, target, wait_turn, deadline):
     """落定复核：静置 SETTLE_SECONDS 后 hc get，连续 SETTLE_CHECKS 次
-    状态仍 idle/done 且 turn 不变才算落定。回到 working 等则返回 None 继续等。"""
+    状态仍 idle/done 且 turn 不变才算落定。回到 working 等则返回 None 继续等。
+    每次静置后与每次查询返回后检查墙钟截止：到点即抛 timeout（墙钟超时），
+    不再判成功；在途查询允许自己返回，不中断。"""
     for _ in range(SETTLE_CHECKS):
         deps.sleep(SETTLE_SECONDS)
+        if deps.monotonic() >= deadline:
+            raise _main_wall_clock_timeout()
         g = _await_session(herdr, target)
+        if deps.monotonic() >= deadline:
+            raise _main_wall_clock_timeout()
         guard(g,
               exited=DispatchError("target_exited", "落定复核时目标终端已结束", []),
               error=DispatchError("target_error", "落定复核时目标自报 error", []))
@@ -708,15 +724,21 @@ def do_send(state, herdr, text):
     return resent.raw, True
 
 
-def reset_settle(deps, herdr, target):
+def reset_settle(deps, herdr, target, deadline):
     """前置落定复核：idle/done 且屏幕连续 SETTLE_CHECKS 次静置不变。
     /clear 是本地命令、可能不进 working/不增 turn，故用屏幕内容稳定而非 turn 判据。
     屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。
-    落定阶段的 get／read 用 PRESTEP_QUERY_GUARD_S（见 loop/REFERENCE.md）。"""
+    落定阶段的 get／read 用 PRESTEP_QUERY_GUARD_S（见 loop/REFERENCE.md）。
+    每次静置后与每次查询返回后检查墙钟截止：到点即抛 timeout（前置墙钟超时），
+    不再复核、不再判落定；在途查询允许自己返回，不中断。"""
     prev = None
     for _ in range(SETTLE_CHECKS):
         deps.sleep(SETTLE_SECONDS)
+        if deps.monotonic() >= deadline:
+            raise _prestep_wall_clock_timeout()
         g = herdr.session(target, guard_s=PRESTEP_QUERY_GUARD_S)
+        if deps.monotonic() >= deadline:
+            raise _prestep_wall_clock_timeout()
         guard(g,
               exited=DispatchError("target_exited", "前置落定复核时目标终端已结束", []),
               error=DispatchError("target_error", "前置落定复核时目标自报 error", []))
@@ -724,6 +746,8 @@ def reset_settle(deps, herdr, target):
         if state not in ("idle", "done"):
             return False
         screen = herdr.read(target, READ_LINES, guard_s=PRESTEP_QUERY_GUARD_S)
+        if deps.monotonic() >= deadline:
+            raise _prestep_wall_clock_timeout()
         if prev is not None and screen != prev:
             return False
         prev = screen
@@ -734,8 +758,10 @@ def wait_for_reset(deps, herdr, target, deadline):
     """等前置（/new /clear /compact /model）落定：短轮询 hc get 至 idle/done，再屏幕静置复核。
     不要求 turn 增长（/clear、/model 可能不增 turn）。前置不抽取、不落 run_record。
     轮询骨架走 poll（ADR-0020 决定 8）；落定判据在本函数里（idle/done＋屏幕静置）。
-    落定阶段的查询用 PRESTEP_QUERY_GUARD_S（见 loop/REFERENCE.md）；护栏放宽的是
-    单次查询而非墙钟，故不保证严格 3600 秒上限。"""
+    落定阶段的查询用 PRESTEP_QUERY_GUARD_S（见 loop/REFERENCE.md）；截止由 poll 每轮
+    开始前与 reset_settle 每次静置/查询返回后检查：到点即停止推进（不再复核、不再发
+    下一条前置）。在途查询允许自己返回，故实际停轮点可能晚于 6 小时（最多一次查询
+    护栏），不承诺严格上限。"""
     def step():
         g = herdr.session(target, guard_s=PRESTEP_QUERY_GUARD_S)
         guard(g,
@@ -743,15 +769,13 @@ def wait_for_reset(deps, herdr, target, deadline):
                                    ["hc get 查看 reason"]),
               error=DispatchError("target_error", "前置期间目标自报 error",
                                   ["到目标会话屏幕前查看"]))
-        if g.status_state in ("idle", "done") and reset_settle(deps, herdr, target):
+        if g.status_state in ("idle", "done") and reset_settle(deps, herdr, target, deadline):
             return True
         # working 或屏幕仍在变（/clear 重绘 / /compact 收尾）：继续短轮询。
         return None
 
     poll(deps, step, deadline=deadline, interval=RESET_POLL_S,
-         on_timeout=DispatchError(
-             "timeout", "前置墙钟超时：目标仍未落定",
-             ["主任务未发送；本轮已停止，可经用户放行后另起一轮"]))
+         on_timeout=_prestep_wall_clock_timeout())
 
 
 # 等 shell / 等 agent 的 get 同是 (session, None)，文案不同，故各一张小表。
@@ -1703,8 +1727,8 @@ def name_tab(state, herdr):
 def send_prestep(state, herdr):
     """阶段 8 send_prestep（ADR-0029 S3）：按序逐条发前置，每条等落定再发下一条。
 
-    所有前置共用一个 3600 秒墙钟截止（主任务墙钟另从发送成功起计）；新鲜会话
-    逐条跳过重置命中并记 `reset_skipped`（只记被跳过的），其余照发。台账
+    所有前置共用一个 21600 秒（6 小时）墙钟截止（主任务墙钟另从发送成功起计）；
+    新鲜会话逐条跳过重置命中并记 `reset_skipped`（只记被跳过的），其余照发。台账
     `prestep` 逐条记字面命令、是否跳过与发送/落定收据。
     """
     request = state.request
