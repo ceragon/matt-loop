@@ -11,14 +11,22 @@
   4 前置已发、主任务拒发：台账该前置有 send＋done_at 收据。
   5 前置落定复核：屏幕一直变→前置墙钟 timeout、主任务未发；先变后静置→落定 done。
   6 多条前置按给出次序逐条发、每条恰一次，主任务最后一条。
-  7 所有前置共用一个 3600 秒墙钟：首条落定后第二条仍按同一截止点超时（主任务未发）。
+  7 所有前置共用一个 21600 秒（6 小时）墙钟：首条落定后第二条仍按同一截止点超时（主任务未发）。
   8 受理期三条机械校验：空/纯空白、含换行、去空白后不以 / 开头 → bad_args、零发送、id 不消耗。
 """
 import tempfile
 from pathlib import Path
 
 import harness
-from helpers import PROMPT, SCREEN, world, timeout_clock, tmp_env
+from helpers import PROMPT, SCREEN, world, tmp_env
+
+
+class _PrestepWallClock(harness.VirtualClock):
+    """前置墙钟场景：每次静置（SETTLE_SECONDS）推进 6000 秒，两次静置累计 12000 秒；
+    第一条前置可落定，累计越过 21600 秒后下一条（或下一轮）超时。"""
+
+    def sleep(self, s):
+        self.t += 6000.0 if s == harness.pipeline.SETTLE_SECONDS else s
 
 
 def _argv(td, rid, presteps=()):
@@ -108,7 +116,7 @@ def main():
     w.screen_sequence("t99", ["变一", "变二", "变三"])
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(_argv(td, "prestep-settle-change", ["/clear"]),
-                        world=w, env=tmp_env(td), clock=timeout_clock())
+                        world=w, env=tmp_env(td), clock=_PrestepWallClock())
     assert r.rc == 1 and r.result["error"]["kind"] == "timeout", r.result
     assert w.sends == [("t99", "/clear", True)], w.sends   # 主任务未发
     assert r.ledger["phase"] == "error:timeout", r.ledger
@@ -135,11 +143,11 @@ def main():
     print("6 multiple presteps: ordered, each sent exactly once ok")
 
     # 7 所有前置共用同一墙钟截止：首条落定耗掉大半后，第二条按同一截止点超时。
-    # 每条独立计时的实现会让第二条重新获得 3600 秒并成功，本断言即红。
+    # 每条独立计时的实现会让第二条重新获得 21600 秒并成功，本断言即红。
     w = world()
     with tempfile.TemporaryDirectory() as td:
         r = harness.run(_argv(td, "prestep-shared-wall", ["/clear", "/model opus"]),
-                        world=w, env=tmp_env(td), clock=timeout_clock())
+                        world=w, env=tmp_env(td), clock=_PrestepWallClock())
     assert r.rc == 1 and r.result["error"]["kind"] == "timeout", r.result
     assert w.sends == [("t99", "/clear", True), ("t99", "/model opus", True)], w.sends
     assert ("t99", PROMPT, True) not in w.sends, w.sends   # 主任务未发
