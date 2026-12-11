@@ -42,6 +42,7 @@ class FakeHerdr:
         self._launch = None          # (启动命令文本, 效果)
         self._fails = []             # 故障旋钮声明（命令, 模式, 参数）
         self._delays = []            # 延迟旋钮声明（同形）
+        self._slows = []             # 慢命令旋钮声明（命令, 时长秒, nth）
         self._pending_panes = {}     # address -> 落地倒计时（每次 ls 减一）
         self._pending_kills = {}     # address -> 结束倒计时（每次 get 减一，kill 延迟落地）
         self._kill_receipt = None    # 事件：下一次 kill 返回这份畸形回执
@@ -182,6 +183,28 @@ class FakeHerdr:
         self._delays.append({"command": command, "mode": mode, "after": after,
                              "nth": nth, "n": 0})
 
+    def slow(self, command, seconds, *, nth=None):
+        """慢命令旋钮：该次 hc 命令耗时 seconds 秒。调用方护栏短于它时按
+        tool_timeout 失败（与 run_cmd 超时同形、同文案），护栏不短于它则正常返回。
+        nth 定位第几次该命令调用才挂慢（1 起，缺省每次），与 fail 的 nth 同形。
+        用于钉「不同阶段传不同查询护栏」：同一命令在不同阶段可有不同护栏。"""
+        self._guard_key(command)
+        self._slows.append({"command": command, "seconds": seconds,
+                            "nth": nth, "n": 0})
+
+    def _slow(self, command, timeout_s):
+        for k in self._slows:
+            if k["command"] != command:
+                continue
+            k["n"] += 1
+            if k["nth"] is not None and k["n"] != k["nth"]:
+                continue
+            if timeout_s < k["seconds"]:
+                raise dispatch.DispatchError(
+                    "tool_timeout",
+                    "hc 子进程超过护栏 %.0f 秒未退出" % timeout_s,
+                    ["目标或模型可能挂起；本轮已停止，未再发送任何内容"])
+
     # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋3 个 do）。
     _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "rm",
                             "kill", "status", "ls", "space.select",
@@ -303,6 +326,7 @@ class FakeHerdr:
         self.hc_calls.append(list(args))
         cmd = args[0]
         self.command_log.append(("hc", cmd))
+        self._slow(cmd, timeout_s)
         noop = self._fault(cmd, "hc")
         if cmd == "get":
             d = self._require(args[1])
