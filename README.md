@@ -30,13 +30,13 @@ Without herdr, `loop` cannot send anything.
 
 Before the first use, run [`setup`](./skills/setup/SKILL.md) once.
 
-It checks herdr, Python, and whether the executor has Matt Pocock's skills. If something is missing, it shows the steps and waits for approval before installing. If the target repo has not been configured for Matt Pocock's skills, it asks you to run `setup-matt-pocock-skills` once. That skill configures the issue tracker, triage labels, and domain docs. It does not install the skills.
+The caller should preferably be a bot product such as DS Bot or Grok Bot. The executor must be a CLI agent such as Claude Code, Codex, or Pi. Setup asks which CLI agent the user commonly uses as the executor, then guides the user or the user's agent to install Herdr and to install Matt Pocock's skills on that executor. Setup is complete only when Herdr is available, the runtime is ready, the executor is such a CLI agent with Matt Pocock's skills, and the target repo no longer needs `setup-matt-pocock-skills`. If the caller is not a bot product, or does not have `loop`, Matt Pocock's skills, and `advisor`, say the experience may be worse. That preference does not by itself make setup incomplete. `setup-matt-pocock-skills` configures the issue tracker, triage labels, and domain docs. It does not install the skills.
 
 ## Why these skills exist
 
 A plain pipe can move text. It does not say which engineering skill to run, and it does not help the user decide how to answer the executor.
 
-- **setup** makes the dependencies visible before the first round: herdr, the runtime, and Matt Pocock's skills.
+- **setup** guides installation before the first round, and finishes only when Herdr, the runtime, and Matt Pocock's skills on the CLI executor are in place.
 - **loop** carries each approved prompt into the herdr session and brings the reply back unchanged.
 - **advisor** turns that reply into a discussion with the user: what the executor asked, what the executor recommends, and what the caller recommends, with the reason.
 
@@ -44,7 +44,7 @@ A plain pipe can move text. It does not say which engineering skill to run, and 
 
 ### setup
 
-- **[setup](./skills/setup/SKILL.md)**: Run once before first use. Checks herdr, Python, and whether the executor has Matt Pocock's skills. Points at `setup-matt-pocock-skills` when the target repo is not configured yet.
+- **[setup](./skills/setup/SKILL.md)**: Run once before first use. Guides installation of Herdr and of Matt Pocock's skills on the CLI executor. Complete only when the required checks pass. The caller should preferably be a bot product such as DS Bot or Grok Bot.
 
 ### loop
 
