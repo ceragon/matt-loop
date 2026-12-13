@@ -6,6 +6,8 @@ tracker.
 
 ## Agent bootstrap checklist (agents: read this first)
 
+First use: run the `setup` skill (`setup/SKILL.md`). It covers this checklist, and also checks that the executor has Matt Pocock's skills. Without those skills the pipe can still send ordinary prompts, but it is no longer this workflow.
+
 An executable decision list for any caller agent picking up this repo. Probe in
 order; **when anything is missing, present the full steps to the user and wait
 for explicit approval before installing** — scriptable parts may then run
@@ -131,6 +133,8 @@ Safety contract highlights:
 
 ```
 loop/            the skill: SKILL.md, REFERENCE.md, scripts/
+setup/           first-use check: herdr, Python, and Matt Pocock skills
+advisor/         how the caller discusses the executor reply with the user
 docs/adr/        architecture decision records (in Chinese)
 docs/agents/     issue-tracker and triage conventions for agents
 GLOSSARY.md      domain vocabulary (in Chinese)
