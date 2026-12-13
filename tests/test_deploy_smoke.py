@@ -2,8 +2,8 @@
 """test_deploy_smoke.py — 部署冒烟门（ADR-0021 决定 7）。
 
 跑法：python3 tests/test_deploy_smoke.py
-部署单元是 `loop/` 整目录（脚本须整目录同步）：dispatch.py 的兄弟模块必须随行。
-本守卫把 loop/ 整目录拷到临时位置，在那里跑分发脚本 `--help`，必须成功——
+部署单元是 `skills/loop/` 整目录（脚本须整目录同步）：dispatch.py 的兄弟模块必须随行。
+本守卫把 skills/loop/ 整目录拷到临时位置，在那里跑分发脚本 `--help`，必须成功——
 漏拷兄弟模块在 CI 就红，不到副本上才炸。
 
 自证：另拷一份、故意删掉一个兄弟模块（turn.py），该副本必须跑不通；
@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-LOOP_DIR = Path(__file__).resolve().parent.parent / "loop"
+LOOP_DIR = Path(__file__).resolve().parent.parent / "skills" / "loop"
 DISPATCH_REL = Path("scripts") / "dispatch.py"
 # 自证用的兄弟模块：A 片新增，dispatch 直接 import。
 SIBLING_TO_DROP = Path("scripts") / "turn.py"

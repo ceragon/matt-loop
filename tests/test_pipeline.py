@@ -20,7 +20,7 @@ import json
 import tempfile
 from pathlib import Path
 
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 import pipeline
 from fake_herdr import FakeHerdr
 from helpers import PROMPT, SCREEN, world, result_fields, tmp_env, loop_root

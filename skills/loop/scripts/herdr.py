@@ -23,7 +23,7 @@ from errors import DispatchError  # noqa: E402
 # （draft_wait 默认 60 秒），护栏须大于它；hc get / hc read 是即时查询，30 秒足够宽；
 # hc wait 子进程护栏 = 本次 --timeout + 余量。
 # 前置落定阶段的查询用 PRESTEP_QUERY_GUARD_S，只由调用方按阶段显式传入，网关不按
-# 命令名或墙钟自动切档；两档护栏及理由见 loop/REFERENCE.md「发送与前置」。
+# 命令名或墙钟自动切档；两档护栏及理由见 skills/loop/REFERENCE.md「发送与前置」。
 SEND_GUARD_S = 120.0
 QUERY_GUARD_S = 30.0
 PRESTEP_QUERY_GUARD_S = 1800.0
@@ -318,7 +318,7 @@ class Herdr:
         """hc get；找不到抛 NotFound，不返回 None。
 
         guard_s 是本次查询护栏：默认即时查询档，前置落定阶段传
-        PRESTEP_QUERY_GUARD_S（两档见 loop/REFERENCE.md）。"""
+        PRESTEP_QUERY_GUARD_S（两档见 skills/loop/REFERENCE.md）。"""
         return self._get(target, op="session", guard_s=guard_s)
 
     def create_session(self, name, cwd):
@@ -407,7 +407,7 @@ class Herdr:
 
     def read(self, target, lines, *, guard_s=QUERY_GUARD_S):
         """回读文本；缺 text 键按输出层失败抛 HerdrFailure（不静默返回 None）。
-        guard_s 同 session（两档见 loop/REFERENCE.md）。"""
+        guard_s 同 session（两档见 skills/loop/REFERENCE.md）。"""
         return self.readback(target, lines, guard_s=guard_s).text
 
     def readback(self, target, lines, *, guard_s=QUERY_GUARD_S):

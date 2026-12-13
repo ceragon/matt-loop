@@ -2,7 +2,7 @@
 """test_command_literals_ratchet.py — 命令字面量棘轮守卫（G1，#109，ADR-0021 决定 4）。
 
 跑法：python3 tests/test_command_literals_ratchet.py
-扫描 `loop/scripts/dispatch.py`：herdr 命令字面量一律不许出现。G2 迁会话簇、
+扫描 `skills/loop/scripts/dispatch.py`：herdr 命令字面量一律不许出现。G2 迁会话簇、
 G3 迁空间簇后白名单已清空，终态片删除常量与陈旧/容忍分支，改为**无条件断言**
 （ADR-0021 决定 4）；此后任何新增命令字面量直接红，无豁免路径。
 
@@ -17,7 +17,7 @@ import ast
 import collections
 from pathlib import Path
 
-DISPATCH = Path(__file__).resolve().parent.parent / "loop" / "scripts" / "dispatch.py"
+DISPATCH = Path(__file__).resolve().parent.parent / "skills" / "loop" / "scripts" / "dispatch.py"
 
 
 def command_literal(call):

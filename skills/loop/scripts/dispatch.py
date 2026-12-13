@@ -201,7 +201,7 @@ def handle_old_python():
 if sys.version_info < (3, 10):
     handle_old_python()
 
-# 兄弟模块（部署单元是 loop/scripts/ 整目录）。依赖方向 dispatch → pipeline →
+# 兄弟模块（部署单元是 skills/loop/scripts/ 整目录）。依赖方向 dispatch → pipeline →
 # {herdr, turn, errors}，无环；pipeline 不 import 本脚本。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline  # noqa: E402
@@ -416,7 +416,7 @@ def notify_projection(result):
 
 
 def default_webhook_env_path():
-    """webhook 凭据文件的默认位置：`scripts/` 同级（部署单元 loop/ 目录下）。
+    """webhook 凭据文件的默认位置：`scripts/` 同级（部署单元 skills/loop/ 目录下）。
     由本文件位置推导，不依赖 cwd——从任何工作目录运行都读同一个文件。"""
     return Path(__file__).resolve().parent.parent / "webhook.env"
 
