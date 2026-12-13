@@ -733,7 +733,7 @@ def reset_settle(deps, herdr, target, deadline):
     """前置落定复核：idle/done 且屏幕连续 SETTLE_CHECKS 次静置不变。
     /clear 是本地命令、可能不进 working/不增 turn，故用屏幕内容稳定而非 turn 判据。
     屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。
-    落定阶段的 get／read 用 PRESTEP_QUERY_GUARD_S（见 loop/REFERENCE.md）。
+    落定阶段的 get／read 用 PRESTEP_QUERY_GUARD_S（见 skills/loop/REFERENCE.md）。
     复核入口（静置前）与每次静置后、每次查询返回后检查墙钟截止：到点即抛
     timeout（前置墙钟超时），不再复核、不再判落定；在途查询允许自己返回，不中断。"""
     prev = None
@@ -761,7 +761,7 @@ def wait_for_reset(deps, herdr, target, deadline):
     """等前置（/new /clear /compact /model）落定：短轮询 hc get 至 idle/done，再屏幕静置复核。
     不要求 turn 增长（/clear、/model 可能不增 turn）。前置不抽取、不落 run_record。
     轮询骨架走 poll（ADR-0020 决定 8）；落定判据在本函数里（idle/done＋屏幕静置）。
-    落定阶段的查询用 PRESTEP_QUERY_GUARD_S（见 loop/REFERENCE.md）；截止由 poll 每轮
+    落定阶段的查询用 PRESTEP_QUERY_GUARD_S（见 skills/loop/REFERENCE.md）；截止由 poll 每轮
     开始前与 reset_settle 复核入口/每次静置/查询返回后检查：到点即停止推进（不再复核、
     不再发下一条前置）。在途查询允许自己返回，故实际停轮点可能晚于 6 小时（最多一次
     查询护栏），不承诺严格上限。"""

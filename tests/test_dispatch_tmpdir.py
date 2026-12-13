@@ -7,7 +7,7 @@ tempfile.gettempdir()/loop。不新增 env 名、不新增注入点。
 import tempfile
 from pathlib import Path
 
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 from harness import dispatch
 import pipeline
 

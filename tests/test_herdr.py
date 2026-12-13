@@ -5,7 +5,7 @@
 只经 `Herdr(deps)` 与 FakeHerdr 的命令级缝断言外部行为：网关说领域事实，
 命令时序停在 FakeHerdr 的 command_log 观察面；不断言网关私有方法。
 """
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path 并导出 dispatch）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path 并导出 dispatch）
 from harness import dispatch
 from fake_herdr import FakeHerdr
 from errors import DispatchError

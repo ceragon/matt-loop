@@ -2,7 +2,7 @@
 """test_journal.py — 台账文件 Journal 表驱动单测（④journal，#113，ADR-0022）。
 
 跑法：python3 tests/test_journal.py
-缝：loop/scripts/journal.py 的五个方法直调，只看文件行为（不碰管线、不碰 FakeHerdr）：
+缝：skills/loop/scripts/journal.py 的五个方法直调，只看文件行为（不碰管线、不碰 FakeHerdr）：
   1 open：建 runs 目录、写首版、只调一次（「消耗放行 id」的唯一动作）；
   2 phase：每次调用一次原子落盘、合并字段、name=None 只补字段不改 phase；
   3 fact：每次调用一次原子落盘、键值可经 get 读回；
@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 import journal
 from errors import DispatchError
 

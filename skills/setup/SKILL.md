@@ -35,7 +35,7 @@ description: 首次使用 loop 之前运行一次：检查 herdr、Python，以�
 
 检查 `command -v python3`（需要 3.10 或更新）和 `command -v uv`。`python3` 低于 3.10 时，脚本会经 `uv run --no-python-downloads` 自举，所以 `uv` 是自举路径，不是可选项。缺 `python3`、版本低于 3.10、或缺 `uv` → 把安装步骤交给用户，等同意。
 
-把整个 `loop/` 目录放到调用方选用的位置（`SKILL.md`、`REFERENCE.md`、`scripts/` 一起）。只有需要 webhook 唤醒时，才把 `webhook.env` 放到 `scripts/` 旁边并填入自己的值，权限 `chmod 600`。不要提交凭据，也不要读出或复述其中的密钥。
+把整个 `skills/loop/` 目录放到调用方选用的位置（`SKILL.md`、`REFERENCE.md`、`scripts/` 一起）。只有需要 webhook 唤醒时，才把 `webhook.env` 放到 `scripts/` 旁边并填入自己的值，权限 `chmod 600`。不要提交凭据，也不要读出或复述其中的密钥。
 
 脚本本身零配置，不调模型。没有抽取后端要设置。
 

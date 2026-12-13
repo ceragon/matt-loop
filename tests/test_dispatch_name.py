@@ -7,7 +7,7 @@
 import re
 import sys
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent.parent / "loop" / "scripts"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "skills" / "loop" / "scripts"))
 from dispatch import generate_short_task_name
 
 # 期望形态（独立于生成实现）：hc 任务名允许 a-z0-9._-，生成本身只用这 8 位十六进制。

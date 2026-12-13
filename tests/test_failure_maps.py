@@ -10,7 +10,7 @@
 命令阶段是 launch_failed，在前置与主任务阶段是 send_refused / hc_failed）由同一张
 send 阶段表按 stage 各自钉住（#133 R2）。
 """
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 import pipeline
 from herdr import HerdrFailure
 

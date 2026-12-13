@@ -11,7 +11,7 @@ import io
 import tempfile
 from pathlib import Path
 
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 from harness import dispatch
 from helpers import argv, world
 

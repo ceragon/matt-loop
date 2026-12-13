@@ -8,7 +8,7 @@ S4 判据：herdr 认得出前台程序＝`hc get` 的 `status.app` 非空；不
 kind，不读 `argv[0]`／`foreground.name`。认不出前台不静默拒发，呈报
 `session_occupied` 且文案写明「herdr 认不出这个前台程序」。
 """
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 from harness import dispatch
 from herdr import Session
 from types import SimpleNamespace

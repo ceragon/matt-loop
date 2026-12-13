@@ -1,6 +1,6 @@
 """harness.py — 唯一 harness（T3，ADR-0016 决定 9）。
 
-唯一知道 loop/scripts 位置的地方：加载时放进 sys.path 并导出 dispatch。
+唯一知道 skills/loop/scripts 位置的地方：加载时放进 sys.path 并导出 dispatch。
 run(...) 只做一件事：装配依赖对象、调用分发脚本入口、把返回码与产物整理成
 测试可断言的东西。不解释业务含义。
 
@@ -16,7 +16,7 @@ import sys
 import types
 from pathlib import Path
 
-_SCRIPTS = Path(__file__).resolve().parent.parent / "loop" / "scripts"
+_SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "loop" / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 import dispatch  # noqa: E402,F401  （导出给测试文件）
@@ -68,7 +68,7 @@ def run(argv, *, world, env=None, locate=None, http_open=None,
     TMPDIR：本地记录根由生产同一推导从它得到（TMPDIR/loop），不落到真实 /tmp/loop。
     locate/http_open/run_cmd/proxy_resolution：可选依赖覆盖；clock 缺省虚拟时钟。
     webhook_env_path：凭据文件路径；缺省指到隔离 TMPDIR 下（不存在），测试不碰
-    真实 checkout 里可能存在的 loop/webhook.env。
+    真实 checkout 里可能存在的 skills/loop/webhook.env。
     返 SimpleNamespace：rc、stdout、stderr、result（stdout JSON）、
     ledger（落盘 JSON，存在才读）、各产物路径与 loop_dir。
     """

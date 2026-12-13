@@ -15,7 +15,7 @@
 """
 import types
 
-import harness  # noqa: F401  （把 loop/scripts 放进 sys.path）
+import harness  # noqa: F401  （把 skills/loop/scripts 放进 sys.path）
 import pipeline
 from errors import DispatchError
 from herdr import Session

@@ -25,7 +25,7 @@ body:
       label: Steps to reproduce
       description: The command line (with placeholders for paths and ids) and the sequence of rounds that led to the problem.
       placeholder: |
-        python3 loop/scripts/dispatch.py --target <terminal> --release-id <id> --prompt-file <path> …
+        python3 skills/loop/scripts/dispatch.py --target <terminal> --release-id <id> --prompt-file <path> …
     validations:
       required: true
   - type: input
