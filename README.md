@@ -1,5 +1,7 @@
 # matt-loop
 
+English | [简体中文](./README.zh-CN.md)
+
 Skills that drive [Matt Pocock's skills](https://github.com/mattpocock/skills) through a herdr pipe.
 
 matt-loop sends a prompt the user has approved into a herdr session, waits for the executor to settle, and returns the reply text. Compared with a plain pipe, its point is that those prompts call Matt Pocock's engineering skills. Without that skill set, the pipe can still send ordinary prompts, but it is no longer this workflow.
