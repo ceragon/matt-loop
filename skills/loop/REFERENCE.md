@@ -28,7 +28,7 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 | `launch_failed` | 创建/替换/复活失败：hc run 失败（含 `name_taken` 并发竞态映射）、打标签失败、启动命令发送失败、等 shell/等 agent 超时或终端死亡；台账带部分状态（`launched`/`launch_sent`）。创建路径等就绪在领养之后，超时/死亡同样带台账 `workspace:"adopted"`/`pane_adopted:true`（会话已可见）。替换轮的 message 另说明「旧终端已关」及「新终端是否已建」 | 告知用户；经放行后另起一轮。`name_taken`＝同名 live 终端存在，不接管抢名者；创建路径不建不 kill |
 | `not_idle` | 预检不过，未发送；替换路径在开账后、kill 前复核发现变化也抛 `not_idle`（零 kill，id 已消耗） | 整理成选项卡告知用户 |
 | `send_refused` | 前置或主任务 hc 拒发且 done 补发不适用或仍失败；看台账 `prestep` 逐条收据判断哪些前置已发 | 同上 |
-| `dialog_blocked` | 目标停在弹框（审批/提问/认证）。创建路径等 agent 就绪时卡弹框：领养先于等就绪，会话已可见（台账 `workspace:"adopted"`＋`pane_adopted:true`），主任务未发、放行 id 消耗 | 告知用户去目标屏幕前处理（会话已可见于 herdr-app 目标空间）；不按键、不代答；处理后用**新放行 id** 重新发起（走既有路径） |
+| `dialog_blocked` | 目标停在弹框（审批/提问/认证），或 Codex 前置按一次回车后又见工作树选择框。创建路径等 agent 就绪时卡弹框：领养先于等就绪，会话已可见（台账 `workspace:"adopted"`＋`pane_adopted:true`），主任务未发、放行 id 消耗 | 告知用户去目标屏幕前处理（会话已可见于 herdr-app 目标空间）；不再按键、不代答；处理后用**新放行 id** 重新发起（走既有路径） |
 | `timeout` | 墙钟到点（前置或主任务），目标仍未落定 | 告知用户；前置超时则主任务未发、原文未取回 |
 | `not_started` / `target_exited` / `target_error` | 发出后未开工 / 程序退出 / 自报 error | 告知用户 |
 | `missing_tool` | `hc` 在 PATH 与常见目录都找不到 | 安装 herdr 或修 PATH；装好后同 id 重试 |
@@ -43,7 +43,9 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 ### 发送与前置
 
-原文照发、每条前置与主任务各发送成功恰一次（被拒后的复核补发仍算同一次）、永不 `--force`、不碰 `hc keys`、sha256 记账（只进台账）。等待常量固定、无覆盖口：主任务墙钟 21600 秒（6 小时，发送成功起计），所有前置共用另一个 21600 秒（6 小时）截止，check-in 180 秒，落定静置复核 10 秒 × 2 次。前置命令可重复、按序、字面透传，与主任务共用同一发送门，任一步发不出即整轮停。前置不落 run_record；新鲜会话逐条跳过重置命中（台账 `reset_skipped` 只记被跳过的命令、`prestep` 逐条记字面命令），其余前置（如 `/model`）照跑；`/model` 不能替代重置。启动命令是命令不是提示词：不落 run_record，占前置发送槽。
+原文照发、每条前置与主任务各发送成功恰一次（被拒后的复核补发仍算同一次）、永不 `--force`、sha256 记账（只进台账）。等待常量固定、无覆盖口：主任务墙钟 21600 秒（6 小时，发送成功起计），所有前置共用另一个 21600 秒（6 小时）截止，check-in 180 秒，落定静置复核 10 秒 × 2 次。前置命令可重复、按序、字面透传，与主任务共用同一发送门，任一步发不出即整轮停。前置不落 run_record；新鲜会话逐条跳过重置命中（台账 `reset_skipped` 只记被跳过的命令、`prestep` 逐条记字面命令），其余前置（如 `/model`）照跑；`/model` 不能替代重置。启动命令是命令不是提示词：不落 run_record，占前置发送槽。
+
+**Codex 工作树选择框（#201）**。推荐 `--prestep "/clear"`。Codex 0.178 在 Git 仓库执行 `/new` 时可能弹框，`/new` 仍按原文发送。前置落定复核时，若 `hc get` 报 `status.app=codex` 且状态为 idle/done，脚本只读当前屏（`hc read --lines 0`）。仅当同一屏同时包含 `Where should the new conversation run?`、`Use current Git worktree` 和 `Create new Git worktree`（第三处也接受 `git`）时，才用 `hc keys <target> enter` 选默认第 1 项，留在当前工作树。每条前置至多按一次，沿用原截止时间重新做两次静置复核。若再见该框，报 `dialog_blocked`，不发后续前置或主任务。其他场景不用 `hc keys`，状态为 blocked 时仍直接停轮。
 
 查询护栏分两档：前置落定阶段（`wait_for_reset` 的 `hc get`、`reset_settle` 的 `hc get`／`hc read`）用 1800 秒；其余即时查询（主任务等待、创建就绪、发送被拒后的复核、领养、keep、rename 等）仍是 30 秒。理由：`/compact` 压缩期间查询可能长时间不返回，30 秒即时查询护栏会把一次慢查询误判成「目标或模型挂起」并停轮（#192）；超过 1800 秒仍立即停轮、不重试。查询护栏与墙钟仍是两个独立失败面：落定复核在复核入口（静置前）、每次静置后与每次查询返回后检查截止，到点即停止推进（不再复核、不再发下一条前置、不再发主任务、不再判成功）；在途查询允许自己返回，故实际停轮可能晚于 6 小时（最多一次查询护栏），**不承诺严格 6 小时上限**。
 
