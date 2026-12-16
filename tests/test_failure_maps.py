@@ -174,6 +174,15 @@ def main():
     passed(pipeline._ADOPT_OPEN_RULES, failure("focus", None, "app_failed", source="app"))
     print("11 op/stage isolation: failures outside a table pass through ok")
 
+    check(pipeline._PRESTEP_RULES, [
+        (failure("press_enter", None, "unavailable"),
+         ("hc_failed", "hc keys 失败：boom", ["h1"])),
+        (failure("press_enter", None, "missing_tool"), None),
+        (failure("press_enter", None, "tool_timeout"), None),
+        (failure("press_enter", None, "hc_output"), None),
+    ])
+    print("12 prestep table: Enter command failure mapped, process failures pass through")
+
     print("ALL FAILURE MAP TESTS PASSED")
 
 
