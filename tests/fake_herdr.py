@@ -37,6 +37,7 @@ class FakeHerdr:
         self.hc_calls = []           # 每次 hc 调用的完整 args
         self.app_calls = []          # 每次 app 调用的完整 args
         self.command_log = []        # 跨 hc/app 命令时序日志：("hc", cmd) / ("app", cmd, do 子命令)
+        self._history = {}           # address -> 当前屏之前的历史文本
         self._screens = {}           # address -> read 屏幕文本
         self._screen_seq = {}        # address -> 待消费屏幕序列（read 逐次取一条）
         self._launch = None          # (启动命令文本, 效果)
@@ -114,9 +115,10 @@ class FakeHerdr:
         """场景方法：改终端绑定名（构造名字换绑的竞态；None＝解绑）。"""
         self._terminals[address]["name"] = name
 
-    def screen(self, address, text):
-        """场景方法：摆 read 回读的屏幕文本。"""
+    def screen(self, address, text, *, history=""):
+        """摆当前屏与可选历史；只有 read --lines N（N > 0）才能看到历史。"""
         self._screens[address] = text
+        self._history[address] = history
 
     def screen_sequence(self, address, texts):
         """场景方法：摆一串屏幕文本，read 逐次消费一条；序列耗尽后重复最后一条。
@@ -208,8 +210,8 @@ class FakeHerdr:
             if timeout_s < k["seconds"]:
                 raise dispatch.tool_timeout_error("hc", timeout_s)
 
-    # 假世界实现的命令面（dispatch 实际调用的 8 个 hc 子命令＋3 个 app 子命令＋3 个 do）。
-    _SUPPORTED = frozenset({"get", "run", "label", "send", "wait", "read", "rm",
+    # 假世界实现的命令面（dispatch 实际调用的 9 个 hc 子命令＋3 个 app 子命令＋3 个 do）。
+    _SUPPORTED = frozenset({"get", "run", "label", "send", "keys", "wait", "read", "rm",
                             "kill", "status", "ls", "space.select",
                             "terminal.keep", "tab.rename"})
 
@@ -332,6 +334,9 @@ class FakeHerdr:
             ret = self._terminal_json(d)
         elif cmd == "send":
             ret = self._send(args, noop)
+        elif cmd == "keys":
+            d = self._require(args[1])
+            ret = {"turn": d["turn"]}
         elif cmd == "run":
             name = args[args.index("--name") + 1] if "--name" in args else None
             cwd = args[args.index("--cwd") + 1] if "--cwd" in args else "/proj"
@@ -396,7 +401,13 @@ class FakeHerdr:
                 text = seq.pop(0) if len(seq) > 1 else seq[0]
             else:
                 text = self._screens.get(d["address"], "")
-            ret = {"text": text, "complete": True, "how": "screen", "why": None}
+            lines = int(args[args.index("--lines") + 1]) if "--lines" in args else 0
+            history = self._history.get(d["address"], "")
+            how = "screen"
+            if lines > 0 and history:
+                text = "\n".join(history.splitlines()[-lines:] + [text])
+                how = "stitched"
+            ret = {"text": text, "complete": True, "how": how, "why": None}
         else:
             raise AssertionError("unexpected hc cmd: " + cmd)
         contract.check("hc." + cmd, ret)

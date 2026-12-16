@@ -84,7 +84,7 @@ ADR-0027）→ 合并成一行 JSON。**全程不调模型**：识别责任在�
     id 不消耗），不设新鲜会话豁免，hints 只给去掉前置后用同一放行 id 重试。
   - 首发只用 --if idle；被拒（status_mismatch）且 hc get 复核为 done 时，
     再核一次非 working/blocked 后不带 --if 补发一次（被拒时零字节进入，不算重发）。
-    永不 --force，不碰 hc keys。
+    永不 --force。仅前置落定复核识别到 Codex 工作树选择框时用 hc keys 按一次回车。
   - 台账记录实际发出内容的 sha256（prompt_sha256 只进台账，不再随 result 交付）。
   - 完整性判据（ADR-0019/ADR-0027；#149 收为三值）：折叠判据只查本轮段（与提示词行
     精确相同的回声行不参与），只认实证形态（行首 … +N lines／行内 ctrl+o to expand）；

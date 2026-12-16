@@ -254,7 +254,7 @@ def main():
                 lambda: FakeHerdr().fail("get", "bogus_mode"),
                 lambda: FakeHerdr().fail("get", "noop"),          # 只读命令无 noop
                 lambda: FakeHerdr().delay("send", "land_after"),  # 不适用的延迟组合
-                lambda: FakeHerdr().fail("keys", "error")]:  # 真实命令但假世界未实现
+                lambda: FakeHerdr().fail("interrupt", "error")]:  # 真实命令但假世界未实现
         try:
             bad()
         except ValueError:

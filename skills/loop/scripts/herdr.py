@@ -381,6 +381,10 @@ class Herdr:
                                    "status": g.status_state}) from first
             return Receipt(first_refusal=refusal, raw={})
 
+    def press_enter(self, target):
+        """按一次回车。是否允许按键、何时复核由管线决定。"""
+        self._hc(["keys", target, "enter"], QUERY_GUARD_S, op="press_enter")
+
     def resend(self, target, text):
         """补发：第二次 hc get 复核（须 live 且 idle/done）后裸 send。
 

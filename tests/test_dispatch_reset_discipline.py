@@ -69,8 +69,8 @@ def main():
         msg = res["error"]["message"]
         assert "$implement-spec" in msg and "第 1 行" in msg and "turn=5" in msg, msg
         hint = res["error"]["hints"][0]
-        assert 'Codex 推荐 --prestep "/new"' in hint, hint
-        assert "/clear" in hint and "/compact" in hint and "保留摘要" in hint, hint
+        assert 'Codex 推荐 --prestep "/clear"' in hint, hint
+        assert "/new" in hint and "/compact" in hint and "保留摘要" in hint, hint
         assert not ledger.exists() and w.sends == []
         rc, res, _, _ = run_case(prompt, ("/new",), "codex-reset", td, w)
         assert rc == 0 and res["ok"], res

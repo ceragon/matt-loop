@@ -107,7 +107,7 @@ subagent，prototype 经 handoff 文件在全新会话里开场。这些 skill �
 
 `wayfinder`、`grill-with-docs`、`implement`、`implement-spec` 共用两道闸。调用方按目标选前缀（Claude 用 `/`，Codex CLI 用 `$`），脚本按原文发送。任一行行首可有空格/tab，前缀须紧贴名字。斜杠沿用原边界（`/wayfinder#7` 命中），美元只接受名字后行尾或空格/tab（`$implement-spec 182` 命中，`$wayfinder#7`、`$implement.sh` 不命中）。两个前缀均区分大小写。
 
-`prototype` 移出重置闸与单行闸，旧会话写 handoff、新会话读取的用法保留。调用其余清单内的 skill 须有新鲜会话，或已按放行执行重置前置。Codex 推荐 `/new`，也认 `/clear`、`/compact`；`/compact` 留摘要仍合规。单行闸的优先级与 700 码元上限见 [ADR-0017](0017-split-required-single-line.md)。
+`prototype` 移出重置闸与单行闸，旧会话写 handoff、新会话读取的用法保留。调用其余清单内的 skill 须有新鲜会话，或已按放行执行重置前置。Codex 当时推荐 `/new`（#201 改为推荐 `/clear`，见 ADR-0029 补记），也认 `/clear`、`/compact`；`/compact` 留摘要仍合规。单行闸的优先级与 700 码元上限见 [ADR-0017](0017-split-required-single-line.md)。
 
 ## 修订补记（2026-12-10，#188）
 
