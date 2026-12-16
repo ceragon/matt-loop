@@ -153,6 +153,7 @@ CONTRACTS = {
     "hc.send": Obj(required={"turn": int},
                    optional={"started": Nullable(bool), "status": Nullable(str),
                              "wait": Nullable(dict)}),
+    "hc.keys": Obj(required={"turn": int}, optional={"status": Nullable(str)}),
     # WaitResult：必填 terminal/ended/reason/turn/children（schema）
     "hc.wait": Obj(
         required={"terminal": str, "ended": bool,

@@ -708,7 +708,7 @@ _SEND_RULES = (
 def do_send(state, herdr, text):
     """--if idle 首发；被拒（status_mismatch）且 hc get 复核为 done 才补发一次。
     返回 (send, resent)。前置与主任务共用同一套发送护栏（裁定 6）：
-    永不 --force、不碰 hc keys；被拒时零字节进入，不算重发。
+    永不 --force，发送只用 hc send；被拒时零字节进入，不算重发。
     首发与补发是两个网关操作（ADR-0018 决定 5/8 补记）：被拒且复核 done 时，
     本层在两次复核之间落账 phase=resending＋first_refusal（与基线逐字一致），
     再调 herdr.resend；外部 kind/文案/hints 映射仍在本调用点。"""
@@ -729,10 +729,16 @@ def do_send(state, herdr, text):
     return resent.raw, True
 
 
-def reset_settle(deps, herdr, target, deadline):
+class PrestepCheck(enum.Enum):
+    retry = "retry"
+    worktree = "worktree"
+    settled = "settled"
+
+
+def reset_settle(deps, herdr, target, deadline) -> PrestepCheck:
     """前置落定复核：idle/done 且屏幕连续 SETTLE_CHECKS 次静置不变。
     /clear 是本地命令、可能不进 working/不增 turn，故用屏幕内容稳定而非 turn 判据。
-    屏幕仍在变或离开 idle/done 返回 False；blocked/error/退出照常抛错。
+    屏幕变化或离开 idle/done 返回 retry，工作树选择框返回 worktree；blocked/error/退出照常抛错。
     落定阶段的 get／read 用 PRESTEP_QUERY_GUARD_S（见 skills/loop/REFERENCE.md）。
     复核入口（静置前）与每次静置后、每次查询返回后检查墙钟截止：到点即抛
     timeout（前置墙钟超时），不再复核、不再判落定；在途查询允许自己返回，不中断。"""
@@ -748,13 +754,30 @@ def reset_settle(deps, herdr, target, deadline):
               error=DispatchError("target_error", "前置落定复核时目标自报 error", []))
         state = g.status_state
         if state not in ("idle", "done"):
-            return False
-        screen = herdr.read(target, READ_LINES, guard_s=PRESTEP_QUERY_GUARD_S)
+            return PrestepCheck.retry
+        # Codex 只看当前屏，避免把历史里的弹框或讨论文本当作待选项。
+        codex = (g.status or {}).get("app") == "codex"
+        screen = herdr.read(target, 0 if codex else READ_LINES, guard_s=PRESTEP_QUERY_GUARD_S)
         _check_deadline(deps, deadline, _prestep_wall_clock_error)
+        if (codex
+                and "Where should the new conversation run?" in screen
+                and "Use current Git worktree" in screen
+                and re.search(r"Create new [Gg]it worktree", screen)):
+            # 不要求当前屏保留光标，但明确选中第 2 项时不能按回车。
+            if re.search(r"›\s*2\.\s*Create new [Gg]it worktree", screen):
+                raise DispatchError(
+                    "dialog_blocked", "Codex 工作树选择框已选中第 2 项（创建新工作树）",
+                    ["主任务未发送；请到目标会话处理后用新放行 id 重新发起"])
+            return PrestepCheck.worktree
         if prev is not None and screen != prev:
-            return False
+            return PrestepCheck.retry
         prev = screen
-    return True
+    return PrestepCheck.settled
+
+
+_PRESTEP_RULES = (
+    Rule("press_enter", None, kind="hc_failed", prefix="hc keys 失败："),
+)
 
 
 def wait_for_reset(deps, herdr, target, deadline):
@@ -765,16 +788,34 @@ def wait_for_reset(deps, herdr, target, deadline):
     开始前与 reset_settle 复核入口/每次静置/查询返回后检查：到点即停止推进（不再复核、
     不再发下一条前置）。在途查询允许自己返回，故实际停轮点可能晚于 6 小时（最多一次
     查询护栏），不承诺严格上限。"""
+    # 每条前置至多按一次，静置失败回到轮询也不重置（#201）。
+    pressed_enter = False
+
     def step():
+        nonlocal pressed_enter
         g = herdr.session(target, guard_s=PRESTEP_QUERY_GUARD_S)
         guard(g,
               exited=DispatchError("target_exited", "前置期间目标终端已结束",
                                    ["hc get 查看 reason"]),
               error=DispatchError("target_error", "前置期间目标自报 error",
                                   ["到目标会话屏幕前查看"]))
-        if g.status_state in ("idle", "done") and reset_settle(deps, herdr, target, deadline):
+        if g.status_state not in ("idle", "done"):
+            return None
+        check = reset_settle(deps, herdr, target, deadline)
+        if check is PrestepCheck.settled:
             return True
-        # working 或屏幕仍在变（/clear 重绘 / /compact 收尾）：继续短轮询。
+        if check is PrestepCheck.worktree:
+            if pressed_enter:
+                raise DispatchError(
+                    "dialog_blocked", "Codex 回车后仍显示工作树选择框",
+                    ["主任务未发送；请到目标会话处理后用新放行 id 重新发起"])
+            try:
+                herdr.press_enter(target)
+            except HerdrFailure as e:
+                raise translate(e, _PRESTEP_RULES)
+            _check_deadline(deps, deadline, _prestep_wall_clock_error)
+            pressed_enter = True
+        # 屏幕仍在变或刚按过回车，回到轮询，重新做完整的落定复核。
         return None
 
     poll(deps, step, deadline=deadline, interval=RESET_POLL_S,
@@ -1634,7 +1675,7 @@ def discipline(state, admitted):
                     else "turn 未知"
                 )
                 if hit.prefix == "$":
-                    hint = ('Codex 推荐 --prestep "/new"，也接受 /clear 或 /compact'
+                    hint = ('Codex 推荐 --prestep "/clear"，也接受 /new 或 /compact'
                             '（保留摘要），补上前置后用同一放行 id 重试')
                 else:
                     hint = ("补 --prestep \"/new\"／\"/clear\"／\"/compact\"（agy/pi 认 /new／/compact，"

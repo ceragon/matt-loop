@@ -69,10 +69,12 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 | `agy`／antigravity | `/new`、`/compact` | 认 name/slug/label 并存为默认；已是该模型报 `Model already set`、名字不认打印有效列表，都不弹框。**别传多词名字**（`/model <名字> <提示词>` 是其一次性语义，可能触发） |
 | `claude` | `/clear`、`/compact`（不认 `/new`） | 认别名或完整模型 ID（如 `/model sonnet`） |
 | `pi` | `/new`、`/compact` | 认 `/model [provider/model]` |
-| `codex` | `/new`、`/clear`、`/compact` | **别传**：裸 `/model` 开选择器→blocked→`dialog_blocked` 停轮；换模型用启动旗标 `-m` 重开会话 |
+| `codex` | 推荐 `/clear`，也认 `/new`、`/compact` | **别传**：裸 `/model` 开选择器→blocked→`dialog_blocked` 停轮；换模型用启动旗标 `-m` 重开会话 |
 | `grok` | `/new`≡`/clear` 都认 | 认 `/model <名字> [window] [effort]` |
 
-主任务调用 skill：Claude 用 `/名字`（如 `/implement-spec 182`），Codex CLI 用 `$名字`（如 `$implement-spec 182`），pi 用 `/skill:名字`（如 `/skill:implement-spec 182`；名字后须紧跟空格或行尾）。重置仍用表中的斜杠命令。Codex 推荐 `/new`。
+主任务调用 skill：Claude 用 `/名字`（如 `/implement-spec 182`），Codex CLI 用 `$名字`（如 `$implement-spec 182`），pi 用 `/skill:名字`（如 `/skill:implement-spec 182`；名字后须紧跟空格或行尾）。重置仍用表中的斜杠命令。Codex 推荐 `/clear`，清屏并新开会话。
+
+Codex 0.178 在 Git 仓库执行 `/new` 时可能弹出工作树选择框，会话仍显示 idle。`/new` 仍是合法重置命令，脚本按原文发送。前置落定复核识别到这个选择框时，若光标指向第 2 项（创建新工作树），脚本不按键，报 `dialog_blocked` 停轮。否则按一次回车选择默认第 1 项（留在当前工作树），重新复核。若仍见该框，也报 `dialog_blocked` 停轮，主任务不发。
 
 ## 命名与任务边界
 
@@ -90,7 +92,7 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 
 ## 会话起始 skill
 
-会话起始 skill 包括 `wayfinder`、`grill-with-docs`、`implement`、`implement-spec`。调用它们需要新鲜会话，或已按放行执行重置前置。目标 `turn == 0` 或本轮刚创建、替换、复活时可直接发送。复用旧会话（`turn > 0` 或未知）时，在 Step 1 把具体重置命令连同主任务交给用户放行。Codex 推荐 `--prestep "/new"`，也接受 `/clear`、`/compact`；用 `/compact` 保留摘要也符合纪律。**`to-spec`／`to-tickets` 等中途 skill 不在本清单**，二者互斥：中途 skill 延续同一窗口，禁带任何重置前置（见下「中途 skill 禁重置」）。
+会话起始 skill 包括 `wayfinder`、`grill-with-docs`、`implement`、`implement-spec`。调用它们需要新鲜会话，或已按放行执行重置前置。目标 `turn == 0` 或本轮刚创建、替换、复活时可直接发送。复用旧会话（`turn > 0` 或未知）时，在 Step 1 把具体重置命令连同主任务交给用户放行。Codex 推荐 `--prestep "/clear"`，也接受 `/new`、`/compact`；用 `/compact` 保留摘要也符合纪律。**`to-spec`／`to-tickets` 等中途 skill 不在本清单**，二者互斥：中途 skill 延续同一窗口，禁带任何重置前置（见下「中途 skill 禁重置」）。
 
 - **命令单独一轮**：调用写在行首，只带短参数，例如 Claude 的 `/implement-spec 182`、Codex CLI 的 `$implement-spec 182` 或 pi 的 `/skill:implement-spec 182`。三种前缀（`/`、`$`、pi 的 `/skill:`）都受单行与体积限制；pi 的名字后须紧跟空格或行尾，`/skill:to-spec.md`、`/skill:wayfinder#7`、`/skill:implement-spec-x` 不算调用。超限或含内部换行时静态拒发 `split_required`，退出码 2，零 herdr 调用。改单行短命令可用同 id 重试；长正文需重新放行，用新 id 下一轮发。精确边界、阈值与优先级见 REFERENCE「会话起始 skill 纪律」。
 - **旧会话必须重置**：前置缺少重置命令时，脚本在 `hc get` 之后、写台账前拒发 `reset_required`，消息带当前 turn，退出码 2，零发送。同一放行 id 可补已授权的重置前置重试。用户要求复用当前会话时仍须确认重置；若拒绝所有重置命令，本轮停下呈报。
