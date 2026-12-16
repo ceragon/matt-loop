@@ -74,7 +74,7 @@ python3 scripts/dispatch.py --target <同名会话名> --release-id <放行id> \
 
 主任务调用 skill：Claude 用 `/名字`（如 `/implement-spec 182`），Codex CLI 用 `$名字`（如 `$implement-spec 182`），pi 用 `/skill:名字`（如 `/skill:implement-spec 182`；名字后须紧跟空格或行尾）。重置仍用表中的斜杠命令。Codex 推荐 `/clear`，清屏并新开会话。
 
-Codex 0.178 在 Git 仓库执行 `/new` 时可能弹出工作树选择框，会话仍显示 idle。`/new` 仍是合法重置命令，脚本按原文发送。前置落定复核识别到这个选择框时，脚本按一次回车选择默认第 1 项（留在当前工作树），重新复核。若仍见该框，就报 `dialog_blocked` 停轮，主任务不发。
+Codex 0.178 在 Git 仓库执行 `/new` 时可能弹出工作树选择框，会话仍显示 idle。`/new` 仍是合法重置命令，脚本按原文发送。前置落定复核识别到这个选择框时，若光标指向第 2 项（创建新工作树），脚本不按键，报 `dialog_blocked` 停轮。否则按一次回车选择默认第 1 项（留在当前工作树），重新复核。若仍见该框，也报 `dialog_blocked` 停轮，主任务不发。
 
 ## 命名与任务边界
 

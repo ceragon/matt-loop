@@ -763,11 +763,21 @@ def reset_settle(deps, herdr, target, deadline) -> PrestepCheck:
                 and "Where should the new conversation run?" in screen
                 and "Use current Git worktree" in screen
                 and re.search(r"Create new [Gg]it worktree", screen)):
+            # 不要求当前屏保留光标，但明确选中第 2 项时不能按回车。
+            if re.search(r"›\s*2\.\s*Create new [Gg]it worktree", screen):
+                raise DispatchError(
+                    "dialog_blocked", "Codex 工作树选择框已选中第 2 项（创建新工作树）",
+                    ["主任务未发送；请到目标会话处理后用新放行 id 重新发起"])
             return PrestepCheck.worktree
         if prev is not None and screen != prev:
             return PrestepCheck.retry
         prev = screen
     return PrestepCheck.settled
+
+
+_PRESTEP_RULES = (
+    Rule("press_enter", None, kind="hc_failed", prefix="hc keys 失败："),
+)
 
 
 def wait_for_reset(deps, herdr, target, deadline):
@@ -799,7 +809,10 @@ def wait_for_reset(deps, herdr, target, deadline):
                 raise DispatchError(
                     "dialog_blocked", "Codex 回车后仍显示工作树选择框",
                     ["主任务未发送；请到目标会话处理后用新放行 id 重新发起"])
-            herdr.press_enter(target)
+            try:
+                herdr.press_enter(target)
+            except HerdrFailure as e:
+                raise translate(e, _PRESTEP_RULES)
             _check_deadline(deps, deadline, _prestep_wall_clock_error)
             pressed_enter = True
         # 屏幕仍在变或刚按过回车，回到轮询，重新做完整的落定复核。
