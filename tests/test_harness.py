@@ -113,7 +113,7 @@ def main():
         return FakeResp()
     w = world_with_terminal()
     with tempfile.TemporaryDirectory() as td:
-        r = harness.run(base_argv(td, "harness-5"), world=w,
+        r = harness.run(base_argv(td, "harness-5", extra=["--webhook", "env"]), world=w,
                         env=tmp_env(td, LOOP_WEBHOOK_URL="https://example.invalid/hook",
                                     LOOP_WEBHOOK_SECRET="s3cret"),
                         http_open=marker_open,

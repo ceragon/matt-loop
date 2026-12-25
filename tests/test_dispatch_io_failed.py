@@ -66,7 +66,7 @@ def run_round(rid, w, *, setup=None, env=None):
     setup(td) 在跑前布置静态破坏；holder 需要时经 setup 闭包捕获路径。"""
     td = tempfile.mkdtemp()
     try:
-        a = argv(td, rid)
+        a = argv(td, rid, extra=["--webhook", "env"])
         if setup is not None:
             setup(Path(td))
         posted = []

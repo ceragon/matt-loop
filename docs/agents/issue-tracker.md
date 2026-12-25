@@ -12,7 +12,7 @@ This repo is **public**. Every issue body, comment, PR body, and commit must sta
 
 Use placeholders instead: `<USER>`, `<HOST>`, `<KEY>`, `https://example.invalid`. Redact logs and result excerpts before pasting them anywhere in the tracker. These redlines apply to `gh issue create`/`comment` exactly as they do to the web templates.
 
-`.loop/` runtime ledgers and `webhook.env` are gitignored and must never be committed; only `webhook.env.example` is tracked. CI (`.github/workflows/ci.yml`) runs a whole-repo hygiene scan on every PR; it reports file/line/category only, never matched content. If something sensitive lands anyway: **rotate the credential first**, then ask the maintainer about history cleanup — a follow-up commit deleting the file does not remove it from history.
+Runtime ledgers (`.loop/`) and legacy `webhook.env` files are gitignored and must never be committed. CI (`.github/workflows/ci.yml`) runs a whole-repo hygiene scan on every PR; it reports file/line/category only, never matched content. If something sensitive lands anyway: **rotate the credential first**, then ask the maintainer about history cleanup — a follow-up commit deleting the file does not remove it from history.
 
 ## Conventions
 

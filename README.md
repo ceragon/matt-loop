@@ -75,8 +75,9 @@ The flag contract, result schema, and error kinds live in `skills/loop/SKILL.md`
   machine-specific absolute paths, usernames, hostnames, or internal IP
   addresses. Use placeholders (`<USER>`, `<HOST>`, `<KEY>`,
   `https://example.invalid`).
-- `.loop/` runtime ledgers and `webhook.env` are gitignored; only
-  `webhook.env.example` is tracked.
+- Runtime ledgers (`.loop/`) and legacy `webhook.env` files remain gitignored.
+  Webhooks default to off. To enable one, inject both credentials from the
+  caller’s vault and pass `--webhook env` on each invocation. See [setup](skills/setup/SKILL.md).
 - CI runs a whole-repo hygiene scan on every pull request. Hits report
   file, line, and category only — never the matched content (CI logs are
   public too).

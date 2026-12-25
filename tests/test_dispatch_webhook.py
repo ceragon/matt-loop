@@ -11,7 +11,7 @@ proxy_resolution / clock 注入，断言只认 rc、stdout JSON、result.json �
   3 配 env＋POST 失败（OSError，无代理）：恰好重试 3 次，webhook_error="OSError"
     单字符串，整轮仍 ok；stderr 只打这一个标签。
   4 error 路径也发 webhook：正文只 ok:false＋error{kind,message,hints} 三键。
-  5 只配 URL 或只配密钥：仍不发。
+  5 只配 URL 或只配密钥：省略参数时关闭，显式 env 时预检拒发。
   6 HTTP 401：不重试（1 次），webhook_error="HTTP 401"，密钥/URL 不进 stdout/结果/stderr。
   7 URLError（字符串 reason）：只记类名，不记 str(e)；仍重试 3 次。
   8 早停 error（bad_release_id，未算 task_name）：正文同样只三键投影。
@@ -21,43 +21,34 @@ proxy_resolution / clock 注入，断言只认 rc、stdout JSON、result.json �
   12 走代理 3 次全败：恰好 3 次、全部走代理（无直连兜底），失败只记标签。
   13 proxy_bypass 命中 → 直连（http_open 收到空 proxies），真实代理决议。
   14 webhook_open(..., {}) 即使 env 有 HTTPS_PROXY 也传 ProxyHandler({}) 强制真直连。
-
-文件回退（#171，ADR-0030）：
-  15 env 缺失、`scripts/` 同级 webhook.env 两键齐全 → 用文件整组发；密钥/URL 不泄。
-  16 文件格式：裸 KEY=VALUE、export 前缀、成对单/双引号、注释/空行/杂行/多余键。
-  17 整组回退、不混搭：文件缺失/缺键/无法解析 → 静默 off；env 只一键而文件两键 →
-     整组取文件；URL 来自 env、secret 来自文件的混搭永不发生。
-  18 env 两键齐全时文件内容（哪怕合法）不被使用，行为与现状一致。
-  19 文件来源的发送失败只留脱敏标签，secret/URL 不进 stdout/stderr/台账/result。
-  20 解析只取两键、不写 os.environ；解析失败路径 secret/URL 不进 stdout/stderr/台账/
-     result；默认路径由 `__file__` 推导，与 cwd 无关。
-  21 端到端 cwd 无关：env 缺失、文件两键，换另一个 cwd 跑同一轮，result 与 POST 同原 cwd。
+  15–18 拒绝重定向，隔离子进程环境，不读遗留文件，多调用方交错派发。
+  19 固定退避跨越突发断流窗口。
+  20 任务期间环境变化，首次交付与重试仍使用原始凭据。
 
 S2（ADR-0029）：直连兜底与 fallback_direct／fallback_error／webhook_error_detail 退场；
 失败只留 webhook_error 单字符串。变异验证钉子：`4xx` 不重试（6）、网络错重试 3 次（3/12）、
 `proxy_bypass` 命中直连（13）。
 """
+import io
 import json
 import os
 import ssl
+import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+import urllib.response
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
 import harness
 from harness import dispatch
-from helpers import (ERROR_FIELDS, PROMPT, world, notify_fields, result_fields,
+from helpers import (ERROR_FIELDS, argv, world, notify_fields, result_fields,
                      RESULT_DELIVERY_FIELDS, tmp_env)
 
 URL = "https://example.invalid/hook"
 SECRET = "s3cret-token"
-# 文件回退用例的独立值：与 env 值不同，才能证明整组取自哪一边、没有混搭。
-FILE_URL = "https://example.invalid/file-hook"
-FILE_SECRET = "file-s3cret-token"
-# 两键齐全的合法文件正文（裸 KEY=VALUE），供多数回退用例复用。
-FILE_BOTH = "LOOP_WEBHOOK_URL=%s\nLOOP_WEBHOOK_SECRET=%s\n" % (FILE_URL, FILE_SECRET)
 
 
 class FakeResp:
@@ -89,31 +80,26 @@ def _backoff(clock):
     return [s for s in clock.sleeps if s in (2.0, 6.0)]
 
 
+def credentials_env(td, url, secret):
+    env = tmp_env(td)
+    if url is not None:
+        env["LOOP_WEBHOOK_URL"] = url
+    if secret is not None:
+        env["LOOP_WEBHOOK_SECRET"] = secret
+    return env
+
+
 def run_round(rid, opener, *, env=(URL, SECRET), w=None, proxy_res=None,
-              clock=None, extra_argv=(), real_proxy=False, webhook_file=None):
-    """经唯一 harness.run 跑一轮完整 dispatch；env=(url, secret)，None 成员＝该键不存在。
-    webhook_file=str 或 bytes：写进隔离 TMPDIR 的 webhook.env（scripts 同级的测试替身）；
-    None＝不创建文件（文件缺失路径）。real_proxy=True 时不注入 proxy_resolution，走真实
-    代理决议（13 的被测对象）。返回 harness 观察对象（rc/result/stderr/产物路径）。"""
+              clock=None, mode="env", real_proxy=False):
+    """注入本轮进程环境。None 表示缺键，mode=None 表示省略 CLI 参数。"""
     with tempfile.TemporaryDirectory() as td:
-        pf = Path(td) / "prompt.md"
-        pf.write_text(PROMPT, encoding="utf-8")
-        env_path = Path(td) / "webhook.env"
-        if isinstance(webhook_file, bytes):
-            env_path.write_bytes(webhook_file)
-        elif webhook_file is not None:
-            env_path.write_text(webhook_file, encoding="utf-8")
-        argv = ["--target", "t99", "--release-id", rid,
-                "--prompt-file", str(pf), "--space", "main", *extra_argv]
+        extra = [] if mode is None else ["--webhook", mode]
+        mapping = credentials_env(td, *env)
         injected = None if real_proxy else (
             proxy_res if proxy_res is not None else (lambda url: {}))
-        return harness.run(
-            argv, world=w if w is not None else world(),
-            env=tmp_env(td, LOOP_WEBHOOK_URL=env[0], LOOP_WEBHOOK_SECRET=env[1]),
-            http_open=opener,
-            proxy_resolution=injected,
-            clock=clock,
-            webhook_env_path=env_path)
+        return harness.run(argv(td, rid, extra), world=w if w is not None else world(),
+                           env=mapping, http_open=opener,
+                           proxy_resolution=injected, clock=clock)
 
 
 def main():
@@ -127,9 +113,15 @@ def main():
         posted.append((req, timeout, proxies))
         raise OSError("connection refused")
 
+    # 未授权时，即使父进程环境完整也不能通知。
+    for mode in (None, "off"):
+        proxies = []
+        r = run_round("wh-default", ok_urlopen, mode=mode, proxy_res=proxies.append)
+        assert r.rc == 0 and not posted and not proxies and "webhook_error" not in r.result
+
     # 1 默认关：未配 env
     posted.clear()
-    r = run_round("wh-off-1", ok_urlopen, env=(None, None))
+    r = run_round("wh-off-1", ok_urlopen, env=(None, None), mode=None)
     res = r.result
     assert r.rc == 0 and res["ok"], res
     assert "webhook" not in res and "webhook_error" not in res, res
@@ -198,9 +190,43 @@ def main():
     # 5 只配一半：仍不发
     for tag, u, s in (("url", URL, None), ("secret", None, SECRET)):
         posted.clear()
-        r = run_round("wh-half-" + tag, ok_urlopen, env=(u, s))
+        r = run_round("wh-half-" + tag, ok_urlopen, env=(u, s), mode=None)
         assert r.rc == 0 and "webhook_error" not in r.result and posted == [], (tag, r.result)
     print("5 half-configured (only URL or only secret): still off ok")
+
+    for invalid_mode in ("profile:alpha", "file", "ENV", ""):
+        try:
+            run_round("wh-invalid-mode", ok_urlopen, mode=invalid_mode)
+        except SystemExit as e:
+            assert e.code == 2 and not posted
+        else:
+            raise AssertionError("invalid webhook mode must fail in argparse")
+
+    # 显式 env 必须在管线之前拒绝错误配置，尤其不能触发 --launch 的同名替换。
+    for url, secret in (
+        (None, None), (URL, None), (None, SECRET), ("", SECRET), (URL, ""),
+        ("  ", SECRET), (URL, "   "), (URL, SECRET + "\n"), (URL, "bad\x7fkey"),
+        ("\t" + URL, SECRET), (" " + URL, SECRET), (URL + "\r", SECRET),
+        ("ftp://example.invalid", SECRET), ("http:///path", SECRET),
+        ("http://[bad", SECRET), ("https://example.invalid:bad", SECRET),
+        ("http://example.invalid:99999", SECRET), ("http://bad host/", SECRET),
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            w = world()
+            probes = []
+            args = argv(td, "wh-invalid", ["--webhook", "env", "--launch", "agent",
+                                            "--cwd", td, "--display-name", "demo"])
+            args[args.index("t99")] = "claude-test"
+            mapping = credentials_env(td, url, secret)
+            r = harness.run(args, world=w, env=mapping, http_open=ok_urlopen,
+                            proxy_resolution=probes.append)
+            assert r.rc == 2 and r.result["error"]["kind"] == "bad_args", r.result
+            assert r.result["release_id"] == "wh-invalid" and not r.result["ok"]
+            assert not w.hc_calls and not w.app_calls and not w.sends
+            assert not posted and not probes and not r.ledger_path.exists()
+            assert not r.result_path.exists() and "webhook_error" not in r.result
+            assert SECRET not in r.stdout + r.stderr and "example.invalid" not in r.stdout + r.stderr
+    print("invalid env refuses before herdr, ledger, result file and HTTP")
 
     # 6 HTTP 401：不重试，记状态码，密钥/URL/头内容不进 stdout/结果/stderr
     def http401_urlopen(req, timeout=None, proxies=None):
@@ -348,190 +374,129 @@ def main():
     with mock.patch.object(urllib.request, "build_opener", capture_build):
         req = urllib.request.Request(URL, data=b"{}", method="POST")
         dispatch.webhook_open(req, 5.0, {})
-        assert len(built) == 1 and len(built[0]) == 1
+        assert len(built) == 1
         assert isinstance(built[0][0], urllib.request.ProxyHandler)
         assert built[0][0].proxies == {}, built[0][0].proxies
     print("14 webhook_open(..., {}) builds ProxyHandler({}) forcing direct ok")
 
-    # 15 env 缺失、`scripts/` 同级 webhook.env 两键齐全 → 整组取文件发；密钥/URL 不泄
-    posted.clear()
-    r = run_round("wh-file-1", ok_urlopen, env=(None, None), webhook_file=FILE_BOTH)
-    res = r.result
-    assert r.rc == 0 and res["ok"], res
-    assert "webhook" not in res and "webhook_error" not in res, res
-    assert len(posted) == 1, posted
-    req, timeout, _p = posted[0]
-    assert req.full_url == FILE_URL and timeout == dispatch.WEBHOOK_TIMEOUT_S
-    assert req.get_header("Authorization") == "Bearer " + FILE_SECRET, req.headers
-    leaks = "\n".join((r.stdout, r.stderr, json.dumps(r.ledger, ensure_ascii=False)))
-    assert FILE_SECRET not in leaks and FILE_URL not in leaks, leaks
-    assert set(res) - RESULT_DELIVERY_FIELDS == result_fields(res), res
-    print("15 file fallback (no env): file group sends, secret/URL never leak ok")
+    # 15 只替换 HTTPS 传输，保留 urllib 的真实重定向处理与错误映射。
+    destination = "https://other.invalid/private-location"
+    for code in (301, 302, 303, 307, 308, 399):
+        requests = []
 
-    # 16 文件格式：裸 KEY=VALUE、export 前缀、成对单/双引号、注释/空行/杂行/多余键
-    format_cases = (
-        ("bare", "LOOP_WEBHOOK_URL=%s\nLOOP_WEBHOOK_SECRET=%s\n"
-         % (FILE_URL, FILE_SECRET)),
-        ("export", "export LOOP_WEBHOOK_URL=%s\nexport LOOP_WEBHOOK_SECRET=%s\n"
-         % (FILE_URL, FILE_SECRET)),
-        ("double", 'LOOP_WEBHOOK_URL="%s"\nLOOP_WEBHOOK_SECRET="%s"\n'
-         % (FILE_URL, FILE_SECRET)),
-        ("single", "LOOP_WEBHOOK_URL='%s'\nLOOP_WEBHOOK_SECRET='%s'\n"
-         % (FILE_URL, FILE_SECRET)),
-        ("noise", "# comment line\n\n   \nnot a key value line\nOTHER_KEY=ignored\n"
-         "LOOP_WEBHOOK_URL=%s\nLOOP_WEBHOOK_SECRET=%s\nEXTRA=ignored\n"
-         % (FILE_URL, FILE_SECRET)),
-    )
-    for label, text in format_cases:
-        posted.clear()
-        r = run_round("wh-file-fmt-" + label, ok_urlopen, env=(None, None),
-                      webhook_file=text)
-        assert r.rc == 0 and r.result["ok"], (label, r.result)
-        assert len(posted) == 1, (label, posted)
-        assert posted[0][0].full_url == FILE_URL, (label, posted[0][0].full_url)
-        assert posted[0][0].get_header("Authorization") == "Bearer " + FILE_SECRET, label
-        assert FILE_SECRET not in r.stdout + r.stderr, label
-    print("16 file formats (bare/export/quotes/comments/blank/junk/extra) ok")
+        def transport(handler, req):
+            requests.append(req.full_url)
+            headers = Message()
+            headers["Location"] = destination
+            response = urllib.response.addinfourl(io.BytesIO(), headers, req.full_url,
+                                                  code if len(requests) == 1 else 200)
+            response.msg = "redirect"
+            return response
 
-    # 17 整组回退、不混搭
-    # 17a 文件缺失 → 静默 off，退出码与 result 与未配置一致
-    posted.clear()
-    r = run_round("wh-file-missing", ok_urlopen, env=(None, None))
-    res = r.result
-    assert r.rc == 0 and res["ok"] and posted == [], res
-    assert "webhook" not in res and "webhook_error" not in res, res
-    assert set(res) - RESULT_DELIVERY_FIELDS == result_fields(res), res
-    # 17b 文件缺任一键 → off
-    for label, text in (
-        ("url-only", "LOOP_WEBHOOK_URL=%s\n" % FILE_URL),
-        ("secret-only", "LOOP_WEBHOOK_SECRET=%s\n" % FILE_SECRET),
-    ):
-        posted.clear()
-        r = run_round("wh-file-half-" + label, ok_urlopen, env=(None, None),
-                      webhook_file=text)
-        assert r.rc == 0 and r.result["ok"] and posted == [], (label, r.result)
-        assert "webhook_error" not in r.result, (label, r.result)
-    # 17c env 只一键而文件两键 → 整组取文件（不混搭）
-    for label, half in (("url", (URL, None)), ("secret", (None, SECRET))):
-        posted.clear()
-        r = run_round("wh-file-env-half-" + label, ok_urlopen, env=half,
-                      webhook_file=FILE_BOTH)
-        assert len(posted) == 1, (label, posted)
-        assert posted[0][0].full_url == FILE_URL, (label, posted[0][0].full_url)
-        assert posted[0][0].get_header("Authorization") == "Bearer " + FILE_SECRET, label
-    # 17d env 一键 + 文件缺另一键 → 不成组，off
-    posted.clear()
-    r = run_round("wh-file-mix-off", ok_urlopen, env=(URL, None),
-                  webhook_file="LOOP_WEBHOOK_SECRET=%s\n" % FILE_SECRET)
-    assert r.rc == 0 and r.result["ok"] and posted == [], r.result
-    print("17 group fallback: missing/half file off; env half -> file whole; no mixing ok")
+        clock = RecordingClock()
+        with mock.patch.object(urllib.request.HTTPSHandler, "https_open", transport):
+            r = run_round("wh-redirect", dispatch.webhook_open, clock=clock)
+        assert requests == [URL] and not _backoff(clock), (code, requests)
+        assert r.rc == 0 and r.result["webhook_error"] == f"HTTP {code}", r.result
+        for private in (URL, SECRET, destination):
+            assert private not in r.stdout + r.stderr + json.dumps(r.ledger)
+    print("15 redirects never followed or retried, status only")
 
-    # 18 env 两键齐全时文件内容（合法）不被使用，行为与现状一致
-    posted.clear()
-    r = run_round("wh-env-priority", ok_urlopen, env=(URL, SECRET),
-                  webhook_file=FILE_BOTH)
-    assert len(posted) == 1, posted
-    assert posted[0][0].full_url == URL, posted[0][0].full_url
-    assert posted[0][0].get_header("Authorization") == "Bearer " + SECRET
-    assert FILE_SECRET not in r.stdout + r.stderr and FILE_URL not in r.stdout + r.stderr
-    print("18 env both keys wins over file (file ignored) ok")
+    # 16 默认命令出口只移除 webhook 两键，父进程环境保持原样。
+    parent = {"PATH": "/fake", "LOOP_WEBHOOK_URL": URL, "LOOP_WEBHOOK_SECRET": SECRET}
+    with mock.patch.object(os, "environ", parent), mock.patch.object(subprocess, "run") as run:
+        dispatch.run_cmd(["probe"], 1)
+        assert run.call_args.kwargs.get("env") == {"PATH": "/fake"}
+        assert parent["LOOP_WEBHOOK_URL"] == URL and parent["LOOP_WEBHOOK_SECRET"] == SECRET
+    print("16 child processes do not inherit webhook credentials")
 
-    # 19 文件来源的发送失败只留脱敏标签，secret/URL 不进 stdout/stderr/台账/result
-    posted.clear()
-    r = run_round("wh-file-fail", fail_urlopen, env=(None, None), webhook_file=FILE_BOTH)
-    res = r.result
-    assert r.rc == 0 and res["ok"], res
-    assert res["webhook_error"] == "OSError", res
-    assert len(posted) == 3, posted
-    leaks = "\n".join((r.stdout, r.stderr, json.dumps(r.ledger, ensure_ascii=False)))
-    assert FILE_SECRET not in leaks and FILE_URL not in leaks, leaks
-    print("19 file-sourced send failure: redacted single tag, no secret/URL leak ok")
+    # 17 拦截 pathlib 对历史文件的读取尝试。
+    original_open = io.open
 
-    # 20 解析只取两键、不写 os.environ；无法解码的文件静默 off；默认路径与 cwd 无关
+    def guard_open(path, *args, **kwargs):
+        if str(path).endswith("webhook.env"):
+            raise AssertionError("attempted to access legacy credentials")
+        return original_open(path, *args, **kwargs)
+
     posted.clear()
-    r = run_round("wh-file-invalid", ok_urlopen, env=(None, None),
-                  webhook_file=("LOOP_WEBHOOK_SECRET=" + FILE_SECRET).encode()
-                  + b"\xff\xfe\n")
-    assert r.rc == 0 and r.result["ok"] and posted == [], r.result
-    leaks = "\n".join((r.stdout, r.stderr,
-                       json.dumps(r.result, ensure_ascii=False),
-                       json.dumps(r.ledger, ensure_ascii=False)))
-    assert FILE_SECRET not in leaks and FILE_URL not in leaks, leaks
+    with mock.patch.object(io, "open", guard_open):
+        for mode in (None, "off", "env"):
+            r = run_round("wh-legacy", ok_urlopen, mode=mode, env=(None, None))
+            assert r.rc == (2 if mode == "env" else 0) and not posted
+    print("17 legacy file never read")
+
+    # 18 同一进程交错跑 A、B 和关闭型 C。A 在工具定位时让出执行权。
+    other_url = "http://example.invalid:8080/other"
+    other_secret = " other-token "
+    nested = []
+
+    def locate(name, probe_dirs=None):
+        if not nested:
+            nested.append(run_round("wh-b", ok_urlopen, env=(other_url, other_secret)))
+            nested.append(run_round("wh-c", ok_urlopen, mode="off"))
+        return harness.default_locate(name)
 
     with tempfile.TemporaryDirectory() as td:
-        p = Path(td) / "webhook.env"
-        p.write_text(
-            'export LOOP_WEBHOOK_URL="%s"\n'
-            "LOOP_WEBHOOK_SECRET='%s'\n"
-            "OTHER=x\n# LOOP_WEBHOOK_URL=ignored\n" % (FILE_URL, FILE_SECRET),
-            encoding="utf-8")
-        before = (os.environ.get("LOOP_WEBHOOK_URL"),
-                  os.environ.get("LOOP_WEBHOOK_SECRET"))
-        values = dispatch.parse_webhook_env_file(p)
-        after = (os.environ.get("LOOP_WEBHOOK_URL"),
-                 os.environ.get("LOOP_WEBHOOK_SECRET"))
-        assert values == {"LOOP_WEBHOOK_URL": FILE_URL,
-                          "LOOP_WEBHOOK_SECRET": FILE_SECRET}, values
-        assert before == after, (before, after)
+        args = argv(td, "wh-a", ["--webhook", "env"])
+        w = world()
+        refused = harness.run(args, world=w, env=tmp_env(td), http_open=ok_urlopen)
+        assert refused.rc == 2 and not refused.ledger_path.exists()
+        r = harness.run(args, world=w, env=credentials_env(td, URL, SECRET), locate=locate,
+                        http_open=ok_urlopen, proxy_resolution=lambda url: {})
+        assert r.rc == 0 and r.ledger and len(nested) == 2
+        assert all(n.rc == 0 for n in nested)
+        assert [(req.full_url, req.get_header("Authorization")) for req, _, _ in posted] == [
+            (other_url, "Bearer " + other_secret), (URL, "Bearer " + SECRET)]
+        for result in [r, *nested]:
+            logs = result.stdout + result.stderr + json.dumps(result.ledger)
+            assert all(value not in logs for value in (URL, SECRET, other_url, other_secret))
+    print("18 isolated callers, HTTP and HTTPS, no trim, same-id retry after bad_args")
 
-        expected = Path(dispatch.__file__).resolve().parent.parent / "webhook.env"
-        assert dispatch.default_webhook_env_path() == expected
-        orig = os.getcwd()
-        os.chdir(td)
-        try:
-            assert dispatch.default_webhook_env_path() == expected
-        finally:
-            os.chdir(orig)
-    print("20 parse only two keys, no os.environ writes; default path cwd-independent ok")
-
-    # 21 验收 #2 端到端：env 缺失、文件两键齐全；换一个 cwd 跑同一轮，结果与原 cwd 一致。
-    #   文件位置经 Deps 注入为绝对路径，chdir 验证整条解析/发送链不依赖 cwd；harness 隔离
-    #   本地记录根、凭据文件与 http_open，不碰真实文件系统与真实 webhook。
-    posted.clear()
-    base = run_round("wh-cwd-1", ok_urlopen, env=(None, None), webhook_file=FILE_BOTH)
-    base_posts = list(posted)
-    assert base.rc == 0 and base.result["ok"], base.result
-    assert len(base_posts) == 1, base_posts
-
-    orig = os.getcwd()
-    with tempfile.TemporaryDirectory() as other_cwd:
-        os.chdir(other_cwd)
-        try:
-            posted.clear()
-            moved = run_round("wh-cwd-1", ok_urlopen, env=(None, None),
-                              webhook_file=FILE_BOTH)
-            moved_posts = list(posted)
-        finally:
-            os.chdir(orig)
-    assert moved.rc == 0 and moved.result["ok"], moved.result
-    assert moved.result == base.result, (base.result, moved.result)
-    assert len(moved_posts) == 1, moved_posts
-    for req, _timeout, _p in (base_posts[0], moved_posts[0]):
-        assert req.full_url == FILE_URL, req.full_url
-        assert req.get_header("Authorization") == "Bearer " + FILE_SECRET, req.headers
-    print("21 end-to-end cwd independence: same result and POST from another cwd ok")
-
-    # 22 突发断流窗口（2026-12-01 事故：Mini 经 Clash 出网，TLS 握手成片 SSLEOFError，
+    # 19 突发断流窗口（2026-12-01 事故：Mini 经 Clash 出网，TLS 握手成片 SSLEOFError，
     # 15:07／15:47 两轮 3 次尝试跨度仅 ~2s 全落在窗口内）：退避总跨度须越过 ~5s 窗口，
     # 第 3 次（窗口外）成功；仍恰好 3 次、全程走代理。窗口按虚拟时钟计，不真睡。
     posted.clear()
-    clock22 = RecordingClock()
+    clock19 = RecordingClock()
     window = {}
 
     def burst_eof_open(req, timeout, proxies):
         posted.append((req, timeout, proxies))
-        window.setdefault("end", clock22.t + 5.0)   # 首发起 5s 内握手一律断
-        if clock22.t < window["end"]:
+        window.setdefault("end", clock19.t + 5.0)   # 首发起 5s 内握手一律断
+        if clock19.t < window["end"]:
             raise urllib.error.URLError(ssl.SSLEOFError(8, "EOF"))
         return FakeResp()
 
     r = run_round("wh-burst-1", burst_eof_open, proxy_res=lambda url: dict(proxy),
-                  clock=clock22)
+                  clock=clock19)
     res = r.result
-    assert "webhook_error" not in res, (res, clock22.sleeps)
+    assert "webhook_error" not in res, (res, clock19.sleeps)
     assert len(posted) == 3 and [p[2] for p in posted] == [proxy] * 3, posted
-    assert _backoff(clock22) == [2.0, 6.0], clock22.sleeps
-    print("22 5s handshake-EOF burst: backoff span outlasts window, recovers on 3rd attempt ok")
+    assert _backoff(clock19) == [2.0, 6.0], clock19.sleeps
+    print("19 5s handshake-EOF burst: backoff span outlasts window, recovers on 3rd attempt ok")
+
+    # 20 在管线开始后和第一次 POST 后各轮换一次，两次请求都须使用预检时的值。
+    with tempfile.TemporaryDirectory() as td:
+        env = credentials_env(td, URL, SECRET)
+        attempts = []
+
+        def rotate_on_locate(name, probe_dirs=None):
+            env.update(LOOP_WEBHOOK_URL=other_url, LOOP_WEBHOOK_SECRET=other_secret)
+            return harness.default_locate(name, probe_dirs)
+
+        def retry_open(req, timeout, proxies):
+            attempts.append((req.full_url, req.get_header("Authorization")))
+            if len(attempts) == 1:
+                assert env["LOOP_WEBHOOK_URL"] == other_url
+                del env["LOOP_WEBHOOK_URL"], env["LOOP_WEBHOOK_SECRET"]
+                raise OSError("retry")
+            return FakeResp()
+
+        r = harness.run(argv(td, "wh-rotate", ["--webhook", "env"]), world=world(),
+                        env=env, locate=rotate_on_locate, http_open=retry_open,
+                        proxy_resolution=lambda url: {})
+        assert r.rc == 0 and "webhook_error" not in r.result
+        assert attempts == [(URL, "Bearer " + SECRET)] * 2
+    print("20 credentials captured before pipeline and reused for retries")
 
     print("all webhook tests passed")
 

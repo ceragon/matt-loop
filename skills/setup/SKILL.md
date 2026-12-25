@@ -43,7 +43,14 @@ description: 首次使用 loop 之前运行一次：引导安装 Herdr，确认�
 
 检查 `command -v python3`（需要 3.10 或更新）和 `command -v uv`。`python3` 低于 3.10 时，脚本会经 `uv run --no-python-downloads` 自举，所以 `uv` 是自举路径，不是可选项。缺 `python3`、版本低于 3.10、或缺 `uv` → 引导用户或用户的 Agent 安装，等同意后再执行，装好后重新检查。
 
-把整个 `skills/loop/` 目录放到调用方选用的位置（`SKILL.md`、`REFERENCE.md`、`scripts/` 一起）。调用者是 Bot 类产品时，最好把 `loop`、`advisor` 和 Matt Pocock 全套 skill 内置进去。只有需要 webhook 唤醒时，才把 `webhook.env` 放到 `scripts/` 旁边并填入自己的值，权限 `chmod 600`。不要提交凭据，也不要读出或复述其中的密钥。
+把整个 `skills/loop/` 目录放到调用方选用的位置（`SKILL.md`、`REFERENCE.md`、`scripts/` 一起）。调用者是 Bot 类产品时，最好把 `loop`、`advisor` 和 Matt Pocock 全套 skill 内置进去。
+
+**可选的 webhook 唤醒**默认关闭。仅靠后台任务完成通知的 Bot 无需配置，可显式传 `--webhook off`。
+
+1. 需要唤醒时，在每个 Bot 的 Vault 各自保存 URL 与密钥。仅配置映射，不读取、复述或提交密钥。
+2. 每次启动 dispatch 前，在本轮子进程环境中清除继承的同名变量，再把该 Bot 的两项凭据整组映射到 `LOOP_WEBHOOK_URL` 与 `LOOP_WEBHOOK_SECRET`。不要全局导出、用残值补键或在命令行拼接凭据。
+3. 每轮调用加 `--webhook env`。配置错误时检查 stdout 的 `bad_args`，修复后用未消耗的同一放行 id 重试。
+4. 从旧版升级时，先备好映射，再同步切换脚本、调用模板和云端 skill 副本。旧版不认新参数，新版不再读取 `webhook.env`，仅注入两项也不会自动开启。分别验收每个 Bot 的唤醒目的地及关闭型 Bot 的零发送。遗留文件由部署方处理。
 
 脚本本身零配置，不调模型。没有抽取后端要设置。
 

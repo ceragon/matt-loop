@@ -19,7 +19,7 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 | `reset_required` | 提示词行首调用会话起始 skill、前置里没有重置命中（首词精确等于 `/clear`／`/new`／`/compact`，区分大小写、带参也算）且目标 `turn != 0`（或缺失）；在 `hc get`＋身份检查之后、写台账前拒发，零发送 | 补 `--prestep "/clear"`（或 `"/new"`／`"/compact"`，按目标 agent 认哪个挑）用**同一放行 id** 重试（id 不消耗）；闸无豁免旗标，用户要求「不清会话」不构成豁免——把具体重置命令（留上下文用 `/compact`）亮给用户确认，用户拒绝一切重置则停轮呈报；清单见 SKILL.md「会话起始 skill」，词法边界见下文 |
 | `reset_forbidden` | 提示词行首命中中途 skill（`to-spec`／`to-tickets`，`/`、`$`、pi 的 `/skill:` 三前缀，词法边界同会话起始 skill）且任一 `--prestep` 首词精确等于 `/compact`／`/clear`／`/new`（区分大小写、带参也算）；`duplicate_release` 之后、`split_required` 之前静态拒发，零 herdr 调用、零发送（退出码 2，id 不消耗）；带 `--launch` 的新建/复活/替换轮同样拒发，无豁免 | 去掉重置前置后用**同一放行 id** 重试；`to-spec`／`to-tickets` 须延续当前窗口，窗口将满时停下呈报用户（ADR-0004）。残留边界：先单独发一轮重置、再发不带前置的中途 skill，静态闸看不到；正文内嵌重置不扫——识别责任在调用方 |
 | `split_required` | 提示词行首命中会话起始 skill 且归一化 UTF-16 码元 >700 或含内部换行（尾部换行不算；归一化＝CRLF/CR→`\n`、tab→4 空格）；三种前缀共用 loop 发送上限；`hc get`/领养前静态拒发，零发送零副作用（退出码 2，id 不消耗） | 改提示词文件为单行命令（只带短参数）用**同一放行 id** 重试；长正文请用户重新放行、新 id 下一轮发；纪律见 SKILL.md「会话起始 skill」 |
-| `bad_args` | 静态旗标错误：`--launch`/`--cwd` 单传（须成对）；创建时 `--target` 不是合法会话名（1–32 位 a-z0-9-_，t 号保留；replace 同样要求 `--target` 是合法会话名，t 号不可）；`--display-name` 非法（空、超 64 字符、含换行或控制字符）；`--space` 空/纯空白、名重名命中多个空间（`--space` 缺失由 argparse 拒，无 JSON）；`--prestep` 空/纯空白、含换行、去空白后不以 `/` 开头；`--prompt-file` 与 `--prompt-text` 同传（二选一；都不传由 argparse 拒，无 JSON）。写台账前拒发（退出码 2，id 不消耗；名重名在领养解析时发现，预检路径同样零发送、id 不消耗） | 改正旗标用同一放行 id 重试；`--target` 推荐传会话名（成品字面量、照抄不拼装） |
+| `bad_args` | `--webhook env` 凭据缺失或非法（见「通知投影与 webhook」）。其他静态旗标错误包括 `--launch`/`--cwd` 单传（须成对）；创建时 `--target` 不是合法会话名（1–32 位 a-z0-9-_，t 号保留；replace 同样要求 `--target` 是合法会话名，t 号不可）；`--display-name` 非法（空、超 64 字符、含换行或控制字符）；`--space` 空/纯空白、名重名命中多个空间（`--space` 缺失由 argparse 拒，无 JSON）；`--prestep` 空/纯空白、含换行、去空白后不以 `/` 开头；`--prompt-file` 与 `--prompt-text` 同传（二选一；都不传由 argparse 拒，无 JSON）。写台账前拒发（退出码 2，id 不消耗；名重名在领养解析时发现，预检路径同样零发送、id 不消耗） | 修复凭据映射或改正旗标后用同一放行 id 重试；`--target` 推荐传会话名（成品字面量、照抄不拼装） |
 | `launch_required` | 目标 not_found/finished/空闲 shell，需创建/复活却没传 `--launch`（＋`--cwd`）；写台账前拒发，零发送（退出码 2，id 不消耗） | 补 `--launch <shell 启动命令> --cwd <目录>` 用**同一放行 id** 重试；创建参数须随放行一并贴出（SKILL.md） |
 | `display_name_required` | 创建/复活新鲜路径缺 `--display-name`；写台账前拒发，零发送（退出码 2，id 不消耗） | 补 `--display-name <显示名>` 用**同一放行 id** 重试；显示名须随放行一并贴出（SKILL.md） |
 | `session_occupied` | 同名 live 终端占位：无 `loop=1` 标签、herdr 认不出前台（非 shell 但 `status.app` 为空，message 明说「herdr 认不出这个前台程序」），或前台 shell 但 `status` 非 null；message 呈报占位者地址/前台/turn/状态，不建不 kill、零发送、id 不消耗 | 呈报占位者给用户；请用户在 herdr-app 手动关 tab 后重试（下一轮 finished→创建），或换 `--target` 到另一命名会话；除 ADR-0031 的同名空闲替换外，loop 不 kill 会话 |
@@ -90,13 +90,19 @@ SKILL.md 的披露参考：只在对应分支才读。error kind 表在拿到 er
 
 ### 通知投影与 webhook
 
+`--webhook` 只接受 `off` 与 `env`，其他值由 argparse 拒绝（退出码 2，无 JSON）。默认 `off`，即使父进程有完整凭据也跳过通知。任何模式都不读取本机凭据文件。
+
+显式传 `--webhook env` 时，CLI 在进入管线前一次性读取本轮进程的 `LOOP_WEBHOOK_URL` 与 `LOOP_WEBHOOK_SECRET`。两项都须非空、非纯空白、不含控制字符，按原值使用，不自动裁剪。URL 须为有效的 HTTP 或 HTTPS 绝对地址，包含主机，端口如有须合法。推荐 HTTPS，HTTP 会明文传输凭据和通知。预检不探测网络或鉴权。两项变量都从 `hc` 和 `herdr-app` 子进程环境移除。
+
+凭据无效时，stdout 返回脱敏 `bad_args` JSON，退出码 2。此时未调用 herdr、未写台账或结果文件，也不 POST 错误通知。修复后可复用未消耗的放行 id。凭据通过预检后，本轮通知与重试共用该快照。
+
 投影字段契约见 SKILL.md「返回契约」。统一交付出口先从**内存中的 result** 派生 POST 正文（去掉 `release_id` 与发送诊断），逐字来自本轮结果、不补造；只序列化一次，所有重试复用同一组字节。启用 webhook 时的时序是 **POST → 必要重试 → 写 result → stdout**；关闭时跳过 POST。由结果派生不等于结果文件先落盘，webhook 唤醒时文件可能还不存在。`webhook_error` 是 POST 后才产生的发送诊断，**只归 result**，绝不进 POST 正文；stderr 只打这个标签。
 
 结果文件直接写入、非原子替换，文件出现不等于写完。进入统一交付出口的早期 error（如非法放行 id，未建立安全运行路径）不写文件，但 webhook 启用时仍 POST error 投影；结果文件写失败只在 stderr 记诊断，stdout 仍可能输出结果；进程被杀或输出异常也可能没有可用结果。同 id 可重试时，前次已写结果、本次在建立安全路径前退出或未能覆盖文件，可能残留旧结果（如 `split_required` 后同 id 重试遇到早期 `bad_args`）。成功写入时文件与 stdout 的 JSON 逐字一致。读取时机与调用方处理见 SKILL.md「交付」。
 
 进入统一交付出口时，启用 webhook 即 POST 通知投影字节（成功或 error），鉴权走 `Authorization: Bearer <密钥>`，不进日志、不进 stdout，单次 ~10 秒超时。凭据来源与发送失败的处理见 SKILL.md「交付」及「返回契约」。
 
-webhook 出网默认跟随本机系统代理：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `2s`、`6s`）；`4xx` 等非 5xx 状态码立刻失败、不重试；没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
+webhook 出网默认跟随本机系统代理：标准 `http_proxy`/`https_proxy` 显式配置时优先；否则读系统代理（macOS SystemConfiguration）；系统例外表或 `no_proxy` 命中则直连；都没配直连；探测失败按直连处理。不能用 `getproxies()` 直接判——只设了 `no_proxy` 或非标准 `*_proxy`（如 `JEV_UPSTREAM_PROXY`）时它也返回非空字典，却没有任何 http/https 键，urllib 实际会直连。选定出口对传输层异常与 `HTTP 5xx` 最多试 3 次（首发＋2 次重试，退避 `2s`、`6s`）；任何 `3xx` 均不跟随重定向、不重试，只记录状态码标签（如 `HTTP 302`），不输出 `Location`。`4xx` 立刻失败、不重试。没有直连兜底。该策略只作用于 webhook POST，不改进程全局代理、不关证书校验。
 
 ### 工具定位
 

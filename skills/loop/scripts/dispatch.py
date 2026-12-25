@@ -113,11 +113,11 @@ complete/complete_reason。过程细节（phase、轮次标量、facts 部分状
 中途本地 IO 失败（OSError）由顶层兜底映射 io_failed（退出码恒 1），走同一 error 出口；
 hints 按台账已开与否分两态（未开→同 id 重试；已开→新放行 id），有现成语义的读取点
 逐点包既有 kind（sha 复核→prompt_unreadable，ADR-0024）。
-可选 webhook 完成通知：env LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了才发，否则
-整组回退到 `scripts/` 同级的 webhook.env（ADR-0030；进程环境变量优先、不混搭），
-两处都不齐全就静默 off。成功/报错都 POST 通知投影字节——由 result 派生（去掉 release_id 与发送诊断），只序列化
+可选 webhook 完成通知（ADR-0033）：默认 off。仅 --webhook env 时在派发前整组校验
+LOOP_WEBHOOK_URL 和 LOOP_WEBHOOK_SECRET；失败报 bad_args（退出码 2），不发送。
+启用后，成功/报错都 POST 通知投影字节——由 result 派生（去掉 release_id 与发送诊断），只序列化
 一次、重试复用；鉴权走 Authorization: Bearer，发失败不连累整轮。传输异常与 HTTP 5xx
-最多试 3 次（首发＋2 次重试，退避 2s、6s）；HTTP 4xx 立刻失败、不重试。全败时
+最多试 3 次（首发＋2 次重试，退避 2s、6s）；HTTP 3xx/4xx 立刻失败、不跟随重定向、不重试。全败时
 webhook_error 只记一个标签（"HTTP 401" 或 "URLError:SSLEOFError"），stderr 只打这个
 标签；不收 str(e)/repr(e)/字符串 reason/响应体，不含 URL、密钥、主机名、头内容。
 出网默认跟随本机系统代理：标准 http_proxy/https_proxy 显式配置时优先，否则读
@@ -134,6 +134,7 @@ hc read --lines 1000（ADR-0013）。
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -142,6 +143,7 @@ import types
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 
 # 版本门必须先于任何兄弟模块 import（#135）：兄弟模块用 3.10+ 语法（如 `str | None`），
@@ -257,9 +259,14 @@ def tool_timeout_error(argv0, timeout_s):
 
 
 def run_cmd(argv, timeout_s):
+    # 仅清理 hc / herdr-app 的子进程环境。uv 版本自举仍须保留本轮配置。
+    child_env = os.environ.copy()
+    child_env.pop("LOOP_WEBHOOK_URL", None)
+    child_env.pop("LOOP_WEBHOOK_SECRET", None)
     try:
         return subprocess.run(
             argv,
+            env=child_env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -369,16 +376,25 @@ def proxy_for(url):
     return {scheme: proxies[scheme]} if scheme in proxies else {}
 
 
+class NoWebhookRedirect(urllib.request.HTTPRedirectHandler):
+    """在 urllib 解析 Location 前拒绝重定向，所有 3xx 均走 HTTPError 出口。"""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
 def webhook_open(req, timeout, proxies):
     """webhook 请求出口。proxies 非空时走该代理；为空 dict 时显式传
     ProxyHandler({}) 强制直连（不回退读取环境或系统代理）。独立函数便于测试替换，不碰全局 opener。"""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies or {}))
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler(proxies or {}), NoWebhookRedirect())
     return opener.open(req, timeout=timeout)
 
 
 def _is_retryable_webhook_error(exc):
-    """4xx（含 401/403/404）属于认证或请求错，不重试；传输层异常与 HTTP 5xx
-    可重试。"""
+    """只重试传输异常和 HTTP 5xx。"""
     if isinstance(exc, urllib.error.HTTPError):
         return 500 <= exc.code < 600
     return True
@@ -415,78 +431,45 @@ def notify_projection(result):
     return out
 
 
-def default_webhook_env_path():
-    """webhook 凭据文件的默认位置：`scripts/` 同级（部署单元 skills/loop/ 目录下）。
-    由本文件位置推导，不依赖 cwd——从任何工作目录运行都读同一个文件。"""
-    return Path(__file__).resolve().parent.parent / "webhook.env"
+@dataclass(frozen=True, repr=False)
+class WebhookCredentials:
+    url: str
+    secret: str
 
 
-# 只认这两个键；其余行（含多余键）忽略且不回显内容。
-WEBHOOK_ENV_KEYS = ("LOOP_WEBHOOK_URL", "LOOP_WEBHOOK_SECRET")
-
-
-def parse_webhook_env_file(path):
-    """解析 webhook.env：裸 `KEY=VALUE`，兼容 `export ` 前缀与成对单/双引号；
-    忽略空行与 `#` 注释行；无法识别的行静默忽略；只取 `LOOP_WEBHOOK_URL` 与
-    `LOOP_WEBHOOK_SECRET` 两键。不写 os.environ（避免子进程继承 secret）。
-    文件缺失/不可读/解码失败一律返回 {}（视同未配置），不抛错、不新建文件。"""
+def resolve_webhook_credentials(env):
+    """只在显式 env 模式调用。按原值整组校验，先拦截 urlsplit 会剥掉的字符。"""
+    url = env.get("LOOP_WEBHOOK_URL")
+    secret = env.get("LOOP_WEBHOOK_SECRET")
+    for value in (url, secret):
+        if not value or value.isspace() or re.search(r"[\x00-\x1f\x7f-\x9f]", value):
+            return None
+    if any(ch.isspace() for ch in url):
+        return None
     try:
-        text = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return {}
-    values = {}
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export "):].lstrip()
-        key, sep, value = line.partition("=")
-        if not sep:
-            continue
-        key = key.strip()
-        if key not in WEBHOOK_ENV_KEYS:
-            continue
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
-        values[key] = value
-    return values
+        parts = urllib.parse.urlsplit(url)
+        # 访问 port 才会触发非数字及越界检查。非法 IPv6 等也可能抛出 ValueError。
+        if (parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.port == 0 or parts.netloc.endswith(":") or "\\" in parts.netloc):
+            return None
+    except ValueError:
+        return None
+    return WebhookCredentials(url, secret)
 
 
-def resolve_webhook_credentials(deps):
-    """整组解析 webhook 凭据（ADR-0030）：环境变量两键齐全就整组用环境变量；
-    否则整组取 `scripts/` 同级的 webhook.env，文件缺任一键即视为未配置。
-    不做键级混搭（不会出现 URL 来自环境变量、secret 来自文件）。返回 (url, secret)，
-    未配置时两者皆 None。"""
-    env_url = deps.env.get("LOOP_WEBHOOK_URL")
-    env_secret = deps.env.get("LOOP_WEBHOOK_SECRET")
-    if env_url and env_secret:
-        return env_url, env_secret
-    values = parse_webhook_env_file(deps.webhook_env_path)
-    url = values.get("LOOP_WEBHOOK_URL")
-    secret = values.get("LOOP_WEBHOOK_SECRET")
-    if url and secret:
-        return url, secret
-    return None, None
-
-
-def send_webhook(body, deps=None):
-    """可选 webhook 完成通知（Grok Bot 等支持 webhook 唤醒的调用方用）。
-    凭据整组取自进程环境变量（LOOP_WEBHOOK_URL＋LOOP_WEBHOOK_SECRET 都配了），
-    否则整组取 `scripts/` 同级的 webhook.env（ADR-0030）；两处都不齐全就 off。
+def send_webhook(body, deps, credentials):
+    """仅使用本轮预检时取得的凭据。
     body 是由 result 派生的通知投影字节（notify_projection → json.dumps 一次），
     本函数不再序列化、不改写：首发与所有重试复用同一组字节。
     鉴权走 Authorization: Bearer <密钥>，不进日志、不进 stdout。
     webhook 只是通知，结果文件才是事实源：发失败不连累整轮。
     出网跟随本机系统代理（见 proxy_for）：最多尝试 3 次（退避 2s、6s）；
-    HTTP 4xx 立刻失败、不重试。失败只留一个脱敏标签（"HTTP 401" 或
+    HTTP 3xx/4xx 立刻失败、不跟随重定向、不重试。失败只留一个脱敏标签（"HTTP 401" 或
     "URLError:SSLEOFError"），stderr 只打这个标签，不含 URL/密钥/主机名/头内容。
     返回 (off/sent/failed, webhook_error)。"""
-    deps = deps if deps is not None else Deps()
-    url, secret = resolve_webhook_credentials(deps)
-    if not url or not secret:
+    if credentials is None:
         return "off", None
+    url, secret = credentials.url, credentials.secret
     headers = {"Content-Type": "application/json",
                "Authorization": "Bearer " + secret}
     proxies = deps.proxy_resolution(url)
@@ -510,14 +493,14 @@ def send_webhook(body, deps=None):
     return "failed", err
 
 
-def emit_result(deps, obj, result_path):
+def emit_result(deps, obj, result_path, credentials):
     """交付（ADR-0027 决定 5；ADR-0029 S2 单产物）：由结果派生通知投影 → 只序列化
     一次 → 首次 POST → 必要重试（复用同一组字节）→ 写结果 result.json 并输出
     stdout（逐字一致）。webhook 失败时只在 result 追加 `webhook_error` 单字符串
     （缺席＝正常或关闭），不进通知投影。尚未建立安全运行路径的早期 error
     （result_path 为 None）保留既有 error 输出与发送行为。"""
     body = json.dumps(notify_projection(obj), ensure_ascii=False).encode("utf-8")
-    _status, wh_err = send_webhook(body, deps)
+    _status, wh_err = send_webhook(body, deps, credentials)
     if wh_err is not None:
         obj["webhook_error"] = wh_err
     line = json.dumps(obj, ensure_ascii=False)
@@ -568,6 +551,8 @@ def parse_args(argv=None):
                     "路径态已退场。与 --cwd 独立（空间 folder 未必"
                     "等于终端 cwd）。只在需要 keep（pane 缺）时生效：目标≠当前 shown 才 "
                     "space.select→keep→复核→还原选中（用户接管即跳过）；pane 已在提前返回不抢")
+    ap.add_argument("--webhook", choices=("off", "env"), default="off",
+                    help="默认 off；env 显式使用本轮 LOOP_WEBHOOK_URL 和 LOOP_WEBHOOK_SECRET")
     args = ap.parse_args(argv)
     # 两个提示词入口都不传：保持原缺参错误（argparse 原生 rc 2、stderr、无 JSON）。
     if args.prompt_file is None and args.prompt_text is None:
@@ -577,15 +562,14 @@ def parse_args(argv=None):
 
 class Deps:
     """外部世界的注入面（ADR-0016 决定 3；P2 收口残留洞）：hc_json / app_json 命令层、
-    monotonic + sleep 时钟、只读 env、locate、http_open、run_cmd、proxy_resolution、
-    webhook_env_path（webhook 凭据文件，ADR-0030）。
+    monotonic + sleep 时钟、只读 env、locate、http_open、run_cmd、proxy_resolution。
     默认实现在**调用时**才解析模块级函数（不在构造时绑定）。
     hc_bin / app_bin 由管线在原有解析点填入，调用链不再逐层透传。
     管线（pipeline.py）不 import 本脚本，只按鸭子类型读这些方法。"""
 
     def __init__(self, *, hc_json=None, app_json=None, monotonic=None, sleep=None,
                  env=None, locate=None, http_open=None, run_cmd=None,
-                 proxy_resolution=None, webhook_env_path=None):
+                 proxy_resolution=None):
         self._hc_json = hc_json
         self._app_json = app_json
         self._monotonic = monotonic
@@ -595,7 +579,6 @@ class Deps:
         self._http_open = http_open
         self._run_cmd = run_cmd
         self._proxy_resolution = proxy_resolution
-        self._webhook_env_path = webhook_env_path
         self.hc_bin = None
         self.app_bin = None
 
@@ -631,11 +614,6 @@ class Deps:
     def proxy_resolution(self, url):
         return (self._proxy_resolution or proxy_for)(url)
 
-    @property
-    def webhook_env_path(self):
-        return (self._webhook_env_path if self._webhook_env_path is not None
-                else default_webhook_env_path())
-
 
 def request_from_args(args):
     """CLI Namespace → 管线 Request（ADR-0020 决定 1）：argparse 只留在此层。"""
@@ -653,11 +631,23 @@ def request_from_args(args):
 
 
 def main(argv=None, *, deps=None):
-    """CLI 薄壳（ADR-0020 决定 1）：parse_args → Request → run → emit_result → 退出码。"""
+    """CLI 薄壳（ADR-0020 决定 1）：parse_args → webhook 预检 → Request → run → emit_result → 退出码。"""
     args = parse_args(argv)
     deps = deps if deps is not None else Deps()
+    credentials = None
+    if args.webhook == "env":
+        credentials = resolve_webhook_credentials(deps.env)
+        if credentials is None:
+            error = {
+                "kind": "bad_args",
+                "message": "--webhook env 需要有效的 LOOP_WEBHOOK_URL 和 LOOP_WEBHOOK_SECRET",
+                "hints": ["检查本轮凭据映射，修复后可用同一放行 id 重试"],
+            }
+            emit_result(deps, {"ok": False, "release_id": args.release_id, "error": error},
+                        result_path=None, credentials=None)
+            return 2
     outcome = pipeline.run(request_from_args(args), deps)
-    emit_result(deps, outcome.payload, outcome.result_path)
+    emit_result(deps, outcome.payload, outcome.result_path, credentials)
     return outcome.returncode
 
 

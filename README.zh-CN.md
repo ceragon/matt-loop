@@ -72,7 +72,7 @@ GLOSSARY.md        领域词汇（中文）
 ## 隐私边界（公开仓库）
 
 - 不要提交真实的密钥或 token、带 token 路径的 webhook URL、机器相关的绝对路径、用户名、主机名或内网 IP。使用占位符（`<USER>`、`<HOST>`、`<KEY>`、`https://example.invalid`）。
-- `.loop/` 运行台账和 `webhook.env` 已被 gitignore；只有 `webhook.env.example` 纳入版本管理。
+- `.loop/` 运行台账和遗留的 `webhook.env` 仍由 Git 忽略。webhook 默认关闭。需要唤醒时，由调用方从 Vault 整组注入凭据，每轮加 `--webhook env`，见[安装说明](skills/setup/SKILL.md)。
 - CI 会在每个 pull request 上扫描整个仓库。命中时只报告文件、行号和类别，不报告匹配到的内容，因为 CI 日志也是公开的。
 
 ## Issue 和 pull request
