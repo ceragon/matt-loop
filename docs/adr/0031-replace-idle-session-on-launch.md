@@ -63,7 +63,7 @@ ADR-0029 S4 让 loop「永不 kill 会话」：删掉 `--rebuild` 与 `herdr.py`
   当作关闭理由）。恒一条、显示名、常驻空间等纪律不变。
 - **ADR-0009**：get-or-create、shell 包装、创建参数与恒可见不变量不变；分流由四路
   增为五路（新增 replace），identity 判据不变。
-- **ADR-0030**：无关；调用方路由配置仍由调用方每轮显式传入。
+- **ADR-0033** 的 webhook 凭据预检先于替换，配置错误时不关闭旧会话。
 
 ## Considered Options
 

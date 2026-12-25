@@ -126,8 +126,10 @@ def run_round(rid, opener=None, env_on=True, extra_argv=(), w=None,
             def opener(req, timeout, proxies):
                 posted.append((req.data, proxies))
                 return FakeResp()
-        env = tmp_env(td, LOOP_WEBHOOK_URL=URL if env_on else None,
-                      LOOP_WEBHOOK_SECRET=SECRET if env_on else None)
+        env = tmp_env(td)
+        if env_on:
+            argv.extend(["--webhook", "env"])
+            env.update(LOOP_WEBHOOK_URL=URL, LOOP_WEBHOOK_SECRET=SECRET)
         r = harness.run(
             argv, world=w if w is not None else _world(screen),
             env=env,

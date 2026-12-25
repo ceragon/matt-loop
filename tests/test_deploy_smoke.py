@@ -21,10 +21,10 @@ DISPATCH_REL = Path("scripts") / "dispatch.py"
 SIBLING_TO_DROP = Path("scripts") / "turn.py"
 
 
-def _copy_loop(dest):
+def _copy_loop(dest, source=LOOP_DIR):
     # 忽略 __pycache__/pyc：避免从陈旧字节码误导入，保证自证删源即真缺。
-    shutil.copytree(LOOP_DIR, dest,
-                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(source, dest,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "webhook.env"))
 
 
 def _run_help(loop_root):
@@ -47,7 +47,10 @@ def main():
 
         # 2 自证：漏拷一个兄弟模块的副本必红。
         broken = Path(tmp) / "broken"
-        _copy_loop(broken)
+        # 在临时副本模拟旧部署，整目录同步必须排除旧凭据。
+        (good / "webhook.env").write_text("fixture", encoding="utf-8")
+        _copy_loop(broken, source=good)
+        assert not (broken / "webhook.env").exists()
         dropped = broken / SIBLING_TO_DROP
         dropped.unlink()
         p = _run_help(broken)

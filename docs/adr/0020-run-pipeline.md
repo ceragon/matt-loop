@@ -66,6 +66,8 @@ deps)`，`main` 退成薄壳，测试入口不变」；ADR-0018 立 `Herdr` 网�
    `extract_timeout`）收成嵌套的 `Timing`。argparse 只留在 `main` 这层薄 adapter，
    只管语法层（必填、choices、正数）；`Namespace` 不进管线，`args` 上暗渡的属性在管线内
    不再存在（见决定 13）。
+   > 补记（ADR-0033）在 `parse_args` 后、构造 `Request` 前校验本轮显式启用的
+   > webhook 凭据。预检失败直接交付 `bad_args`，跳过管线。凭据只由交付层使用。
 2. **`Outcome` 与交付**：`run(request, deps) -> Outcome`，
    `Outcome = {returncode, payload, result_path, notify_path}`。`payload` 就是现在的
    result／error 对象；受理前的早期 error 两个路径为 `None`，保住「早期 error 不建通知
